@@ -81,7 +81,8 @@ const Fling = {
     const t = e.target;
     if (!(t instanceof Element) || t.closest(SKIP)) return;
     const us = getComputedStyle(t).userSelect;
-    if (us === 'text' || us === 'all') return;
+    // selectable text: left to the selection, except next to the album page's titles (TextPick, textpick.js)
+    if ((us === 'text' || us === 'all') && !(typeof TextPick !== 'undefined' && TextPick.blank(t, e.clientX, e.clientY))) return;
     const el = scroller(t);
     if (!el) return;
     // the scrollbar: the press is on the scroller itself, outside its content box

@@ -36,3 +36,5 @@ perf-glint-round | windows/wwwroot/fx-gold.js       | this\.timer = setInterval\
 perf-remote-merged | mac/app/main/remote-library.js | get merged\(\) \{
 perf-split-cache | mac/app/main/library.js         | SplitCache\.set\(s, r\)
 glass-thead-stuck | windows/wwwroot/themes/glass.css | @container scroll-state\(stuck: top\) \{ :root\[data-theme="glass"\] \.thead::before \{ opacity: 1;
+textpick         | windows/wwwroot/dragscroll.js    | TextPick\.blank\(t, e\.clientX, e\.clientY\)
+textpick-mac     | mac/app/wwwroot/textpick.js      | const TextPick = 
