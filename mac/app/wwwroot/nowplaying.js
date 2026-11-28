@@ -129,18 +129,46 @@ const BlurBake = {
   /**
    * `el` shows `image` from now on. What it showed stays as a copy under it (.ghost: the same classes but the layer's
    * own name, so a lookup of .layer.a always finds the layer) for the time of the layer's opacity transition, and the
-   * layer fades in from nothing over it. Under an opaque layer the copy stays as it is until the new picture covers it
-   * (a plain cross-fade, the backdrop never shows through); a see-through one (Glass's picture, layer .b) fades out as
-   * the new one fades in. With no transition (none in the theme), or where the layer isn't drawn, the picture just
-   * changes. Two style reads and no layout for a change of picture.
+   * layer fades in from nothing over it. Under an opaque layer the copies stay as they are until the new picture
+   * covers them (a plain cross-fade: the backdrop never shows through, and an older picture never comes back when
+   * albums are skipped mid-fade), then fade out in a moment (a layer a theme masks, 和紙's blot, is not opaque at its
+   * rim: taken away at once the copy made the rim jump). Under a see-through layer (Glass's picture, layer .b, one
+   * that was fading out) the copy fades out as the new one fades in. A layer the CSS keeps out of sight while it is
+   * .on (a theme without layer .b, MoodWave's channel page, which draws its own backdrop and fades these out) only
+   * changes picture: its opacity is left to the CSS. With no transition, or where the layer isn't drawn, the picture
+   * just changes. Two style reads and no layout for a change of picture.
    */
   put(el, image, baked, url, drawn, quick) {
     if (el.style.transition) el.style.transition = '';   // held out of sight, or a quick fade's: its own time is read
     const cs = getComputedStyle(el);
     const own = Math.max(0, ...cs.transitionDuration.split(',').map(d => parseFloat(d) * 1000 || 0));
     const ms = quick ? Math.min(own, 450) : own;   // 450: the theme's own cross-fade (themes/common.css ::view-transition)
-    const cur = +cs.opacity;
-    if (drawn && ms > 0 && cur > .01 && el.classList.contains('on') && el.style.backgroundImage) {
+    const cur = +cs.opacity, on = el.classList.contains('on');
+    // where its opacity is heading: where it is at rest, the end of its transition while it fades
+    let full = cur, fading = null;
+    if (on && own > 0) {
+      fading = el.getAnimations().find(a => a.transitionProperty === 'opacity') || null;
+      if (fading) { try { full = +fading.effect.getKeyframes().pop().opacity; } catch (e) { } }
+    }
+    const n = el._putN = (el._putN || 0) + 1;
+    const swap = () => {
+      if (el._baked) URL.revokeObjectURL(el._baked);
+      el._baked = baked || null;
+      el.style.backgroundImage = image;
+      el.classList.toggle('baked', !!baked);
+    };
+    el._shown = url || null;
+    if (on && full < .01) {
+      // on its way out: the picture changes once it is gone
+      if (fading && cur > .01) fading.finished.then(() => { if (el._putN === n) swap(); else if (baked) URL.revokeObjectURL(baked); }, () => { if (el._putN === n) swap(); else if (baked) URL.revokeObjectURL(baked); });
+      else swap();
+      return;
+    }
+    const list = el._ghosts || (el._ghosts = []);
+    clearTimeout(el._ghostT); clearTimeout(el._ghostT2);
+    for (const x of list) if (x._out) { x._out.cancel(); x._out = null; }   // on their way out: needed under the new copy again
+    if (drawn && ms > 0 && cur > .01 && el.style.backgroundImage) {
+      const solid = on && full >= .99;
       const g = document.createElement('div');
       g.className = [...el.classList].filter(c => c !== 'on' && c !== 'a' && c !== 'b').join(' ') + ' ghost';
       g.setAttribute('aria-hidden', 'true');
@@ -151,21 +179,23 @@ const BlurBake = {
       if (cs.transform !== 'none') g.style.transform = cs.transform;
       g._baked = el._baked; el._baked = null;
       el.before(g);
-      const list = el._ghosts || (el._ghosts = []);
       list.push(g);
-      while (list.length > 3) this.drop(list.shift());   // skipping through albums: no pile of window-sized layers
-      if (cur < .99) {
+      // skipping through albums: no pile of window-sized layers. Under an opaque layer the bottom copy is the one
+      // that covers the backdrop: it stays
+      while (list.length > 3) this.drop(list.splice(solid ? 1 : 0, 1)[0]);
+      if (!solid) {
         let ease = quick ? 'ease' : cs.transitionTimingFunction;
         if (/\),/.test(ease) || /^[a-z-]+,/.test(ease)) ease = 'ease-in-out';   // a list: one curve for several properties
         try { g.animate([{ opacity: cur }, { opacity: 0 }], { duration: ms, easing: ease, fill: 'forwards' }); } catch (e) { g.style.opacity = '0'; }
       }
-      clearTimeout(el._ghostT);
-      el._ghostT = setTimeout(() => { for (const x of list.splice(0)) this.drop(x); }, ms + 120);
-    } else if (el._baked) { URL.revokeObjectURL(el._baked); el._baked = null; }
-    el._baked = baked || null;
-    el._shown = url || null;
-    el.style.backgroundImage = image;
-    el.classList.toggle('baked', !!baked);
+      const out = solid ? 300 : 0;
+      el._ghostT = setTimeout(() => {
+        if (!out) { for (const x of list.splice(0)) this.drop(x); return; }
+        for (const x of list) { try { x._out = x.animate([{ opacity: +x.style.opacity }, { opacity: 0 }], { duration: out, easing: 'ease-out', fill: 'forwards' }); } catch (e) { } }
+        el._ghostT2 = setTimeout(() => { for (const x of list.splice(0)) this.drop(x); }, out + 40);
+      }, ms + 60);
+    } else if (list.length) el._ghostT = setTimeout(() => { for (const x of list.splice(0)) this.drop(x); }, ms + 60);
+    swap();
     el.style.transition = 'none';
     el.classList.remove('on');
     void cs.opacity;   // the fade-in starts from nothing
@@ -191,7 +221,9 @@ const BlurBake = {
     for (const el of this.els) {
       if (!el.isConnected || !el.dataset.src) continue;
       const look = this.look(el);
-      if (el._held || (look ? look.sig : '') !== el._sig) this.turn(el, true);
+      // one being made is made again too: it was started for the look before this change (day → night → day while
+      // the first was still being blurred ended with night's picture on the day page)
+      if (el._held || el._job || (look ? look.sig : '') !== el._sig) this.turn(el, true);
     }
   },
 };
@@ -200,7 +232,7 @@ const BlurBake = {
   new MutationObserver(() => { BlurBake.hold(); clearTimeout(t); t = setTimeout(() => BlurBake.rebake(), 30); })
     .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-mode'] });
   // 輕量化 switched (effects.js): a backdrop it had left out and shows again gets its blurred picture, not the CSS filter
-  addEventListener('miku-effects-change', () => BlurBake.rebake());
+  addEventListener('miku-effects-change', () => { BlurBake.hold(); BlurBake.rebake(); });
 }
 
 const NowPlaying = {

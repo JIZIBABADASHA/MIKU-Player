@@ -75,8 +75,13 @@
       if (el.matches(':hover') || el.getAnimations().some(a => a.playState === 'running')) continue;
       const was = applied.get(el) || [0, 0];
       const r = el.getBoundingClientRect();
+      // On whole device pixels as it stands (to a tenth of one: layout keeps 1/64 px): its nudge is kept. Worked out
+      // again each time from where it would sit without it, a cover half a device pixel off the grid (176 px from the
+      // edge at 175 %: 38.49 device pixels) was rounded down after one pass and up after another, the measurement
+      // differing by a hair, and stepped a device pixel sideways a moment after the pointer had left it.
+      const fit = v => Math.abs(Math.round(v * dpr) - v * dpr) <= .1;
       const left = r.left - was[0], top = r.top - was[1];           // where it sits without its nudge
-      let dx = (Math.round(left * dpr) - left * dpr) / dpr, dy = (Math.round(top * dpr) - top * dpr) / dpr;
+      let dx = fit(r.left) ? was[0] : (Math.round(left * dpr) - left * dpr) / dpr, dy = fit(r.top) ? was[1] : (Math.round(top * dpr) - top * dpr) / dpr;
       if (Math.abs(dx) <= .001) dx = 0;
       if (Math.abs(dy) <= .001) dy = 0;
       if (Math.abs(dx - was[0]) > .0005 || Math.abs(dy - was[1]) > .0005) todo.push([el, dx, dy]);

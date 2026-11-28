@@ -31,3 +31,4 @@ np-bg-still     | windows/wwwroot/app.css           | \.np-bg \.layer\.b \{ tran
 bg-crossfade    | windows/wwwroot/nowplaying.js     | BlurBake\.show\(bgA, small\.src\); BlurBake\.show\(bgB, small\.src\)
 bg-ghost        | windows/wwwroot/nowplaying.js     | \.join\(' '\) \+ ' ghost'
 glass-art-fade  | windows/wwwroot/themes/common.css | #theme-bg \.art \{[^}]*transition: opacity 1\.6s ease; \}
+bar-art-keep    | windows/wwwroot/pixelsnap.js      | fit\(r\.left\) \? was\[0\]
