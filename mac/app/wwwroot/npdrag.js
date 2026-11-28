@@ -39,7 +39,6 @@
     if (d || !np.classList.contains('on') || e.button !== 0 || !e.isPrimary || e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return;
     const t = e.target;
     if (!(t instanceof Element) || t.closest(SKIP)) return;
-    if (typeof TextPick !== 'undefined' && TextPick.hit(t, e.clientX, e.clientY)) return;   // the title / artist text: selecting it (textpick.js)
     const NP = typeof NowPlaying !== 'undefined' ? NowPlaying : null;
     const lyr = !!(NP && NP.ly && NP.ly.synced && NP.tops && NP.tops.length && onLyrics(e.clientX));
     d = { id: e.pointerId, x: e.clientX, y: e.clientY, dy: 0, on: false, lyr, samples: [], pull: 0, bar: 0 };
@@ -55,6 +54,7 @@
     const dx = e.clientX - d.x, dy = e.clientY - d.y;
     if (!d.on) {
       if (document.querySelector('.mc-dragging')) { end(); return; }
+      if (root.classList.contains('text-picking')) { end(); return; }   // a sideways drag on a name selects it (textpick.js)
       if (Math.abs(dx) >= THRESH_X && Math.abs(dx) >= Math.abs(dy)) { end(); return; }   // sideways: not ours
       if (!(Math.abs(dy) > THRESH_Y && Math.abs(dy) > Math.abs(dx))) return;
       start(e);

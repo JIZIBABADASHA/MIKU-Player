@@ -81,8 +81,8 @@ const Fling = {
     const t = e.target;
     if (!(t instanceof Element) || t.closest(SKIP)) return;
     const us = getComputedStyle(t).userSelect;
-    // selectable text: left to the selection, except next to the album page's titles (TextPick, textpick.js)
-    if ((us === 'text' || us === 'all') && !(typeof TextPick !== 'undefined' && TextPick.blank(t, e.clientX, e.clientY))) return;
+    // selectable text: left to the selection, except the names (TextPick, textpick.js), which still scroll up / down
+    if ((us === 'text' || us === 'all') && !(typeof TextPick !== 'undefined' && TextPick.blank(t))) return;
     const el = scroller(t);
     if (!el) return;
     // the scrollbar: the press is on the scroller itself, outside its content box
@@ -98,7 +98,7 @@ const Fling = {
     if (!d) return;
     const dx = e.clientX - d.x, dy = e.clientY - d.y;
     if (!d.on) {
-      if (document.querySelector('.rail.dragging') || document.body.classList.contains('album-dragging')) { end(); return; }
+      if (document.querySelector('.rail.dragging') || document.body.classList.contains('album-dragging') || document.documentElement.classList.contains('text-picking')) { end(); return; }
       if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
       if (Math.abs(dx) >= Math.abs(dy)) { end(); return; }   // sideways: not ours
       d.on = true;
