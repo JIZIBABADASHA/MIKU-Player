@@ -97,9 +97,25 @@ public sealed class MusicLibrary
     /// <summary>An album title without its "[Disc 2]" (each disc of a set tagged as an album of its own), and that disc's number; 0 when it names no disc.</summary>
     public static (string Title, int Disc) SplitDisc(string album)
     {
+        var r = SplitDiscKey(album);
+        return (r.Title, r.Disc);
+    }
+
+    // Every track of an album asks for the same title three or four times in one library build (and a build runs at
+    // every start, scan and tag edit): the answer for a title is worked out once. Key: Text.Norm(Title).
+    // (library.js on the Mac keeps the same answers: splitDisc / SplitCache.)
+    static readonly ConcurrentDictionary<string, (string Title, int Disc, string Key)> SplitCache = new(StringComparer.Ordinal);
+
+    static (string Title, int Disc, string Key) SplitDiscKey(string album)
+    {
         string s = album?.Trim() ?? "";
+        if (SplitCache.TryGetValue(s, out var r)) return r;
         var m = DiscSuffix.Match(s);
-        return m.Success && int.TryParse(m.Groups["n"].Value, out int n) && n > 0 ? (m.Groups["t"].Value.TrimEnd(' ', '-', '–', '—', ':', '~', '～', '／', '/', ','), n) : (s, 0);
+        (string title, int disc) = m.Success && int.TryParse(m.Groups["n"].Value, out int n) && n > 0 ? (m.Groups["t"].Value.TrimEnd(' ', '-', '–', '—', ':', '~', '～', '／', '/', ','), n) : (s, 0);
+        r = (title, disc, Text.Norm(title));
+        if (SplitCache.Count >= 20000) SplitCache.Clear();
+        SplitCache[s] = r;
+        return r;
     }
 
     static string AlbumFolder(string path)
@@ -137,7 +153,7 @@ public sealed class MusicLibrary
         return common == null ? "" : string.Join(Path.DirectorySeparatorChar, common);
     }
 
-    static string DiscKey(string folder, string album) => folder.ToLowerInvariant() + "|" + Text.Norm(SplitDisc(album).Title);
+    static string DiscKey(string folder, string album) => folder.ToLowerInvariant() + "|" + SplitDiscKey(album).Key;
 
     /// <summary>
     /// Discs of one album in folders of their own whose names don't say "Disc 2" ("Selection Story Disc" and
@@ -154,7 +170,7 @@ public sealed class MusicLibrary
         var units = tracks
             .Where(t => t?.Path != null && !string.IsNullOrWhiteSpace(t.Album))
             .GroupBy(t => DiscKey(AlbumFolder(t.Path), t.Album))
-            .Select(g => (key: g.Key, folder: AlbumFolder(g.First().Path), title: Text.Norm(SplitDisc(g.First().Album).Title), tracks: g.ToList()))
+            .Select(g => (key: g.Key, folder: AlbumFolder(g.First().Path), title: SplitDiscKey(g.First().Album).Key, tracks: g.ToList()))
             .ToList();
         foreach (var bucket in units.GroupBy(u => u.title).Where(b => b.Count() > 1))
         {
@@ -281,7 +297,7 @@ public sealed class MusicLibrary
             if (!string.IsNullOrWhiteSpace(t.Album) && discSiblings.TryGetValue(DiscKey(folder, t.Album), out var parentFolder)) folder = parentFolder;
             bool loose = string.IsNullOrWhiteSpace(t.Album);
             string title = loose ? Path.GetFileName(folder) : SplitDisc(t.Album).Title;
-            string key = folder.ToLowerInvariant() + "|" + Text.Norm(title);
+            string key = folder.ToLowerInvariant() + "|" + (loose ? Text.Norm(title) : SplitDiscKey(t.Album).Key);
             string id = Text.Hash(key);
             if (!albums.TryGetValue(id, out var a))
             {
