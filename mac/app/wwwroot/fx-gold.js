@@ -41,6 +41,8 @@
 
   let armed = false, cv = null, g = null, W = 0, H = 0, DPR = 1, SS = 0, spr = null, sized = false;
   let raf = 0, last = 0, freeTimer = 0, welcomeTimer = 0, showerTimer = 0, box = null;   // box: the area drawn last frame (device px)
+  // pacing on a fast screen (see again()): the screen's frame time as measured when the loop starts, frames per draw
+  let period = 0, every = 1, paced = false, prev = 0, seen = 0, late = 0, draws = 0, waitT = 0;
   let band = null, bandEl = null, lastClick = 0, lastLine = 0, lineCount = 0, lastTitle = null, wasPaused = false;
   let bodyObs = null, titleObs = null;
   const live = [], spare = [], queue = [];
@@ -128,6 +130,25 @@
     clearTimeout(freeTimer);
     cv.style.display = '';
     last = performance.now();
+    period = prev = seen = late = draws = 0; paced = false;
+    raf = requestAnimationFrame(frame);
+  }
+  /** Asks for the next frame. On a 120–160 Hz screen the coins are drawn on every second or third frame only, but a
+   *  frame asked for is a frame of the whole page (its animations ticked, its style looked at again) whether anything
+   *  is drawn in it or not: with coins in the air, which is most of the time a song plays, that was the display's rate
+   *  in page frames. There (the screen's frame time is measured over the loop's first frames) the frame to draw in is
+   *  asked for a third of a frame after the one before it, so the frames in between are not asked for at all: the
+   *  coins are drawn in the same frames as before. A 60 Hz screen is never paced. Draws that come a frame late (a
+   *  timer the system held back) are counted, and pacing stops for this run when they keep coming. */
+  function again() {
+    if (paced) {
+      const wait = last + (every - 1 + .35) * period - performance.now();
+      if (wait >= 2) {
+        raf = -1;   // waiting: the loop counts as running
+        waitT = setTimeout(() => { waitT = 0; raf = requestAnimationFrame(frame); }, wait);
+        return;
+      }
+    }
     raf = requestAnimationFrame(frame);
   }
   /** Nothing left in the air: hide the canvas (no layer to composite) and free its pixels a little later. */
@@ -140,7 +161,8 @@
   }
   function stop() {
     if (raf) cancelAnimationFrame(raf);
-    raf = 0;
+    clearTimeout(waitT);
+    raf = waitT = 0;
     while (live.length) spare.push(live.pop());
     queue.length = 0;
     idle();
@@ -202,7 +224,18 @@
     raf = 0;
     if (!armed || !cv) return;
     if (hidden()) { stop(); return; }
-    if (now - last < 14) { raf = requestAnimationFrame(frame); return; }   // ≤ ~60 draws a second on 120–160 Hz screens
+    if (!paced && seen >= 0) {
+      // frames asked for one after another: the shortest time between two is the screen's frame time
+      if (prev && now - prev > 1 && (!period || now - prev < period)) period = now - prev;
+      prev = now;
+      if (++seen >= 4) { seen = -1; if (period && period < 13.5) { every = Math.ceil(14 / period); paced = true; } }
+    }
+    if (now - last < 14) { again(); return; }   // ≤ ~60 draws a second on 120–160 Hz screens
+    if (paced) {
+      if (now - last > (every + .5) * period) late++;
+      if (++draws >= 120) { draws = 0; if (late) late--; }
+      if (late >= 4) { paced = false; }   // seen stays -1: not measured again until the loop next starts
+    }
     const dt = Math.min(.05, (now - last) / 1000);
     last = now;
     while (queue.length && queue[0].at <= now) queue.shift().fn();
@@ -245,7 +278,7 @@
     }
     g.globalAlpha = 1;
     box = x1 > x0 ? [Math.max(0, Math.floor(x0 * DPR) - 2), Math.max(0, Math.floor(y0 * DPR) - 2), Math.ceil(x1 * DPR) + 2, Math.ceil(y1 * DPR) + 2] : null;
-    if (live.length || queue.length) raf = requestAnimationFrame(frame);
+    if (live.length || queue.length) again();
     else idle();
   }
 

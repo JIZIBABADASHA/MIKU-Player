@@ -43,3 +43,5 @@ textpick-mac     | mac/app/wwwroot/textpick.js      | const TextPick =
 npdrag-lyr-W    | windows/wwwroot/npdrag.js         | a drag on the lyrics never pulls the page
 npdrag-lyr-M    | mac/app/wwwroot/npdrag.js         | a drag on the lyrics never pulls the page
 textpick-np      | windows/wwwroot/npdrag.js        | classList.contains('text-picking')
+perf-gold-gate   | windows/wwwroot/effects.js        | gatedLoops: new Map\(\[\['gd2-sweep', \[\.66, \.79\]\], \['gd-glint', \[\.75, \.85\]\]\]\)
+perf-coin-pace   | windows/wwwroot/fx-gold.js        | if \(live\.length \|\| queue\.length\) again\(\);

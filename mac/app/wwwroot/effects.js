@@ -223,7 +223,16 @@ const IdleFx = {
   /* Loops on <body> that the open now-playing page covers like the library (drawn under the page, not over it).
      Not while the bar is called back up (bar-peek): the page is cut short there, and what is behind the bar shows. */
   backdropLoops: new Set(['gd2-rays']),
-  frozen: new Set(), steps: new Map(), stepTimer: 0, windowVisible: true, queued: false,
+  /* Loops that move for a moment in each cycle and hold still for the rest, by the name of their keyframes, with the
+     part of a cycle [from, to] in which they have something to show. 金色's two sweeps of light move a gradient by
+     its background position, which the page animates, not the compositor: the style was worked out and the element
+     painted again on every frame (the display's rate, with now playing open or a page title on show), also for the
+     nine tenths of each cycle in which the band of light is not inside the box at all. 歌詞行的掃光 gd2-sweep: 4.5 s
+     a cycle, the band is inside the line from .677 to .775 of it (0.44 s); 頁面標題的掃光 gd-glint: 7 s, inside
+     the title from .764 to .836 (0.5 s). Such a loop is paused outside its window (a little wider than the crossing)
+     and plays inside it, on its own clock: every frame it shows is the frame it would have shown. */
+  gatedLoops: new Map([['gd2-sweep', [.66, .79]], ['gd-glint', [.75, .85]]]),
+  frozen: new Set(), steps: new Map(), gates: new Map(), stepTimer: 0, windowVisible: true, queued: false,
   get hidden() { return document.hidden || !this.windowVisible; },
   /** The now-playing page is open all the way: the library behind it is covered. */
   get covers() { const np = document.getElementById('np'); return !!np && np.classList.contains('on') && document.documentElement.classList.contains('np-settled'); },
@@ -243,6 +252,7 @@ const IdleFx = {
     const animations = new Set(document.getAnimations());
     for (const a of this.frozen) if (!animations.has(a)) this.frozen.delete(a);
     for (const a of this.steps.keys()) if (!animations.has(a)) this.steps.delete(a);
+    for (const a of [...this.gates.keys()]) if (!animations.has(a)) this.ungate(a);
     for (const a of animations) {
       if (!a.effect || a.effect.getTiming().iterations !== Infinity) continue;
       const el = a.effect.target;
@@ -251,16 +261,57 @@ const IdleFx = {
       const idle = hidden || (paused && el.closest(this.decorations)) || (np && !np.classList.contains('on'))
         || (barGone && el.closest('#bar')) || (covered && el.closest('#main, #sidebar')) || (barGone && el === document.body && this.backdropLoops.has(a.animationName));
       if (idle) {
+        const gated = this.ungate(a);
         if (this.steps.delete(a)) this.frozen.add(a);   // already paused: it just stops being stepped
         else if (a.playState === 'running') { a.pause(); this.frozen.add(a); }
+        else if (gated) this.frozen.add(a);             // paused by its gate: gated again once it may run
       } else if (this.steppedLoops.has(a.animationName) || el.closest(this.stepped)) {
         if (!this.steps.has(a) && (this.frozen.delete(a) || a.playState === 'running')) {
           a.pause();
           this.steps.set(a, performance.now() - (a.currentTime || 0));   // its clock: continues where it was
         }
+      } else if (this.gatedLoops.has(a.animationName)) {
+        if (!this.gates.has(a) && (this.frozen.delete(a) || a.playState === 'running')) this.gate(a);
       } else if (this.frozen.delete(a)) a.play();
     }
     this.clock();
+  },
+  /** A gated loop (gatedLoops) plays inside its window and is paused outside it. Its clock is the moment it would
+   *  have started had it never been paused (base): each time the window opens it is put where it would be by now. */
+  gate(a) {
+    const t = a.currentTime;
+    if (t === null) return;
+    const g = { base: performance.now() - t, timer: 0, playing: a.playState === 'running' };
+    this.gates.set(a, g);
+    this.gateStep(a, g);
+  },
+  gateStep(a, g) {
+    g.timer = 0;
+    if (this.gates.get(a) !== g) return;
+    // Its line is no longer the one being sung, or its page is gone: CSS cancelled the loop, and setting a time or
+    // playing it would bring its look back. A cancelled animation has no current time.
+    if (a.currentTime === null) { this.gates.delete(a); return; }
+    const win = this.gatedLoops.get(a.animationName), timing = a.effect.getTiming();
+    const length = +timing.duration, delay = +timing.delay || 0;
+    if (!win || !(length > 0)) { this.gates.delete(a); if (!g.playing) a.play(); return; }
+    const now = performance.now() - g.base, at = (now - delay) / length;
+    const cycle = Math.max(0, Math.floor(at)), part = at - cycle;   // before its delay is over: part < 0
+    let next;
+    if (part >= win[0] && part < win[1]) {
+      if (!g.playing) { a.currentTime = now; a.play(); g.playing = true; }
+      next = cycle + win[1];
+    } else {
+      if (g.playing) { a.pause(); g.playing = false; }
+      next = part < win[0] ? cycle + win[0] : cycle + 1 + win[0];
+    }
+    g.timer = setTimeout(() => this.gateStep(a, g), Math.max(4, next * length + delay - now));
+  },
+  /** Stops gating a loop (it is to be frozen, or is gone); true when it was gated. It is left as it is, paused or not. */
+  ungate(a) {
+    const g = this.gates.get(a);
+    if (!g) return false;
+    clearTimeout(g.timer); this.gates.delete(a);
+    return true;
   },
   /** The stepped animations' clock runs only while there is something to step. */
   clock() {
@@ -300,7 +351,7 @@ const IdleFx = {
     // anything at all while the window is hidden. (Every card of a page that fades in starts an animation too: each of
     // them listed all the page's animations again.)
     const watched = this.decorations + ', #np';
-    document.addEventListener('animationstart', e => { if (this.hidden || this.covers || this.steppedLoops.has(e.animationName) || (e.target.closest && e.target.closest(watched))) this.sync(); });
+    document.addEventListener('animationstart', e => { if (this.hidden || this.covers || this.steppedLoops.has(e.animationName) || this.gatedLoops.has(e.animationName) || (e.target.closest && e.target.closest(watched))) this.sync(); });
     const watch = () => {
       // only when what is looked at changes: paused / playing, the now-playing page open / closed (their classes are
       // written far more often than that, and a class written again unchanged still wakes an observer)
