@@ -211,7 +211,8 @@ const IdleFx = {
      second. (Blinking its opacity instead moved the cursor to a layer of its own, and the line above was drawn a
      fraction of a pixel differently.) */
   steppedLoops: new Set(['gd2-rays', 'tm-cur-blink']),
-  /* Loops on <body> that the open now-playing page covers like the library (drawn under the page, not over it). */
+  /* Loops on <body> that the open now-playing page covers like the library (drawn under the page, not over it).
+     Not while the bar is called back up (bar-peek): the page is cut short there, and what is behind the bar shows. */
   backdropLoops: new Set(['gd2-rays']),
   frozen: new Set(), steps: new Map(), stepTimer: 0, windowVisible: true, queued: false,
   get hidden() { return document.hidden || !this.windowVisible; },
@@ -239,7 +240,7 @@ const IdleFx = {
       if (!(el instanceof Element)) continue;
       const np = el.closest('#np');
       const idle = hidden || (paused && el.closest(this.decorations)) || (np && !np.classList.contains('on'))
-        || (barGone && el.closest('#bar')) || (covered && (el.closest('#main, #sidebar') || (el === document.body && this.backdropLoops.has(a.animationName))));
+        || (barGone && el.closest('#bar')) || (covered && el.closest('#main, #sidebar')) || (barGone && el === document.body && this.backdropLoops.has(a.animationName));
       if (idle) {
         if (this.steps.delete(a)) this.frozen.add(a);   // already paused: it just stops being stepped
         else if (a.playState === 'running') { a.pause(); this.frozen.add(a); }
