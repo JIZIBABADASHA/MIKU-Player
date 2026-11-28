@@ -47,3 +47,18 @@ Thumbs.db
 
 # Claude Code's local session files
 .claude/
+.claude-tmp/
+
+# test tooling leftovers: installed packages, caches, stray screenshots and logs in the repo root
+node_modules/
+__pycache__/
+/windows/tools/ui-sweep/package.json
+/windows/tools/ui-sweep/package-lock.json
+/*.png
+/*.log
+*.tgz
+*.bak
+
+# one-off theme CSS helpers, kept on the local machine only
+/windows/split-themes.py
+/windows/tools/mw_night.py
