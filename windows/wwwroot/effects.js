@@ -97,6 +97,19 @@ const PageEffects = {
     return () => set.delete(stop);
   },
 
+  /** The settings section on screen (section()): redrawn when the theme changes, its master switch kept in step. */
+  live: null,
+  watchLive() {
+    if (this.liveWatched) return;
+    this.liveWatched = true;
+    const current = () => { const l = this.live; if (l && !l.box.isConnected) this.live = null; return this.live; };
+    new MutationObserver(() => {
+      const l = current(), theme = document.documentElement.dataset.theme;
+      if (!l || l.theme === theme) return;
+      l.theme = theme; l.render();
+    }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    addEventListener('miku-effects-change', () => { const l = current(); if (l) l.follow(); });
+  },
   section(section, field) {
     const box = section(T('輕量化頁面'), T('減少介面動畫與視覺效果，降低繪製負擔。只影響外觀，不會改動音訊或 Bit-perfect 設定。'));
     box.classList.add('lite-settings');
@@ -166,21 +179,17 @@ const PageEffects = {
       }
     };
     render();
-    let shown = document.documentElement.dataset.theme;
-    const watch = new MutationObserver(() => {
-      if (!box.isConnected) { watch.disconnect(); return; }
-      if (document.documentElement.dataset.theme === shown) return;
-      shown = document.documentElement.dataset.theme; render();
-    });
-    watch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     // 輕量化 turned on from elsewhere while this page is open (the slow-computer note): the master switch follows
     const follow = () => {
-      if (!box.isConnected) { removeEventListener('miku-effects-change', follow); return; }
       if ((master.getAttribute('aria-checked') === 'true') === this.enabled) return;
       master.classList.toggle('on', this.enabled); master.setAttribute('aria-checked', String(this.enabled));
       details.hidden = !this.enabled; master.setAttribute('aria-expanded', String(this.enabled));
     };
-    addEventListener('miku-effects-change', follow);
+    // Only the section on screen is followed, by one observer and one listener for the whole app (made once): each
+    // visit to the settings replaces the one before, so a closed page is let go. (One pair per visit, removed only when
+    // it next fired, kept every visit's whole settings page alive: about 150 nodes a visit.)
+    this.live = { box, theme: document.documentElement.dataset.theme, render, follow };
+    this.watchLive();
     box.append(details);
   },
 };
