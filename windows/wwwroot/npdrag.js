@@ -1,8 +1,9 @@
 'use strict';
 /* MIKU: press and drag on the now-playing page (mouse, a trackpad's press-and-drag, pen or finger).
    - On the synced lyrics, up or down scrolls them the way the wheel does (NowPlaying.manualOffset): they follow the
-     pointer without easing, stop at the first / last line, and glide back to the line being sung 2.6 s after the
-     button is let go. A drag that starts on the lyrics (anywhere in their column, from the window's top to its bottom)
+     pointer 1:1 (no easing, no scaling), give like a rubber band past the first / last line and spring back from there
+     when let go, glide on after a flick (Fling's light, phone-like friction; a press or the wheel catches them), and
+     glide back to the line being sung 2.6 s after they come to rest. A drag that starts on the lyrics (anywhere in their column, from the window's top to its bottom)
      only ever scrolls the lyrics: at the first line it stops, however often it is tried; it never pulls the page away.
    - Anywhere else on the page, down pulls the page down with the pointer: let go past closePx() (or with a hard flick)
      and it closes, else it springs back. With the player bar raised (bar-peek) a pull down sinks the bar first, and a
@@ -19,7 +20,10 @@
   const THRESH_Y = 12, THRESH_X = 8;   // the same as the cover's sideways swipe (Extensions/MoodWave coverSwipe)
   const closePx = () => Math.max(150, innerHeight * 0.27);
   const FLICK_V = 0.9, FLICK_PX = 60;   // px/ms and the least pull a flick down needs to close the page
-  let d = null, raf = 0;
+  let d = null, raf = 0, glideRaf = 0;
+  /** Past the first / last line: the rubber band's give for a pull of x px (a phone's: about half at first, never past
+   *  0.55 of the box). */
+  const rubber = (x, H) => Math.sign(x) * H * 0.55 * Math.abs(x) / (H + 0.55 * Math.abs(x));
 
   /** The lyrics' whole column, from the window's top edge (the blank above the first line, the lyrics-source badge) to
    *  its bottom, so a press anywhere above, below or between the lines is still on the lyrics. */
@@ -31,6 +35,7 @@
   }
 
   np.addEventListener('pointerdown', e => {
+    stopGlide();   // a press catches gliding lyrics, as a finger does on a phone
     if (d || !np.classList.contains('on') || e.button !== 0 || !e.isPrimary || e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return;
     const t = e.target;
     if (!(t instanceof Element) || t.closest(SKIP)) return;
@@ -91,8 +96,8 @@
     if (d.lyr) {
       const NP = NowPlaying, want = d.base - d.dy, c = NP.clampScroll(want);
       NP.manualOffset = c; NP.manualUntil = Infinity;
-      NP.layoutLines(true);
-      $('#lyrics').classList.add('ly-direct');   // the lines follow the pointer, no easing behind it
+      NP.overscroll = rubber(want - c, NP.boxH || innerHeight);
+      NP.layoutLines(true);   // the lines follow the pointer 1:1 (ly-direct while _dragging), no easing behind it
       // held against the first line it stops there: a drag on the lyrics never pulls the page (pull stays 0)
     } else if (d.dy > 0) {
       if (d.bar0) bar = Math.min(d.dy, d.travel); else pull = d.dy;
@@ -104,6 +109,48 @@
       np.style.transform = pull ? `translateY(${pull.toFixed(1)}px)` : '';
     }
     if (bar !== d.bar) { d.bar = bar; barAt(d.bar0 ? bar : d.travel - bar); }
+  }
+
+  /** The lyrics have come to rest: back to the line being sung 2.6 s later (as after the wheel). */
+  function rest(NP, laid) {
+    NP._dragging = false;
+    NP.manualUntil = performance.now() + 2600;
+    if (!laid) NP.layoutLines(true);
+    clearTimeout(NP._back);
+    NP._back = setTimeout(() => NP.unscroll(), 2650);
+  }
+
+  /** After a flick: manualOffset glides on at v px/ms and slows down like Fling.glide (dragscroll.js), but lighter: a
+   *  phone's friction with a gentler brake at the slow end (a flick at 0.9 px/ms goes about 250 px in 0.7 s, against
+   *  Fling's 140 px), stopping at the first / last line. Frames run only while it glides. */
+  const GLIDE_DRAG = 1, GLIDE_BRAKE = .0004;
+  let stopGlide = () => { };
+  function glide(NP, v) {
+    v = Math.max(-8, Math.min(8, v));
+    if (Math.abs(v) < .15) { rest(NP); return; }
+    const k = -Math.log(.998), SLOW = Fling.SLOW, SLOW_DRAG = GLIDE_DRAG, BRAKE = GLIDE_BRAKE, dir = Math.sign(v), lines = NP.lines;
+    let speed = Math.abs(v), pos = NP.manualOffset, last = performance.now();
+    const stop = laid => { cancelAnimationFrame(glideRaf); glideRaf = 0; stopGlide = NP._stopGlide = () => { }; rest(NP, laid); };
+    stopGlide = NP._stopGlide = () => stop(true);
+    NP._dragging = true; NP.manualUntil = Infinity;
+    const run = t => {
+      glideRaf = 0;
+      if (!np.classList.contains('on') || NP.lines !== lines) { stop(true); return; }   // closed, or another song
+      let dt = Math.min(40, Math.max(0, t - last)); last = t;
+      while (dt > 0 && speed > 0) {
+        const h = Math.min(2, dt); dt -= h;
+        const w = Math.max(0, 1 - speed / SLOW);
+        const next = Math.max(0, speed - (k * (1 + SLOW_DRAG * w * w) * speed + BRAKE * w) * h);
+        pos += dir * (speed + next) / 2 * h;
+        speed = next;
+      }
+      const c = NP.clampScroll(pos);
+      NP.manualOffset = c;
+      NP.layoutLines(true);
+      if (c !== pos || speed < .02) { stop(true); return; }   // reached an end, or slowed to a stop
+      glideRaf = requestAnimationFrame(run);
+    };
+    glideRaf = requestAnimationFrame(run);
   }
 
   function end() {
@@ -126,11 +173,14 @@
     const v = ok ? Fling.speed(was.samples) : 0;   // px/ms, + = down
     const NP = NowPlaying;
     if (was.lyr) {
-      NP._dragging = false;
-      NP.manualUntil = performance.now() + 2600;
-      NP.layoutLines(true);
-      clearTimeout(NP._back);
-      NP._back = setTimeout(() => NP.unscroll(), 2650);
+      if (NP.overscroll) {
+        // past an end: spring back with the lines' own eased transition (app.css .ly-line), nothing per frame here
+        NP.overscroll = 0; NP._dragging = false;
+        NP.manualUntil = performance.now() + 2600;
+        NP.layoutLines(true);
+        $('#lyrics').classList.remove('ly-direct');
+        rest(NP, true);
+      } else glide(NP, -v);
     }
     // the page: closed when pulled far enough or flicked down, else back up
     if (was.pull) {

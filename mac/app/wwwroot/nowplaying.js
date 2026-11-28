@@ -245,6 +245,7 @@ const NowPlaying = {
   active: -2,
   manualUntil: 0,
   manualOffset: 0,
+  overscroll: 0,     // a drag pulled past the first / last line: the rubber band's give, on top of manualOffset (npdrag.js)
 
   init() {
     $('#np-close').onclick = () => this.hide();
@@ -283,6 +284,8 @@ const NowPlaying = {
     box.addEventListener('wheel', e => {
       if (!this.ly || !this.ly.synced) return;
       e.preventDefault();
+      if (this._stopGlide) this._stopGlide();   // the wheel takes over from a drag's glide (npdrag.js), they never fight
+      this.overscroll = 0;
       this.manualOffset = this.clampScroll(this.manualOffset + e.deltaY);
       this.manualUntil = performance.now() + 2600;
       this.layoutLines(true);
@@ -755,11 +758,12 @@ const NowPlaying = {
     const a = Math.max(0, this.active);
     let scroll = this.scrollTo(a);
     const scrolling = performance.now() < this.manualUntil;
-    if (scrolling) scroll += this.clampScroll(this.manualOffset);   // the current line may have moved on mid-scroll
+    if (scrolling) scroll += this.clampScroll(this.manualOffset) + this.overscroll;   // the current line may have moved on mid-scroll
     // Scrolling by hand on Mac (or with smooth scrolling turned off): the lines follow the trackpad / wheel directly,
     // without an eased transition on top of the system's own momentum. Gliding back to the current line still eases.
     const box = $('#lyrics');
-    box.classList.toggle('ly-direct', !!manual && PageEffects.reduced('scroll'));
+    // Dragged or gliding after a drag (npdrag.js _dragging): always directly, 1:1, whatever else calls this meanwhile.
+    box.classList.toggle('ly-direct', !!this._dragging || (!!manual && PageEffects.reduced('scroll')));
     // 終端機: every line at full size, like rows of text on a screen or a printout (the others shrink the lines not sung)
     const theme = document.documentElement.dataset.theme, small = theme === 'terminal' ? 1 : 0.965;
     // the line being sung is the sharpest; the others blur a little, more the further away (lightweight blur: none)
@@ -801,7 +805,7 @@ const NowPlaying = {
   unscroll() {
     clearTimeout(this._back);
     if (!this.manualOffset && !this.manualUntil) return;
-    this.manualOffset = 0; this.manualUntil = 0;
+    this.manualOffset = 0; this.manualUntil = 0; this.overscroll = 0;
     this.layoutLines();
   },
 
