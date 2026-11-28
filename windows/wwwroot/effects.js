@@ -2,12 +2,28 @@
 /* Shared Windows / Mac appearance preferences. Audio settings are independent. */
 const PageEffects = {
   kinds: ['signal', 'card', 'album', 'page', 'ambient', 'vinyl', 'blur', 'scroll',
-    'gold-coins', 'gold-shine', 'neon-rain', 'poster-film', 'poster-rays', 'terminal-crt', 'sakura-sway', 'glass-orbs'],
+    'gold-coins', 'gold-shine', 'gold-rays', 'gold-bars', 'neon-rain', 'poster-film', 'poster-rays', 'terminal-crt', 'terminal-scan',
+    'sakura-sway', 'glass-orbs'],
   /* Options that belong to one theme: shown in the settings only while that theme is on (effects.css), remembered like
      the rest, and on by default the first time 輕量化 is turned on. Each one names what it stops in that theme. */
   themeKinds: {
-    vinyl: 'vinyl', 'gold-coins': 'gold', 'gold-shine': 'gold', 'neon-rain': 'neon', 'poster-film': 'poster',
-    'poster-rays': 'poster', 'terminal-crt': 'terminal', 'sakura-sway': 'sakura', 'glass-orbs': 'glass',
+    vinyl: 'vinyl', 'gold-coins': 'gold', 'gold-shine': 'gold', 'gold-rays': 'gold', 'gold-bars': 'gold', 'neon-rain': 'neon',
+    'poster-film': 'poster', 'poster-rays': 'poster', 'terminal-crt': 'terminal', 'terminal-scan': 'terminal',
+    'sakura-sway': 'sakura', 'glass-orbs': 'glass',
+  },
+  /* Each theme's own list of the shared options too (measured with the UI sweep's mock host, 2026-11-28): a shared option that
+     stops nothing in a theme is left out of its list (動態背景: these themes draw now playing's background still), and
+     one that stops something else there says what. A switch left out keeps its value, so nothing changes when it is
+     hidden. Theme ids as in themes.js. */
+  themeShared: {
+    flat: { hide: ['ambient'] }, flat2: { hide: ['ambient'] }, luka: { hide: ['ambient'] }, sakura: { hide: ['ambient'] },
+    gold: { hide: ['ambient'] },
+    washi: { hide: ['ambient'], hints: { blur: '移除播放列的毛玻璃（和紙主題捲動時最耗資源的部分）與播放頁的模糊封面背景，改用較簡單的背景。' } },
+    glass: { hints: { blur: '移除側欄、播放列、面板與選單的毛玻璃（玻璃主題最耗資源的部分）和背景的模糊封面，改用不透明的底色。' } },
+    miku: { hints: { ambient: '停止夜間播放頁背景的持續移動。' } },
+    pop: { hints: { ambient: '播放頁歌詞間奏的圓點不再跳動。' } },
+    poster: { hints: { ambient: '按鈕滑過時不再晃動，也拿掉播放鍵後方的動畫。' } },
+    terminal: { hints: { ambient: '歌詞整行直接出現，不再一個字一個字打出來。' } },
   },
   prefs: {}, active: new Map(), cacheKey: 'miku.pageEffects',
   get enabled() { return this.prefs.lightweight === '1'; },
@@ -24,6 +40,38 @@ const PageEffects = {
     this.prefs = { lightweight: ui.lightweight === '1' ? '1' : '0' };
     for (const kind of this.kinds) this.prefs['lite_' + kind] = ui['lite_' + kind] === '0' ? '0' : '1';
     this.apply();
+    if (!this.hinted) { this.hinted = true; this.suggest(ui); }
+  },
+  /** A slow computer: once, 20 seconds after the start, the frame rate is measured; when the page can't keep up
+   *  (under about 30 frames a second, many frames over 50 ms) or the machine has two cores or fewer, a note offers
+   *  輕量化. Only while the switch has never been touched, and only once ever (lite_hint). Nothing changes by itself. */
+  suggest(ui) {
+    if (ui.lightweight != null || ui.lite_hint === '1' || this.enabled) return;
+    const offer = () => {
+      if (this.enabled || (App.settings.ui || {}).lightweight != null) return;
+      if (IdleFx.hidden) { setTimeout(offer, 30000); return; }   // not seen: shown once the window is back
+      setUiPref('lite_hint', '1');
+      const btn = h('button', { type: 'button', class: 'btn primary', style: 'display:block;margin-top:8px' }, T('開啟輕量化'));
+      btn.onclick = () => { this.set('lightweight', true); toast(T('已開啟輕量化頁面，可在「設定 > 外觀」調整細項。')); };
+      toast(h('span', {}, T('這台電腦顯示畫面比較吃力，開啟「輕量化頁面」可以讓 MIKU 更順暢。'), btn), { ms: 15000 });
+    };
+    if ((navigator.hardwareConcurrency || 8) <= 2) { setTimeout(offer, 6000); return; }
+    setTimeout(() => {
+      // a hidden window (Mac: the host's report, IdleFx) draws few or no frames: nothing to measure (asked again next start)
+      if (IdleFx.hidden) return;
+      const gaps = []; let last = 0;
+      const step = t => {
+        if (last) gaps.push(t - last);
+        last = t;
+        if (IdleFx.hidden) return;
+        if (gaps.length < 90) requestAnimationFrame(step);
+        else {
+          const avg = gaps.reduce((a, b) => a + b, 0) / gaps.length, slow = gaps.filter(g => g > 50).length / gaps.length;
+          if (avg > 34 && slow > 0.2) offer();
+        }
+      };
+      requestAnimationFrame(step);
+    }, 20000);   // past the start (library, first pages, covers), so a busy start-up isn't taken for a slow machine
   },
   set(key, on) {
     const value = on ? '1' : '0';
@@ -83,33 +131,56 @@ const PageEffects = {
       ['vinyl', '關閉黑膠持續旋轉', '停止播放列、播放頁封面與專輯唱盤的持續旋轉。'],
       ['gold-coins', '關閉金幣雨與點擊閃光', '不再灑落金幣，按按鈕、換歌時也不冒出閃光（整個動畫畫布都不建立）。'],
       ['gold-shine', '關閉閃爍與流光', '停止標題、按鈕旁一閃一閃的星光，側欄、播放列和招牌上掃過的光，以及背景一直轉的光芒。'],
+      ['gold-rays', '拿掉背景光芒', '整頁和播放頁後面的放射光芒不再畫出來，捲動時少重畫一整層。'],
+      ['gold-bars', '簡化歌曲列的金條', '歌曲清單每一列與正在播放的紅絲絨列改用較簡單的漸層（邊框、立體感、鑽石與金繩都留著），捲動長清單時明顯較順。'],
       ['neon-rain', '關閉霓虹雨與光軌', '停止播放頁的雨、側欄流動的光、滑鼠拖出的光軌，以及切換時的殘影。'],
-      ['poster-film', '關閉底片顆粒與晃動', '拿掉整頁跳動的底片顆粒，停止播放頁背景的晃動。'],
+      ['poster-film', '關閉底片顆粒與晃動', '拿掉整頁的底片顆粒與四周暗角，停止播放頁背景的晃動。'],
       ['poster-rays', '關閉放射光與指示動畫', '停止播放頁封面後面放射光的旋轉與脈動，以及側欄那隻手的擺動。'],
       ['terminal-crt', '關閉映像管閃爍與掃描線', '停止播放頁螢幕的閃爍、往下捲的掃描線，以及游標閃爍與逐字打字。'],
+      ['terminal-scan', '拿掉整頁的掃描線紋', '夜間時蓋在整個視窗上的細掃描線、暗角與螢幕圓角不再畫出來，捲動時少合成一整層。'],
       ['sakura-sway', '關閉櫻花枝搖曳', '頁面角落的櫻花枝不再持續擺動。'],
       ['glass-orbs', '關閉流動光球', '背景三顆模糊光球停在原位，不再漂移。'],
       ['blur', '關閉背景模糊與玻璃效果', '移除大片封面模糊與面板毛玻璃，改用較簡單的背景。'],
       ['scroll', '關閉平滑捲動', '跳到頂端與列表捲動直接定位；Windows 滾輪不再使用慣性動畫。'],
     ];
     const themeNames = { vinyl: '黑膠', gold: '暴發戶黃金', neon: '霓虹賽博', poster: '復古海報', terminal: '終端機', sakura: '櫻花', glass: '玻璃質感' };
-    for (const [kind, label, hint] of rows) {
-      if (kind === 'scroll' && this.nativeScroll) continue;   // Mac: always the system's own scrolling
-      if (this.themeKinds[kind]) continue;
-      const title = T(label);
-      details.append(field(title, T(hint), toggle('lite_' + kind, title)));
-    }
-    // then the current theme's own options, under its name (each group only shows while its theme is on, effects.css)
-    for (const theme of Object.keys(themeNames)) {
+    // The list is the current theme's own (themeShared, themeKinds): drawn again when the theme changes while it is open.
+    const render = () => {
+      const theme = document.documentElement.dataset.theme || '';
+      const shared = this.themeShared[theme] || {}, hide = shared.hide || [], hints = shared.hints || {};
+      details.textContent = '';
+      for (const [kind, label, hint] of rows) {
+        if (kind === 'scroll' && this.nativeScroll) continue;   // Mac: always the system's own scrolling
+        if (this.themeKinds[kind] || hide.includes(kind)) continue;
+        const title = T(label);
+        details.append(field(title, T(hints[kind] || hint), toggle('lite_' + kind, title)));
+      }
+      // then the current theme's own options, under its name
       const own = rows.filter(r => this.themeKinds[r[0]] === theme);
-      if (!own.length) continue;
+      if (!own.length) return;
       details.append(h('div', { class: 'lite-theme-row lite-theme-head', 'data-lite-theme': theme }, T`「${T(themeNames[theme])}」主題專屬`));
       for (const [kind, label, hint] of own) {
         const title = T(label), row = field(title, T(hint), toggle('lite_' + kind, title));
         row.classList.add('lite-theme-row'); row.dataset.liteTheme = theme;
         details.append(row);
       }
-    }
+    };
+    render();
+    let shown = document.documentElement.dataset.theme;
+    const watch = new MutationObserver(() => {
+      if (!box.isConnected) { watch.disconnect(); return; }
+      if (document.documentElement.dataset.theme === shown) return;
+      shown = document.documentElement.dataset.theme; render();
+    });
+    watch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    // 輕量化 turned on from elsewhere while this page is open (the slow-computer note): the master switch follows
+    const follow = () => {
+      if (!box.isConnected) { removeEventListener('miku-effects-change', follow); return; }
+      if ((master.getAttribute('aria-checked') === 'true') === this.enabled) return;
+      master.classList.toggle('on', this.enabled); master.setAttribute('aria-checked', String(this.enabled));
+      details.hidden = !this.enabled; master.setAttribute('aria-expanded', String(this.enabled));
+    };
+    addEventListener('miku-effects-change', follow);
     box.append(details);
   },
 };

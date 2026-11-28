@@ -893,6 +893,62 @@ Object.assign(I18N_DICT["ja"], {
   "已複製": "コピーしました"
 });
 
+/* Lightweight: each theme's own list, the new theme options and the slow-computer note (2026-11-28). */
+Object.assign(I18N_DICT["zh-Hans"], {
+  "拿掉背景光芒": "去掉背景光芒",
+  "整頁和播放頁後面的放射光芒不再畫出來，捲動時少重畫一整層。": "整页和播放页后面的放射光芒不再绘制，滚动时少重绘一整层。",
+  "簡化歌曲列的金條": "简化歌曲列的金条",
+  "歌曲清單每一列與正在播放的紅絲絨列改用較簡單的漸層（邊框、立體感、鑽石與金繩都留著），捲動長清單時明顯較順。": "歌曲列表每一行与正在播放的红丝绒行改用较简单的渐变（边框、立体感、钻石与金绳都保留），滚动长列表时明显更顺。",
+  "拿掉整頁的掃描線紋": "去掉整页的扫描线纹",
+  "夜間時蓋在整個視窗上的細掃描線、暗角與螢幕圓角不再畫出來，捲動時少合成一整層。": "夜间覆盖整个窗口的细扫描线、暗角与屏幕圆角不再绘制，滚动时少合成一整层。",
+  "拿掉整頁的底片顆粒與四周暗角，停止播放頁背景的晃動。": "去掉整页的胶片颗粒与四周暗角，停止播放页背景的晃动。",
+  "移除播放列的毛玻璃（和紙主題捲動時最耗資源的部分）與播放頁的模糊封面背景，改用較簡單的背景。": "移除播放栏的毛玻璃（和纸主题滚动时最耗资源的部分）与播放页的模糊封面背景，改用较简单的背景。",
+  "移除側欄、播放列、面板與選單的毛玻璃（玻璃主題最耗資源的部分）和背景的模糊封面，改用不透明的底色。": "移除侧栏、播放栏、面板与菜单的毛玻璃（玻璃主题最耗资源的部分）和背景的模糊封面，改用不透明的底色。",
+  "停止夜間播放頁背景的持續移動。": "停止夜间播放页背景的持续移动。",
+  "播放頁歌詞間奏的圓點不再跳動。": "播放页歌词间奏的圆点不再跳动。",
+  "按鈕滑過時不再晃動，也拿掉播放鍵後方的動畫。": "按钮悬停时不再晃动，也去掉播放键后方的动画。",
+  "歌詞整行直接出現，不再一個字一個字打出來。": "歌词整行直接出现，不再逐字打出。",
+  "開啟輕量化": "开启轻量化",
+  "已開啟輕量化頁面，可在「設定 > 外觀」調整細項。": "已开启轻量化页面，可在「设置 > 外观」调整细项。",
+  "這台電腦顯示畫面比較吃力，開啟「輕量化頁面」可以讓 MIKU 更順暢。": "这台电脑显示画面比较吃力，开启「轻量化页面」可以让 MIKU 更流畅。"
+});
+Object.assign(I18N_DICT["en"], {
+  "拿掉背景光芒": "Remove background rays",
+  "整頁和播放頁後面的放射光芒不再畫出來，捲動時少重畫一整層。": "The rays behind the pages and Now Playing are no longer drawn, so scrolling repaints one less full-window layer.",
+  "簡化歌曲列的金條": "Simplify the gold bars in track lists",
+  "歌曲清單每一列與正在播放的紅絲絨列改用較簡單的漸層（邊框、立體感、鑽石與金繩都留著），捲動長清單時明顯較順。": "Each track row and the red velvet playing row use a simpler gradient (frame, bevel, diamond and rope stay), so long lists scroll noticeably smoother.",
+  "拿掉整頁的掃描線紋": "Remove the full-window scanlines",
+  "夜間時蓋在整個視窗上的細掃描線、暗角與螢幕圓角不再畫出來，捲動時少合成一整層。": "At night, the fine scanlines, vignette and rounded screen corners over the whole window are no longer drawn, so scrolling composites one less layer.",
+  "拿掉整頁的底片顆粒與四周暗角，停止播放頁背景的晃動。": "Removes the film grain and vignette over the whole window and stops the Now Playing background from jittering.",
+  "移除播放列的毛玻璃（和紙主題捲動時最耗資源的部分）與播放頁的模糊封面背景，改用較簡單的背景。": "Removes the frosted glass on the player bar (the costliest part of Washi when scrolling) and the blurred cover behind Now Playing, using a simpler background.",
+  "移除側欄、播放列、面板與選單的毛玻璃（玻璃主題最耗資源的部分）和背景的模糊封面，改用不透明的底色。": "Removes the frosted glass on the sidebar, player bar, panels and menus (the costliest part of Glass) and the blurred cover in the background, using solid colours.",
+  "停止夜間播放頁背景的持續移動。": "Stops the Now Playing background from moving at night.",
+  "播放頁歌詞間奏的圓點不再跳動。": "The dots shown between lyric lines on Now Playing stop bouncing.",
+  "按鈕滑過時不再晃動，也拿掉播放鍵後方的動畫。": "Buttons no longer wobble on hover, and the animation behind the play button is removed.",
+  "歌詞整行直接出現，不再一個字一個字打出來。": "Lyric lines appear whole instead of being typed out character by character.",
+  "開啟輕量化": "Turn on lightweight",
+  "已開啟輕量化頁面，可在「設定 > 外觀」調整細項。": "Lightweight interface is on. Fine-tune it in Settings > Appearance.",
+  "這台電腦顯示畫面比較吃力，開啟「輕量化頁面」可以讓 MIKU 更順暢。": "This computer is struggling to draw the interface. Turning on the lightweight interface makes MIKU smoother."
+});
+Object.assign(I18N_DICT["ja"], {
+  "拿掉背景光芒": "背景の光線を消す",
+  "整頁和播放頁後面的放射光芒不再畫出來，捲動時少重畫一整層。": "ページと再生画面の後ろの放射光を描かなくなり、スクロール時に再描画するレイヤーが一枚減ります。",
+  "簡化歌曲列的金條": "曲リストの金の帯を簡素化",
+  "歌曲清單每一列與正在播放的紅絲絨列改用較簡單的漸層（邊框、立體感、鑽石與金繩都留著），捲動長清單時明顯較順。": "曲リストの各行と再生中の赤いベルベット行をシンプルなグラデーションに（枠、立体感、ダイヤ、金の縄は残ります）。長いリストのスクロールがはっきり滑らかになります。",
+  "拿掉整頁的掃描線紋": "画面全体の走査線を消す",
+  "夜間時蓋在整個視窗上的細掃描線、暗角與螢幕圓角不再畫出來，捲動時少合成一整層。": "夜間にウィンドウ全体を覆う細い走査線、周辺減光、画面の角丸を描かなくなり、スクロール時に合成するレイヤーが一枚減ります。",
+  "拿掉整頁的底片顆粒與四周暗角，停止播放頁背景的晃動。": "画面全体のフィルムの粒子と周辺減光を消し、再生画面の背景の揺れを止めます。",
+  "移除播放列的毛玻璃（和紙主題捲動時最耗資源的部分）與播放頁的模糊封面背景，改用較簡單的背景。": "再生バーのすりガラス（和紙テーマでスクロール時に最も重い部分）と再生画面のぼかしたジャケット背景をやめ、シンプルな背景にします。",
+  "移除側欄、播放列、面板與選單的毛玻璃（玻璃主題最耗資源的部分）和背景的模糊封面，改用不透明的底色。": "サイドバー、再生バー、パネル、メニューのすりガラス（ガラステーマで最も重い部分）と背景のぼかしたジャケットをやめ、不透明な色にします。",
+  "停止夜間播放頁背景的持續移動。": "夜間の再生画面の背景が動き続けるのを止めます。",
+  "播放頁歌詞間奏的圓點不再跳動。": "再生画面の歌詞の間奏の点が跳ねなくなります。",
+  "按鈕滑過時不再晃動，也拿掉播放鍵後方的動畫。": "ボタンにカーソルを乗せても揺れなくなり、再生ボタンの後ろのアニメーションも消えます。",
+  "歌詞整行直接出現，不再一個字一個字打出來。": "歌詞が一文字ずつ打たれず、行ごとそのまま表示されます。",
+  "開啟輕量化": "軽量表示をオン",
+  "已開啟輕量化頁面，可在「設定 > 外觀」調整細項。": "軽量表示をオンにしました。「設定 > 外観」で細かく調整できます。",
+  "這台電腦顯示畫面比較吃力，開啟「輕量化頁面」可以讓 MIKU 更順暢。": "このコンピューターは画面の描画が重いようです。「軽量表示」をオンにすると MIKU が滑らかになります。"
+});
+
 // Mac-native audio additions survive Windows UI synchronization.
 Object.assign(I18N_DICT.en, {
   '輸出模式': 'Output mode', 'Core Audio（共享）': 'Core Audio (shared)', 'Core Audio 獨佔': 'Core Audio exclusive',

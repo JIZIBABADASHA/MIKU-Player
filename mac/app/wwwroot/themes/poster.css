@@ -391,6 +391,8 @@
 :root[data-theme="poster"]:where([data-mode="night"]) body::after { background: radial-gradient(ellipse 80% 75% at 50% 48%, transparent 55%, rgba(0,0,0,.32) 100%); }
 :root[data-theme="poster"] body.paused::before { animation-play-state: paused; }
 :root.lite-poster-film[data-theme="poster"] body::before { animation: none; }
+/* 輕量化「底片顆粒」：顆粒和暗角兩層蓋滿視窗、在所有東西上面，捲動時每一格都要再合成一次：整層拿掉 */
+:root.lite-poster-film[data-theme="poster"] body::before, :root.lite-poster-film[data-theme="poster"] body::after { display: none; }
 @media (prefers-reduced-motion: reduce) {:root[data-theme="poster"] body::before { animation: none; }
 }
 

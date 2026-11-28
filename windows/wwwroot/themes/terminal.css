@@ -539,6 +539,9 @@
   box-shadow: inset 0 0 0 1px rgba(0,0,0,.55), inset 0 0 110px rgba(0,8,3,.26);
   will-change: transform;
 }
+/* 輕量化「拿掉整頁的掃描線紋」：這層蓋滿整個視窗、在所有東西上面，捲動時每一格都要再合成一次。只留圓角也一樣是一整層，
+   所以整層不畫（四個圓角也一起拿掉） */
+:root.lite-terminal-scan[data-theme="terminal"] body::after { display: none; }
 
 /* 磷光：字的光暈 */
 :root[data-theme="terminal"]:where(:not([data-mode="day"])):not(.lite-blur) body { text-shadow: 0 0 3px rgba(92,240,147,.3); }

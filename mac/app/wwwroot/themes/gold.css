@@ -751,6 +751,14 @@
 :root:root[data-theme="gold"] .tracks .row:nth-child(even of .row) { background: var(--gd2-bar-2); }
 :root:root[data-theme="gold"]:where([data-mode="night"]) .tracks .row { background: var(--gd2-bar-n); box-shadow: inset 0 1px 0 rgba(255,214,120,.35), inset 0 -2px 0 rgba(0,0,0,.3), 0 0 0 1px #c9952e, 0 3px 0 #1a0004, 0 5px 8px -2px rgba(0,0,0,.45); }
 :root:root[data-theme="gold"]:where([data-mode="night"]) .tracks .row:nth-child(even of .row) { background: var(--gd2-bar-n2); }
+/* 輕量化「簡化歌曲列的金條」：六段、中間硬切的斜面漸層改成三段柔和漸層（邊框、內外陰影的立體感都留著）。
+   正在播放的紅絲絨列：放射漸層改成上下兩色（鑽石、金繩、皇冠都留著）。滑過的那一列照舊；
+   雙數列本來就蓋過紅絲絨（雙數列的金條優先），這裡也一樣 */
+:root:root.lite-gold-bars[data-theme="gold"] .tracks .row:not(:hover, .playing) { background: linear-gradient(180deg, #fcecb2, #f0c55e 50%, #f5d686); }
+:root:root.lite-gold-bars[data-theme="gold"] .tracks .row:not(:hover):nth-child(even of .row) { background: linear-gradient(180deg, #f9e4a6, #e7b64a 50%, #f0cc78); }
+:root:root.lite-gold-bars[data-theme="gold"]:where([data-mode="night"]) .tracks .row:not(:hover, .playing) { background: linear-gradient(180deg, #642a34, #4f1d26 50%, #55202a); }
+:root:root.lite-gold-bars[data-theme="gold"]:where([data-mode="night"]) .tracks .row:not(:hover):nth-child(even of .row) { background: linear-gradient(180deg, #5a242e, #45171f 50%, #4b1b24); }
+:root:root.lite-gold-bars[data-theme="gold"] .tracks .row.playing:not(:nth-child(even of .row)) { background: var(--gd-diamond-img) calc(100% - 14px) 50% / 28px 24px no-repeat, linear-gradient(180deg, #b3142f, #6e0418); }
 :root:root[data-theme="gold"] .tracks .row:hover { background: linear-gradient(180deg, #fffdf0, #fff0b8 40%, #f8d778 60%, #fde7a4); box-shadow: inset 0 1px 0 #fff, 0 0 0 1.5px #3d2600, 0 3px 0 #6b4506, 0 0 18px rgba(255,236,150,.9); }
 :root:root[data-theme="gold"]:where([data-mode="night"]) .tracks .row:hover { background: linear-gradient(180deg, #7d3541, #642631 50%, #55202a); box-shadow: inset 0 1px 0 rgba(255,214,120,.5), 0 0 0 1.5px #f8d470, 0 3px 0 #1a0004, 0 0 18px rgba(255,200,80,.35); }
 :root:root[data-theme="gold"] .tracks .row .tt div:first-child { font-weight: 800; color: #2a1600; }
@@ -988,6 +996,8 @@
 :root.lite-gold-shine[data-theme="gold"] body::before, :root.lite-gold-shine[data-theme="gold"] #np::after { animation: none; }
 @media (prefers-reduced-motion: reduce) {:root[data-theme="gold"] body::before, :root[data-theme="gold"] #np::after { animation: none; }
 }
+/* 輕量化「拿掉背景光芒」：光芒整層不畫（捲動時，蓋滿視窗的重複圓錐漸層每一格都要重畫） */
+:root.lite-gold-rays[data-theme="gold"] body::before, :root.lite-gold-rays[data-theme="gold"] #np::after { display: none; }
 :root[data-theme="gold"] { --dp-ink: #6b4604; }
 :root[data-theme="gold"]:where([data-mode="night"]) { --dp-ink: #f5cf68; --dp-tile: #f5cf68; --dp-tile-ink: #3c1921; }
 :root[data-theme="gold"][data-ext-source="moodchannels"]:not(.mc-radio) #np { --dp-ink: #f5cf68; --dp-tile: #f5cf68; --dp-tile-ink: #3c1921; }
