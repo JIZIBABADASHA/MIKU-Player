@@ -361,3 +361,6 @@
 /* 普普：每一行歌詞都是一張自己的卡片。卡片捲到歌詞區最上面時，第一行已經出框、翻譯那一行卻還清楚（檢查工具在 900×1200
    抓到的，跟終端機同一種殘句）。卡片的頂端一出框就整張收掉；還在框裡的卡片照舊由上緣淡出。 */
 :root[data-theme="pop"] #lyrics .ly-line.ly-above { opacity: 0 !important; pointer-events: none; }
+
+/* selected names (textpick.js, app.css): white on the night red is too faint */
+:root[data-theme="pop"]:where([data-mode="night"]) { --pick-bg: #ff4f6d; --pick-ink: #1b0610; }

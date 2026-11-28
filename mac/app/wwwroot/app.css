@@ -338,10 +338,15 @@ html.fullscreen #fullscreen-exit.is-visible:active {
 .hero .by { font-size: 18px; line-height: 1.4; color: var(--text); font-weight: 600; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }   /* a long list of names: two lines, then … */
 .hero .by a { cursor: pointer; }
 .hero .by a:hover { text-decoration: underline; }
-/* album page: the title, the artists and the track titles can be selected and copied (textpick.js); the cursor stays as it was */
-.hero.album h1, .hero.album .by, .hero.album .by *, .hero.album ~ .tracks .row .tt > div { -webkit-user-select: text; user-select: text; }
-.hero.album h1, .hero.album .by { cursor: default; }
-.hero.album ~ .tracks .row .tt > div { cursor: inherit; }
+/* names that can be selected and copied (textpick.js: keep the two lists in step); the cursor stays as it was */
+:where(.hero h1, .hero .by, .hero .by *, .page-head h1, .row .tt > div, .row .tt > div *, .row .al, .row .al *, .row .c-album, .row .c-album *, .row .nm, .card .t1, .card .t2, #np-title, #np-artist, #np-artist *, #b-title, #b-artist) { -webkit-user-select: text; user-select: text; }
+:where(.row .tt > div, .row .al, .row .c-album, .row .nm, .card .t1, .card .t2) { cursor: inherit; }
+:where(.hero h1, .hero .by, .page-head h1, #np-title, #np-artist) { cursor: default; }
+/* not where a drag means something else: rows dragged to reorder, the home page's rails, an artist page's two parts */
+:where([draggable="true"], .rail, .artist-part) :where(.tt > div, .tt > div *, .al, .al *, .nm, .t1, .t2) { -webkit-user-select: none; user-select: none; }
+/* the selection: the theme's accent with the text in its on-accent colour (the primary button's pair), clear against the
+   page and readable in every theme and mode; a theme whose pair is too faint for that sets --pick-bg / --pick-ink (themes/*.css) */
+:is(.hero h1, .hero .by, .hero .by *, .page-head h1, .row .tt > div, .row .tt > div *, .row .al, .row .al *, .row .c-album, .row .c-album *, .row .nm, .card .t1, .card .t2, #np-title, #np-artist, #np-artist *, #b-title, #b-artist)::selection { background: var(--pick-bg, var(--teal)); color: var(--pick-ink, var(--on-accent)); }
 .hero .facts { color: var(--text-2); font-size: 15px; margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .hero .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; align-items: center; }
 /* a narrow column: the buttons go to a second row whole, they are not squeezed (their labels ran into the edge) */

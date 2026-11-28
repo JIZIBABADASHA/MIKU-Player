@@ -1088,3 +1088,7 @@
     -webkit-mask-image: linear-gradient(90deg, transparent, #000 40px); mask-image: linear-gradient(90deg, transparent, #000 40px);
   }
 }
+
+/* selected names (textpick.js, app.css): crimson on cream in day mode (darker, so it stands off the gold page), gold leaf on crimson at night */
+:root[data-theme="gold"] { --pick-bg: #7d0b20; --pick-ink: #ffe9a8; }
+:root[data-theme="gold"]:where([data-mode="night"]) { --pick-bg: #f0c75a; --pick-ink: #5a0a18; }

@@ -42,3 +42,4 @@ textpick         | windows/wwwroot/dragscroll.js    | TextPick\.blank\(t, e\.cli
 textpick-mac     | mac/app/wwwroot/textpick.js      | const TextPick = 
 npdrag-lyr-W    | windows/wwwroot/npdrag.js         | a drag on the lyrics never pulls the page
 npdrag-lyr-M    | mac/app/wwwroot/npdrag.js         | a drag on the lyrics never pulls the page
+textpick-np      | windows/wwwroot/npdrag.js        | TextPick\.hit\(t, e\.clientX, e\.clientY\)

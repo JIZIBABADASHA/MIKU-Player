@@ -34,6 +34,7 @@
     if (d || !np.classList.contains('on') || e.button !== 0 || !e.isPrimary || e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return;
     const t = e.target;
     if (!(t instanceof Element) || t.closest(SKIP)) return;
+    if (typeof TextPick !== 'undefined' && TextPick.hit(t, e.clientX, e.clientY)) return;   // the title / artist text: selecting it (textpick.js)
     const NP = typeof NowPlaying !== 'undefined' ? NowPlaying : null;
     const lyr = !!(NP && NP.ly && NP.ly.synced && NP.tops && NP.tops.length && onLyrics(e.clientX));
     d = { id: e.pointerId, x: e.clientX, y: e.clientY, dy: 0, on: false, lyr, samples: [], pull: 0, bar: 0 };

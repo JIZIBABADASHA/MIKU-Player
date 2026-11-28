@@ -591,3 +591,6 @@
 }
 @media (orientation: portrait) and (max-height: 820px), (max-width: 760px) and (max-height: 820px) {:root:root[data-theme="poster"] #np:not(.nolyrics) .np-title { font-size: 18px; }
 }
+
+/* selected names (textpick.js, app.css): the red is too dark for the night page */
+:root[data-theme="poster"]:where([data-mode="night"]) { --pick-bg: #ff5a4a; --pick-ink: #1a0d08; }

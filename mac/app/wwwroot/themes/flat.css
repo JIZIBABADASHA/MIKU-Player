@@ -171,3 +171,6 @@
 /* 平面主題的音量條在深底上用夜間的淺色 */
 :root:root[data-theme^="flat"][data-ext-source="moodchannels"]:not(.mc-radio) #bar .slider .fill { background: #f2f2ee; }
 :root:root[data-theme^="flat"][data-ext-source="moodchannels"]:not(.mc-radio) #bar .slider:is(:hover, .drag) .fill { background: var(--teal); }
+
+/* selected names (textpick.js, app.css): white on the night blue is too faint */
+:root[data-theme="flat"]:where([data-mode="night"]) { --pick-bg: #5b7cff; --pick-ink: #0b0f2a; }
