@@ -168,8 +168,8 @@ const Theme = {
         const src = document.querySelector('#np .np-bg .layer.a');
         // the picture itself (the now-playing layer shows its own blurred copy: nowplaying.js BlurBake)
         const url = src && src.dataset.src;
-        if (url) { BlurBake.set(art, url); art.classList.add('on'); }
-        else art.classList.remove('on');
+        if (url) BlurBake.show(art, url);
+        else if (typeof BlurBake !== 'undefined') BlurBake.clear(art);   // at start-up this runs before nowplaying.js: nothing is shown yet
       };
       const watch = () => {
         const src = document.querySelector('#np .np-bg .layer.a');

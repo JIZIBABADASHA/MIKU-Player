@@ -6,83 +6,201 @@ const fmtOffset = o => (o >= 0 ? '+' : '') + (o || 0).toFixed(1) + 's';
 
 /**
  * The now-playing backdrop (and Glass's ambient picture) blurred once per picture instead of at every frame.
- * Drawn with a CSS filter, the window-sized layers were blurred again whenever anything over them moved (the turning
- * layer .b, the lyrics, the progress): the GPU blurred about 5 million pixels per frame, 20 million on a Retina
- * screen, and the page fell to a few frames a second while the lyrics scrolled. The same filter (the theme's own
- * --np-filter) is now drawn into a small picture, its blur scaled to that size, and the layer shows the picture
- * unfiltered (app.css .baked). A picture that can't be read (no CORS: some online covers) keeps the CSS filter.
+ * Drawn with a CSS filter, the window-sized layers were blurred again whenever anything over them moved (the lyrics,
+ * the progress): the GPU blurred about 5 million pixels per frame, 20 million on a Retina screen, and the page fell to
+ * a few frames a second while the lyrics scrolled. The same filter (the theme's own --np-filter) is now drawn into a
+ * small picture, its blur scaled to that size, and the layer shows the picture unfiltered (app.css .baked). A picture
+ * that can't be read (no CORS: some online covers) keeps the CSS filter.
+ *
+ * Another picture comes by a cross-fade, never by a jump. It is blurred first, out of sight, and only then takes the
+ * place of the one shown: that one stays as a copy under the layer (.ghost) while the layer fades the new one in (its
+ * own CSS transition: only opacity changes, so the compositor does the whole fade and nothing is painted again). The
+ * layer used to show the sharp cover under the CSS filter first and swap in the blurred picture a moment later, and
+ * the now-playing page changed pictures a quarter of the way into a fade-out: on Glass the whole window jumped at every
+ * album, and again when the theme was picked.
  */
 const BlurBake = {
   els: new Set(),
   bitmaps: new Map(),   // url → decoded picture (the last few)
-  /** Shows `url` in `el`, then swaps in its blurred version. */
-  set(el, url) {
-    el.dataset.src = url;
+  blurred: new Map(),   // url + look → the blurred picture being made or made (the last few): layers that look alike share it
+  /** Shows `url` in `el`: blurred as the theme draws it, cross-faded with what `el` shows now. */
+  show(el, url) {
     this.els.add(el);
-    if (el._baked) { URL.revokeObjectURL(el._baked); el._baked = null; }
-    el.classList.remove('baked');
-    el.style.backgroundImage = `url("${url}")`;
-    return this.bake(el);
+    if (el.dataset.src === url && (el._job || el._shown === url)) return Promise.resolve();   // coming, or there already
+    el.dataset.src = url;
+    return this.turn(el);
   },
-  /** Shows a CSS background that isn't a picture (a gradient placeholder): nothing to bake. */
+  /** Shows a CSS background that isn't a picture (a gradient placeholder): nothing to blur. */
   plain(el, css) {
     delete el.dataset.src;
-    el._job = null;
-    if (el._baked) { URL.revokeObjectURL(el._baked); el._baked = null; }
-    el.classList.remove('baked');
-    el.style.backgroundImage = css;
+    el._job = null; el._sig = ''; el._held = false;
+    this.put(el, css, null, null, el.offsetWidth > 0);
   },
-  async bitmap(url) {
-    let b = this.bitmaps.get(url);
-    if (!b) {
-      const r = await fetch(url, { mode: 'cors' });
-      if (!r.ok) throw new Error('art ' + r.status);
-      // decoded from a blob of our own: a picture drawn from it doesn't taint the canvas
-      const local = URL.createObjectURL(await r.blob());
-      try { b = new Image(); b.src = local; await b.decode(); } finally { URL.revokeObjectURL(local); }
-      this.bitmaps.set(url, b);
+  /** Nothing to show: what `el` shows fades out. */
+  clear(el) {
+    delete el.dataset.src;
+    el._job = null; el._sig = ''; el._held = false; el._shown = null;
+    el.style.transition = '';
+    el.classList.remove('on');
+  },
+  /** The decoded picture of `url`; the layers that ask for it at the same time share one read. */
+  bitmap(url) {
+    let p = this.bitmaps.get(url);
+    if (!p) {
+      p = (async () => {
+        const r = await fetch(url, { mode: 'cors' });
+        if (!r.ok) throw new Error('art ' + r.status);
+        // decoded from a blob of our own: a picture drawn from it doesn't taint the canvas
+        const local = URL.createObjectURL(await r.blob());
+        try { const b = new Image(); b.src = local; await b.decode(); return b; } finally { URL.revokeObjectURL(local); }
+      })();
+      this.bitmaps.set(url, p);
+      p.catch(() => { if (this.bitmaps.get(url) === p) this.bitmaps.delete(url); });
       while (this.bitmaps.size > 4) this.bitmaps.delete(this.bitmaps.keys().next().value);
     }
-    return b;
+    return p;
   },
-  async bake(el) {
+  /** How the theme draws `el` now (its filter, read with the baked look off, and the size of the small picture that
+   *  stands for it); null where it is not drawn blurred: not shown in this theme, or no filter. */
+  look(el) {
+    const was = el.classList.contains('baked');
+    if (was) el.classList.remove('baked');
+    const filter = getComputedStyle(el).filter, w = el.offsetWidth, ht = el.offsetHeight;
+    if (was) el.classList.add('baked');
+    if (!w || !ht || !filter || filter === 'none') return null;
+    const k = Math.min(1, 360 / Math.max(w, ht));
+    const cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(ht * k));
+    return { filter, k, cw, ch, sig: `${filter}|${cw}x${ch}` };
+  },
+  /** `bmp` with the look's filter, as a small picture (a Blob). The two now-playing layers ask for the same one. */
+  blur(bmp, url, look) {
+    const key = url + '|' + look.sig;
+    let p = this.blurred.get(key);
+    if (!p) {
+      const c = document.createElement('canvas');
+      c.width = look.cw; c.height = look.ch;
+      const g = c.getContext('2d');
+      g.filter = look.filter.replace(/blur\(([\d.]+)px\)/g, (_, r) => `blur(${(+r * look.k).toFixed(2)}px)`);
+      const bw = bmp.naturalWidth || 1, bh = bmp.naturalHeight || 1, s = Math.max(look.cw / bw, look.ch / bh), dw = bw * s, dh = bh * s;
+      g.drawImage(bmp, (look.cw - dw) / 2, (look.ch - dh) / 2, dw, dh);
+      p = new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('blur'))));
+      this.blurred.set(key, p);
+      p.catch(() => { if (this.blurred.get(key) === p) this.blurred.delete(key); });
+      while (this.blurred.size > 4) this.blurred.delete(this.blurred.keys().next().value);
+    }
+    return p;
+  },
+  /** Makes the picture of `el` (data-src) as the theme draws it now, out of sight, then fades it in (`quick`: in the
+   *  time the page itself takes to change theme, so the backdrop arrives with the theme, not after it). */
+  async turn(el, quick) {
     const url = el.dataset.src;
     if (!url) return;
     const job = el._job = {};
-    try {
-      const bmp = await this.bitmap(url);
+    // Not drawn in this theme the last time (Glass's picture under another theme, a layer the theme leaves out) and
+    // still not: nothing is read or blurred for it; it gets its picture when a theme shows it (rebake)
+    let look = el._sig === '' ? this.look(el) : undefined, baked = null;
+    if (look !== null) {
+      try {
+        const bmp = await this.bitmap(url);
+        if (el._job !== job) return;
+        look = this.look(el);   // as the theme draws it now
+        if (look) {
+          const blob = await this.blur(bmp, url, look);
+          if (el._job !== job) return;
+          baked = URL.createObjectURL(blob);
+        }
+      } catch (e) {
+        // can't be read or drawn: the CSS filter draws the picture itself
+        look = this.look(el);
+      }
       if (el._job !== job) return;
-      // the filter as the theme gives it now (read with the baked look off)
-      const was = el.classList.contains('baked');
-      if (was) el.classList.remove('baked');
-      const filter = getComputedStyle(el).filter, w = el.offsetWidth, ht = el.offsetHeight;
-      if (!w || !ht || !filter || filter === 'none') { if (was) el.classList.add('baked'); return; }   // not shown in this theme
-      const k = Math.min(1, 360 / Math.max(w, ht));
-      const cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(ht * k));
-      const c = document.createElement('canvas');
-      c.width = cw; c.height = ch;
-      const g = c.getContext('2d');
-      g.filter = filter.replace(/blur\(([\d.]+)px\)/g, (_, r) => `blur(${(+r * k).toFixed(2)}px)`);
-      const bw = bmp.naturalWidth || 1, bh = bmp.naturalHeight || 1, s = Math.max(cw / bw, ch / bh), dw = bw * s, dh = bh * s;
-      g.drawImage(bmp, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
-      const blob = await new Promise(r => c.toBlob(r));
-      if (el._job !== job || !blob) return;
-      if (el._baked) URL.revokeObjectURL(el._baked);
-      el._baked = URL.createObjectURL(blob);
-      el.style.backgroundImage = `url("${el._baked}")`;
-      el.classList.add('baked');
-    } catch (e) {
-      // left as it was: the CSS filter draws it
-      if (el._job === job) el.classList.remove('baked');
+    }
+    el._job = null;
+    if (!baked && el._shown === url && !el._held && (!look || !el._baked)) {
+      // it shows this picture already and nothing better was made: left as it is. Not drawn in this theme: it keeps
+      // the blurred picture it has, and comes back at once when a theme with the same look returns
+      if (look) el._sig = look.sig;
+      return;
+    }
+    el._sig = look ? look.sig : '';
+    el._held = false;
+    this.put(el, `url("${baked || url}")`, baked, url, !!look, quick);
+  },
+  /**
+   * `el` shows `image` from now on. What it showed stays as a copy under it (.ghost: the same classes but the layer's
+   * own name, so a lookup of .layer.a always finds the layer) for the time of the layer's opacity transition, and the
+   * layer fades in from nothing over it. Under an opaque layer the copy stays as it is until the new picture covers it
+   * (a plain cross-fade, the backdrop never shows through); a see-through one (Glass's picture, layer .b) fades out as
+   * the new one fades in. With no transition (none in the theme), or where the layer isn't drawn, the picture just
+   * changes. Two style reads and no layout for a change of picture.
+   */
+  put(el, image, baked, url, drawn, quick) {
+    if (el.style.transition) el.style.transition = '';   // held out of sight, or a quick fade's: its own time is read
+    const cs = getComputedStyle(el);
+    const own = Math.max(0, ...cs.transitionDuration.split(',').map(d => parseFloat(d) * 1000 || 0));
+    const ms = quick ? Math.min(own, 450) : own;   // 450: the theme's own cross-fade (themes/common.css ::view-transition)
+    const cur = +cs.opacity;
+    if (drawn && ms > 0 && cur > .01 && el.classList.contains('on') && el.style.backgroundImage) {
+      const g = document.createElement('div');
+      g.className = [...el.classList].filter(c => c !== 'on' && c !== 'a' && c !== 'b').join(' ') + ' ghost';
+      g.setAttribute('aria-hidden', 'true');
+      g.style.backgroundImage = el.style.backgroundImage;
+      g.style.opacity = cur;
+      g.style.transition = 'none';
+      g.style.mixBlendMode = cs.mixBlendMode;
+      if (cs.transform !== 'none') g.style.transform = cs.transform;
+      g._baked = el._baked; el._baked = null;
+      el.before(g);
+      const list = el._ghosts || (el._ghosts = []);
+      list.push(g);
+      while (list.length > 3) this.drop(list.shift());   // skipping through albums: no pile of window-sized layers
+      if (cur < .99) {
+        let ease = quick ? 'ease' : cs.transitionTimingFunction;
+        if (/\),/.test(ease) || /^[a-z-]+,/.test(ease)) ease = 'ease-in-out';   // a list: one curve for several properties
+        try { g.animate([{ opacity: cur }, { opacity: 0 }], { duration: ms, easing: ease, fill: 'forwards' }); } catch (e) { g.style.opacity = '0'; }
+      }
+      clearTimeout(el._ghostT);
+      el._ghostT = setTimeout(() => { for (const x of list.splice(0)) this.drop(x); }, ms + 120);
+    } else if (el._baked) { URL.revokeObjectURL(el._baked); el._baked = null; }
+    el._baked = baked || null;
+    el._shown = url || null;
+    el.style.backgroundImage = image;
+    el.classList.toggle('baked', !!baked);
+    el.style.transition = 'none';
+    el.classList.remove('on');
+    void cs.opacity;   // the fade-in starts from nothing
+    el.style.transition = quick && ms > 0 ? `opacity ${ms}ms ease` : '';
+    el.classList.add('on');
+    clearTimeout(el._quickT);
+    if (quick) el._quickT = setTimeout(() => { el.style.transition = ''; }, ms + 60);   // from then on its own time again
+  },
+  drop(g) { g.remove(); if (g._baked) URL.revokeObjectURL(g._baked); },
+  /** The theme or its mode is changing. A picture no theme has drawn yet (Glass's, under another theme) would come up
+   *  sharp under the CSS filter for a moment: it stays out of sight until rebake has blurred it (a frame or two), and
+   *  fades in while the page is still changing theme. */
+  hold() {
+    for (const el of this.els) {
+      if (!el.dataset.src || el._sig || el._held) continue;
+      el._held = true;
+      el.style.transition = 'none';
+      el.classList.remove('on');
     }
   },
-  /** The theme or its mode changed: its filter may differ. */
-  rebake() { for (const el of this.els) if (el.isConnected && el.dataset.src) this.set(el, el.dataset.src); },
+  /** The theme or its mode changed: a picture whose look differs now is made again and cross-faded; the rest stay. */
+  rebake() {
+    for (const el of this.els) {
+      if (!el.isConnected || !el.dataset.src) continue;
+      const look = this.look(el);
+      if (el._held || (look ? look.sig : '') !== el._sig) this.turn(el, true);
+    }
+  },
 };
 {
   let t = 0;
-  new MutationObserver(() => { clearTimeout(t); t = setTimeout(() => BlurBake.rebake(), 30); })
+  new MutationObserver(() => { BlurBake.hold(); clearTimeout(t); t = setTimeout(() => BlurBake.rebake(), 30); })
     .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-mode'] });
+  // 輕量化 switched (effects.js): a backdrop it had left out and shows again gets its blurred picture, not the CSS filter
+  addEventListener('miku-effects-change', () => BlurBake.rebake());
 }
 
 const NowPlaying = {
@@ -395,14 +513,10 @@ const NowPlaying = {
         small.onload = small.onerror = null;
         bgDone = true;
         if (!current()) return;
-        for (const l of [bgA, bgB]) { l.classList.remove('on'); }
-        setTimeout(() => {
-          if (!current()) return;
-          BlurBake.set(bgA, small.src); BlurBake.set(bgB, small.src);
-          bgA.classList.add('on'); bgB.classList.add('on');
-        }, 260);
+        // cross-faded with the picture shown (BlurBake): both layers change together, once the blurred one is made
+        BlurBake.show(bgA, small.src); BlurBake.show(bgB, small.src);
       };
-      const bgPlaceholder = () => { const hue = hashHue(t.album?.title || t.title); BlurBake.plain(bgA, `linear-gradient(135deg, hsl(${hue} 50% 30%), hsl(${(hue + 60) % 360} 50% 18%))`); bgA.classList.add('on'); bgB.classList.remove('on'); };
+      const bgPlaceholder = () => { const hue = hashHue(t.album?.title || t.title); BlurBake.plain(bgA, `linear-gradient(135deg, hsl(${hue} 50% 30%), hsl(${(hue + 60) % 360} 50% 18%))`); BlurBake.clear(bgB); };
       small.onerror = () => { small.onload = small.onerror = null; bgDone = true; if (current()) bgPlaceholder(); };
       small.src = t.live ? bigYtImg(t.img, 120) : artUrl(kind, id, 64);
       // another album whose picture is not there at once (still being read from the files or looked up online): show its

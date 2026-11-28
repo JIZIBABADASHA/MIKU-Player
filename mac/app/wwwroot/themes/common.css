@@ -177,7 +177,7 @@
 
 /* ambient layer (album art + drifting light) */
 #theme-bg { display: none; }
-#theme-bg .art { position: absolute; inset: -15%; background-size: cover; background-position: center; filter: blur(90px) saturate(1.7); opacity: 0; transition: opacity 1.6s ease, background-image 1.6s ease; }
+#theme-bg .art { position: absolute; inset: -15%; background-size: cover; background-position: center; filter: blur(90px) saturate(1.7); opacity: 0; transition: opacity 1.6s ease; }   /* another picture: a cross-fade of two layers (nowplaying.js BlurBake), never of background-image, which showed the sharp cover while it ran */
 #theme-bg .art.on { opacity: .42; }
 
 /* Each orb is its own soft gradient, the same profile as a disc under blur(80px) (σ 80 px: 98 % two σ inside the edge,

@@ -1586,15 +1586,16 @@ body.album-dragging, body.album-dragging * { user-select: none; cursor: grabbing
   position: absolute; width: 140%; height: 140%; left: -20%; top: -20%;
   background-size: cover; background-position: center;
   filter: var(--np-filter, blur(70px) saturate(1.6) brightness(var(--np-dim)));   /* a theme can give it its own look (themes.css) */
-  opacity: 0; transition: opacity 1.2s var(--ease);
+  opacity: 0; transition: opacity 1.4s ease-in-out;   /* a cross-fade of two pictures (BlurBake): even from start to end, not most of it in the first moment */
   will-change: transform;
 }
 .np-bg .layer.on { opacity: 1; }
 /* blurred once into the picture itself (nowplaying.js BlurBake): not again at every frame */
 .np-bg .layer.baked, #theme-bg .art.baked { filter: none !important; }
-.np-bg .layer.b { animation: drift 38s linear infinite; mix-blend-mode: screen; opacity: 0; }
+/* Layer .b lies still. It used to turn (a full turn in 38 s): since the layers show a picture blurred beforehand
+   (.baked) its own edges were sharp, and its corners swept through the window as turning triangles. */
+.np-bg .layer.b { transform: scale(1.15); mix-blend-mode: screen; opacity: 0; }
 .np-bg .layer.b.on { opacity: .35; }
-@keyframes drift { from { transform: rotate(0) scale(1.15); } to { transform: rotate(360deg) scale(1.15); } }
 .np-bg::after { content: ""; position: absolute; inset: 0; background: var(--np-veil, radial-gradient(120% 90% at 30% 40%, rgba(0,0,0,.18), rgba(0,0,0,.6))); }
 .np-wrap { position: relative; z-index: 1; height: 100%; display: grid; grid-template-columns: minmax(300px, 1fr) minmax(360px, 1.15fr); gap: 4vw; padding: 64px 6vw 24px; align-items: center; transition: grid-template-columns .6s var(--ease-out); }
 #np.nolyrics .np-left { justify-self: center; }

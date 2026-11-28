@@ -12,15 +12,15 @@ const PageEffects = {
     'sakura-sway': 'sakura', 'glass-orbs': 'glass',
   },
   /* Each theme's own list of the shared options too (measured with the UI sweep's mock host, 2026-11-28): a shared option that
-     stops nothing in a theme is left out of its list (動態背景: these themes draw now playing's background still), and
-     one that stops something else there says what. A switch left out keeps its value, so nothing changes when it is
+     stops nothing in a theme is left out of its list (動態背景: now playing's background lies still in every theme since
+     its turning layer was taken out, so it is listed only where it stops something else), and one that stops
+     something else there says what. A switch left out keeps its value, so nothing changes when it is
      hidden. Theme ids as in themes.js. */
   themeShared: {
     flat: { hide: ['ambient'] }, flat2: { hide: ['ambient'] }, luka: { hide: ['ambient'] }, sakura: { hide: ['ambient'] },
-    gold: { hide: ['ambient'] },
+    gold: { hide: ['ambient'] }, neon: { hide: ['ambient'] }, vinyl: { hide: ['ambient'] }, wood: { hide: ['ambient'] }, miku: { hide: ['ambient'] },
     washi: { hide: ['ambient'], hints: { blur: '移除播放列的毛玻璃（和紙主題捲動時最耗資源的部分）與播放頁的模糊封面背景，改用較簡單的背景。' } },
-    glass: { hints: { blur: '移除側欄、播放列、面板與選單的毛玻璃（玻璃主題最耗資源的部分）和背景的模糊封面，改用不透明的底色。' } },
-    miku: { hints: { ambient: '停止夜間播放頁背景的持續移動。' } },
+    glass: { hide: ['ambient'], hints: { blur: '移除側欄、播放列、面板與選單的毛玻璃（玻璃主題最耗資源的部分）和背景的模糊封面，改用不透明的底色。' } },
     pop: { hints: { ambient: '播放頁歌詞間奏的圓點不再跳動。' } },
     poster: { hints: { ambient: '按鈕滑過時不再晃動，也拿掉播放鍵後方的動畫。' } },
     terminal: { hints: { ambient: '歌詞整行直接出現，不再一個字一個字打出來。' } },

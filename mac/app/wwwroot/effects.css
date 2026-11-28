@@ -95,7 +95,7 @@
 }
 :root:root.lite-page .ripple, :root:root.lite-page .glide-pill { display: none !important; }
 
-:root.lite-glass-orbs #theme-bg .orb, :root.lite-ambient .np-bg .layer.b {
+:root.lite-glass-orbs #theme-bg .orb {
   animation: none !important; transform: none !important;
 }
 :root.lite-vinyl[data-theme="vinyl"] .np-mini .art img,
