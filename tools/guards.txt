@@ -26,3 +26,4 @@ bar-band-refit  | Extensions/MoodWave/web/moodchannels.js | new ResizeObserver\(
 perf-rays-step  | windows/wwwroot/effects.js        | steppedLoops: new Set\(\['gd2-rays', 'tm-cur-blink'\]\)
 perf-rays-covered | windows/wwwroot/effects.js      | this\.backdropLoops\.has\(a\.animationName\)
 perf-weave-end  | windows/wwwroot/themes/common.css | 100% \{ translate: 0 0; \}
+theme-boot-v    | windows/wwwroot/index.html        | \.css\?v='\+window\.MIKU_THEME_V

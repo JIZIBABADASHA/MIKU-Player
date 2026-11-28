@@ -985,7 +985,6 @@
   content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none;
   background: repeating-conic-gradient(from var(--gd2-a) at 50% -6%, var(--gd2-ray) 0deg 3.5deg, transparent 5deg 12deg);
   animation: gd2-rays 80s linear infinite reverse;
-  will-change: transform;   /* a layer of its own: each turn of the rays drew the wall behind them (glitter, leaf) again too */
 }
 :root[data-theme="gold"] {
   --np-veil: var(--gd-glitter) 0 0 / 150px 150px, var(--gd-leaf) 0 0 / 144px 144px, var(--gd-polish-a);
