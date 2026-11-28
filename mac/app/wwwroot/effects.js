@@ -200,6 +200,19 @@ const IdleFx = {
      Mac that kept the GPU process at about 55 % of a core while music played. They share the badge's clock, so the
      two together make 24 frames a second. */
   stepped: '#bar .sig, #theme-bg', fps: 24,
+  /* Loops that are stepped wherever they run, by the name of their keyframes (a pseudo-element's loop reports the
+     element it hangs on: 金色's rays are body::before and #np::after). The rays turn a window-sized conic gradient
+     by animating its start angle, which the compositor cannot do: every frame was a style pass, a repaint and a new
+     raster of the whole window (120 a second on a 60 Hz screen with now playing open, where both layers turned, and
+     the display's rate times two on a faster one). They turn once in 80 s (4.5° a second), so a step is under a fifth
+     of a degree.
+     終端機's block cursor (tm-cur-blink) blinks by its visibility, which the page animates, not the compositor: the
+     style was worked out again on every frame for as long as lyrics were on show, for a block that changes twice a
+     second. (Blinking its opacity instead moved the cursor to a layer of its own, and the line above was drawn a
+     fraction of a pixel differently.) */
+  steppedLoops: new Set(['gd2-rays', 'tm-cur-blink']),
+  /* Loops on <body> that the open now-playing page covers like the library (drawn under the page, not over it). */
+  backdropLoops: new Set(['gd2-rays']),
   frozen: new Set(), steps: new Map(), stepTimer: 0, windowVisible: true, queued: false,
   get hidden() { return document.hidden || !this.windowVisible; },
   /** The now-playing page is open all the way: the library behind it is covered. */
@@ -226,11 +239,11 @@ const IdleFx = {
       if (!(el instanceof Element)) continue;
       const np = el.closest('#np');
       const idle = hidden || (paused && el.closest(this.decorations)) || (np && !np.classList.contains('on'))
-        || (barGone && el.closest('#bar')) || (covered && el.closest('#main, #sidebar'));
+        || (barGone && el.closest('#bar')) || (covered && (el.closest('#main, #sidebar') || (el === document.body && this.backdropLoops.has(a.animationName))));
       if (idle) {
         if (this.steps.delete(a)) this.frozen.add(a);   // already paused: it just stops being stepped
         else if (a.playState === 'running') { a.pause(); this.frozen.add(a); }
-      } else if (el.closest(this.stepped)) {
+      } else if (this.steppedLoops.has(a.animationName) || el.closest(this.stepped)) {
         if (!this.steps.has(a) && (this.frozen.delete(a) || a.playState === 'running')) {
           a.pause();
           this.steps.set(a, performance.now() - (a.currentTime || 0));   // its clock: continues where it was
@@ -277,7 +290,7 @@ const IdleFx = {
     // anything at all while the window is hidden. (Every card of a page that fades in starts an animation too: each of
     // them listed all the page's animations again.)
     const watched = this.decorations + ', #np';
-    document.addEventListener('animationstart', e => { if (this.hidden || this.covers || (e.target.closest && e.target.closest(watched))) this.sync(); });
+    document.addEventListener('animationstart', e => { if (this.hidden || this.covers || this.steppedLoops.has(e.animationName) || (e.target.closest && e.target.closest(watched))) this.sync(); });
     const watch = () => {
       // only when what is looked at changes: paused / playing, the now-playing page open / closed (their classes are
       // written far more often than that, and a class written again unchanged still wakes an observer)
