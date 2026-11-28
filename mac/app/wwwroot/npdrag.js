@@ -2,10 +2,11 @@
 /* MIKU: press and drag on the now-playing page (mouse, a trackpad's press-and-drag, pen or finger).
    - On the synced lyrics, up or down scrolls them the way the wheel does (NowPlaying.manualOffset): they follow the
      pointer without easing, stop at the first / last line, and glide back to the line being sung 2.6 s after the
-     button is let go. Pulled on down once the first line is at the top, the page itself follows (below).
-   - Anywhere else on the page, down pulls the page down with the pointer: let go past CLOSE_PX (or with a flick) and it
-     closes, else it springs back. With the player bar raised (bar-peek) a pull down sinks the bar first, and a pull up
-     raises it (BarPeek, select.js: the same as the wheel on Windows and the swipe on the Mac), the bar following the
+     button is let go. A drag that starts on the lyrics (anywhere in their column, from the window's top to its bottom)
+     only ever scrolls the lyrics: at the first line it stops, however often it is tried; it never pulls the page away.
+   - Anywhere else on the page, down pulls the page down with the pointer: let go past closePx() (or with a hard flick)
+     and it closes, else it springs back. With the player bar raised (bar-peek) a pull down sinks the bar first, and a
+     pull up raises it (BarPeek, select.js: the same as the wheel on Windows and the swipe on the Mac), the bar following the
      pointer and settling up or down once it is let go.
    A press that does not move is still a click (a line still seeks to its time); after a drag the click is swallowed.
    Sideways drags are left to the cover's own swipe (MoodWave 👍 / 👎): the thresholds below match its own.
@@ -16,15 +17,25 @@
   const root = document.documentElement;
   const SKIP = 'button, a, input, textarea, select, [contenteditable], .slider, .ly-pick, .ly-offset, .ly-plain, #np-ext > *, .menu, .ctx';
   const THRESH_Y = 12, THRESH_X = 8;   // the same as the cover's sideways swipe (Extensions/MoodWave coverSwipe)
-  const closePx = () => Math.max(110, innerHeight * 0.18);
+  const closePx = () => Math.max(150, innerHeight * 0.27);
+  const FLICK_V = 0.9, FLICK_PX = 60;   // px/ms and the least pull a flick down needs to close the page
   let d = null, raf = 0;
+
+  /** The lyrics' whole column, from the window's top edge (the blank above the first line, the lyrics-source badge) to
+   *  its bottom, so a press anywhere above, below or between the lines is still on the lyrics. */
+  function onLyrics(x) {
+    const col = document.querySelector('#np .np-right');
+    if (!col) return false;
+    const r = col.getBoundingClientRect();
+    return r.width > 0 && x >= r.left && x <= r.right;
+  }
 
   np.addEventListener('pointerdown', e => {
     if (d || !np.classList.contains('on') || e.button !== 0 || !e.isPrimary || e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return;
     const t = e.target;
     if (!(t instanceof Element) || t.closest(SKIP)) return;
     const NP = typeof NowPlaying !== 'undefined' ? NowPlaying : null;
-    const lyr = !!(NP && NP.ly && NP.ly.synced && NP.tops && NP.tops.length && t.closest('#lyrics'));
+    const lyr = !!(NP && NP.ly && NP.ly.synced && NP.tops && NP.tops.length && onLyrics(e.clientX));
     d = { id: e.pointerId, x: e.clientX, y: e.clientY, dy: 0, on: false, lyr, samples: [], pull: 0, bar: 0 };
     Fling.track(d.samples, e.clientY);
     addEventListener('pointermove', move, { capture: true, passive: false });
@@ -81,7 +92,7 @@
       NP.manualOffset = c; NP.manualUntil = Infinity;
       NP.layoutLines(true);
       $('#lyrics').classList.add('ly-direct');   // the lines follow the pointer, no easing behind it
-      if (d.dy > 0) pull = Math.max(0, c - want);   // pulled on past the first line
+      // held against the first line it stops there: a drag on the lyrics never pulls the page (pull stays 0)
     } else if (d.dy > 0) {
       if (d.bar0) bar = Math.min(d.dy, d.travel); else pull = d.dy;
     } else if (!d.bar0) bar = Math.min(-d.dy, d.travel);
@@ -122,7 +133,7 @@
     }
     // the page: closed when pulled far enough or flicked down, else back up
     if (was.pull) {
-      const close = ok && (was.pull > closePx() || (v > 0.5 && was.pull > 24));
+      const close = ok && (was.pull > closePx() || (v > FLICK_V && was.pull > FLICK_PX));
       np.style.willChange = '';
       if (close) {
         np.style.transition = ''; np.style.transform = '';   // #np:not(.on) slides on down from where it is
