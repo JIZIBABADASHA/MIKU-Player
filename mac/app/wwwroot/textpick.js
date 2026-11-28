@@ -3,7 +3,7 @@
    Mac), or a right-click on the selection → 複製. One more click on the selection searches the library for it (the same
    search as the box at the top). Where: the album / artist page's title and artists, page titles, every track list
    (曲目, search results, artist and playlist pages, favourites, folders: title, artist, album), album and artist cards
-   in a grid, the folder tree's names and the now-playing page's title and artist — album line. Not where a drag has
+   in a grid, the folder tree's names and the now-playing page's title and artist — album line (not the player bar's: a click there opens the album / artist). Not where a drag has
    another meaning: rows that are dragged to reorder (playlists, the queue), the home page's sideways rails and the
    cards dragged between an artist page's two parts.
    Only a press on the text itself selects: a press next to it (a row's empty end, the space beside a title) still
@@ -13,9 +13,12 @@
    All of it is a few document listeners; nothing is added per row, so long and virtual lists cost nothing more. */
 const TextPick = (() => {
   // keep in step with the user-select rule in app.css
-  const ZONE = '.hero h1, .hero .by, .page-head h1, .row .tt > div, .row .al, .row .c-album, .row .nm, .card .t1, .card .t2, #np-title, #np-artist, #b-title, #b-artist';
+  const ZONE = '.hero h1, .hero .by, .page-head h1, .row .tt > div, .row .al, .row .c-album, .row .nm, .card .t1, .card .t2, #np-title, #np-artist';
   const OFF = '[draggable="true"], .rail, .artist-part';
   const zone = t => { const z = t instanceof Element ? t.closest(ZONE) : null; return z && !z.closest(OFF) ? z : null; };
+  // what holds names (a press there but off the text selects nothing), and what inside it keeps its own press
+  const HOLD = '.row, .card, .hero, .page-head, #np';
+  const FREE = 'input, textarea, select, button, [contenteditable], [draggable="true"], .slider, .ly-plain, .ly-pick, .ly-offset';
   // where a plain click picks the name under it by itself: only text whose click did nothing else than select the row
   // (a click on a link, a card, a folder or the bar's title still opens it, as before)
   const AUTO = '.hero h1, .page-head h1, #np-title, .row:not(.fr-dir):not(.fold) .tt > div, .row.trk .nm';
@@ -64,7 +67,7 @@ const TextPick = (() => {
     for (let n; (n = w.nextNode());) {
       if (!n.data.trim()) continue;
       r.selectNodeContents(n);
-      for (const q of r.getClientRects()) if (inside(q, x, y, 2)) return true;
+      for (const q of r.getClientRects()) if (inside(q, x, y, 1)) return true;
     }
     return false;
   }
@@ -122,7 +125,12 @@ const TextPick = (() => {
     // a press anywhere else lets go of it (a press on unselectable parts would not), except in a menu (its 複製)
     if (q && !(e.target instanceof Element && e.target.closest('.pop'))) getSelection().removeAllRanges();
     const z = zone(e.target);
-    if (!z) return;
+    if (!z) {
+      // beside the names (a row's number or playing bars, a cover, the gap between two lines): a drag from there does
+      // not start a selection that would run into them; drags, inputs and the plain lyrics keep their own way
+      if (e.target instanceof Element && e.target.closest(HOLD) && !e.target.closest(FREE)) e.preventDefault();
+      return;
+    }
     // next to the text, or a double-click on a row (which plays it): no selection, as before
     if (!overText(z, e.clientX, e.clientY) || (e.detail > 1 && z.closest('.row'))) { e.preventDefault(); return; }
     down = { x: e.clientX, y: e.clientY, z };
@@ -142,7 +150,7 @@ const TextPick = (() => {
     }
     if (picked()) { e.stopPropagation(); e.preventDefault(); return; }   // the end of a selecting drag: not a click on the link / row
     // a plain click on a name picks it (the row is still selected by the same click)
-    if (still && e.detail === 1 && d.z.matches(AUTO)) pickAt(d.z, e.clientX, e.clientY);
+    if (still && e.detail === 1 && d.z.matches(AUTO) && overText(d.z, e.clientX, e.clientY)) pickAt(d.z, e.clientX, e.clientY);
   }, true);
   // a double-click on a row plays it: no name is left picked
   document.addEventListener('dblclick', e => {
