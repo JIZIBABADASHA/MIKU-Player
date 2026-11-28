@@ -49,6 +49,14 @@
 :root[data-theme="glass"]:where([data-mode="day"]) select.sel option { background: #f4f6fd; }
 :root[data-theme="glass"] .thead { background: transparent; backdrop-filter: blur(24px) saturate(1.4); -webkit-mask-image: linear-gradient(180deg, #000 80%, transparent); border-bottom: 1px solid rgba(255,255,255,.12); color: rgba(235,240,255,.6); }
 :root[data-theme="glass"]:where([data-mode="day"]) .thead { border-bottom: 1px solid rgba(24,32,72,.1); color: rgba(24,32,72,.6); }
+/* The header row is frosted only while it is stuck under the top bar, when rows slide beneath it. At rest there is
+   nothing to hide, and its blur, lying inside #main's own blur, put #main's tint on twice: a darker strip with a hard
+   top edge across the page. (An engine without scroll-state queries keeps the rule above.) */
+@supports (container-type: scroll-state) {
+  :root[data-theme="glass"] .thead { container-type: scroll-state; backdrop-filter: none; -webkit-mask-image: none; border-bottom-color: transparent; }
+  :root[data-theme="glass"] .thead::before { content: ""; position: absolute; inset: 0 0 -1px; z-index: -1; pointer-events: none; backdrop-filter: blur(24px) saturate(1.4); -webkit-mask-image: linear-gradient(180deg, #000 80%, transparent); opacity: 0; visibility: hidden; transition: opacity .18s ease, visibility 0s .18s; }
+  @container scroll-state(stuck: top) { :root[data-theme="glass"] .thead::before { opacity: 1; visibility: visible; transition: opacity .18s ease; } }
+}
 :root[data-theme="glass"] .ft-head { background: rgb(22, 26, 56); border: 1px solid rgba(255,255,255,.12); color: rgba(235,240,255,.7); }
 :root[data-theme="glass"]:where([data-mode="day"]) .ft-head { background: #ecf0fa; border: 1px solid rgba(24,32,72,.1); color: rgba(24,32,72,.7); }
 :root[data-theme="glass"] .row:hover { background: rgba(255,255,255,.08); }

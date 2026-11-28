@@ -35,3 +35,4 @@ bar-art-keep    | windows/wwwroot/pixelsnap.js      | fit\(r\.left\) \? was\[0\]
 perf-glint-round | windows/wwwroot/fx-gold.js       | this\.timer = setInterval\(\(\) => this\.round\(\), this\.GRID\)
 perf-remote-merged | mac/app/main/remote-library.js | get merged\(\) \{
 perf-split-cache | mac/app/main/library.js         | SplitCache\.set\(s, r\)
+glass-thead-stuck | windows/wwwroot/themes/glass.css | @container scroll-state\(stuck: top\) \{ :root\[data-theme="glass"\] \.thead::before \{ opacity: 1;
