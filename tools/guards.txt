@@ -10,6 +10,8 @@ lrc-import-W    | windows/wwwroot/nowplaying.js     | importLrc
 lrc-import-M    | mac/app/wwwroot/nowplaying.js     | importLrc
 dragscroll-W    | windows/wwwroot/index.html        | dragscroll\.js
 dragscroll-M    | mac/app/wwwroot/index.html        | dragscroll\.js
+npdrag-W        | windows/wwwroot/index.html        | npdrag\.js
+npdrag-M        | mac/app/wwwroot/index.html        | npdrag\.js
 search-ja-W     | windows/wwwroot/index.html        | search-ja\.js
 search-ja-M     | mac/app/wwwroot/index.html        | search-ja\.js
 check-center    | windows/tools/ui-sweep/check.js   | center

@@ -1585,6 +1585,9 @@ body.album-dragging, body.album-dragging * { user-select: none; cursor: grabbing
   visibility: hidden;
 }
 #np.on { transform: none; visibility: visible; }
+/* a finger drags the page and the lyrics like the mouse does (npdrag.js); the plain lyrics keep their own scroll */
+#np.on { touch-action: none; }
+#np .ly-plain { touch-action: pan-y; }
 .np-bg { position: absolute; inset: 0; overflow: hidden; }
 .np-bg .layer {
   position: absolute; width: 140%; height: 140%; left: -20%; top: -20%;

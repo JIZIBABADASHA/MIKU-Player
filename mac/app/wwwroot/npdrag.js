@@ -1,0 +1,151 @@
+'use strict';
+/* MIKU: press and drag on the now-playing page (mouse, a trackpad's press-and-drag, pen or finger).
+   - On the synced lyrics, up or down scrolls them the way the wheel does (NowPlaying.manualOffset): they follow the
+     pointer without easing, stop at the first / last line, and glide back to the line being sung 2.6 s after the
+     button is let go. Pulled on down once the first line is at the top, the page itself follows (below).
+   - Anywhere else on the page, down pulls the page down with the pointer: let go past CLOSE_PX (or with a flick) and it
+     closes, else it springs back. With the player bar raised (bar-peek) a pull down sinks the bar first, and a pull up
+     raises it (BarPeek, select.js: the same as the wheel on Windows and the swipe on the Mac), the bar following the
+     pointer and settling up or down once it is let go.
+   A press that does not move is still a click (a line still seeks to its time); after a drag the click is swallowed.
+   Sideways drags are left to the cover's own swipe (MoodWave 👍 / 👎): the thresholds below match its own.
+   Idle, nothing runs; during a drag positions are written once per frame, as transforms only. */
+(() => {
+  const np = document.getElementById('np');
+  if (!np) return;
+  const root = document.documentElement;
+  const SKIP = 'button, a, input, textarea, select, [contenteditable], .slider, .ly-pick, .ly-offset, .ly-plain, #np-ext > *, .menu, .ctx';
+  const THRESH_Y = 12, THRESH_X = 8;   // the same as the cover's sideways swipe (Extensions/MoodWave coverSwipe)
+  const closePx = () => Math.max(110, innerHeight * 0.18);
+  let d = null, raf = 0;
+
+  np.addEventListener('pointerdown', e => {
+    if (d || !np.classList.contains('on') || e.button !== 0 || !e.isPrimary || e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return;
+    const t = e.target;
+    if (!(t instanceof Element) || t.closest(SKIP)) return;
+    const NP = typeof NowPlaying !== 'undefined' ? NowPlaying : null;
+    const lyr = !!(NP && NP.ly && NP.ly.synced && NP.tops && NP.tops.length && t.closest('#lyrics'));
+    d = { id: e.pointerId, x: e.clientX, y: e.clientY, dy: 0, on: false, lyr, samples: [], pull: 0, bar: 0 };
+    Fling.track(d.samples, e.clientY);
+    addEventListener('pointermove', move, { capture: true, passive: false });
+    addEventListener('pointerup', up, true);
+    addEventListener('pointercancel', up, true);
+  });
+  np.addEventListener('dragstart', e => { if (d) e.preventDefault(); });
+
+  function move(e) {
+    if (!d || e.pointerId !== d.id) return;
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    if (!d.on) {
+      if (document.querySelector('.mc-dragging')) { end(); return; }
+      if (Math.abs(dx) >= THRESH_X && Math.abs(dx) >= Math.abs(dy)) { end(); return; }   // sideways: not ours
+      if (!(Math.abs(dy) > THRESH_Y && Math.abs(dy) > Math.abs(dx))) return;
+      start(e);
+    }
+    Fling.track(d.samples, e.clientY);
+    d.dy = dy;
+    e.preventDefault();
+    if (!raf) raf = requestAnimationFrame(frame);
+  }
+
+  function start(e) {
+    d.on = true;
+    d.y = e.clientY - Math.sign(e.clientY - d.y) * THRESH_Y;   // no jump of the threshold's width when it takes hold
+    const NP = NowPlaying, bar = document.getElementById('bar');
+    d.bar0 = !!(window.BarPeek && BarPeek.on);
+    d.travel = ((bar && bar.offsetHeight) || 88) + 24;
+    if (d.lyr) {
+      clearTimeout(NP._back);
+      d.base = performance.now() < NP.manualUntil ? NP.clampScroll(NP.manualOffset) : 0;
+      NP._dragging = true;
+    }
+    try { np.setPointerCapture(e.pointerId); } catch { }
+    root.classList.add('drag-scrolling');
+  }
+
+  /** The bar's own transform while dragged: shown = 0 (raised) … travel (sunk, as #np.on leaves it). */
+  function barAt(off) {
+    const bar = document.getElementById('bar');
+    if (!bar) return;
+    bar.style.transition = 'none';
+    bar.style.transform = `translateY(${off.toFixed(1)}px)`;
+    bar.style.opacity = (1 - off / d.travel).toFixed(3);
+  }
+
+  function frame() {
+    raf = 0;
+    if (!d || !d.on) return;
+    let pull = 0, bar = 0;
+    if (d.lyr) {
+      const NP = NowPlaying, want = d.base - d.dy, c = NP.clampScroll(want);
+      NP.manualOffset = c; NP.manualUntil = Infinity;
+      NP.layoutLines(true);
+      $('#lyrics').classList.add('ly-direct');   // the lines follow the pointer, no easing behind it
+      if (d.dy > 0) pull = Math.max(0, c - want);   // pulled on past the first line
+    } else if (d.dy > 0) {
+      if (d.bar0) bar = Math.min(d.dy, d.travel); else pull = d.dy;
+    } else if (!d.bar0) bar = Math.min(-d.dy, d.travel);
+    if (pull !== d.pull) {
+      d.pull = pull;
+      np.style.transition = 'none';
+      np.style.willChange = 'transform';
+      np.style.transform = pull ? `translateY(${pull.toFixed(1)}px)` : '';
+    }
+    if (bar !== d.bar) { d.bar = bar; barAt(d.bar0 ? bar : d.travel - bar); }
+  }
+
+  function end() {
+    removeEventListener('pointermove', move, true);
+    removeEventListener('pointerup', up, true);
+    removeEventListener('pointercancel', up, true);
+    cancelAnimationFrame(raf); raf = 0;
+    const was = d; d = null;
+    return was;
+  }
+
+  function up(e) {
+    if (!d || e.pointerId !== d.id) return;
+    if (d.on) frame();   // the last position, not one frame behind
+    const was = end();
+    if (!was || !was.on) return;
+    root.classList.remove('drag-scrolling');
+    const ok = e.type === 'pointerup';
+    if (ok) Fling.track(was.samples, e.clientY);
+    const v = ok ? Fling.speed(was.samples) : 0;   // px/ms, + = down
+    const NP = NowPlaying;
+    if (was.lyr) {
+      NP._dragging = false;
+      NP.manualUntil = performance.now() + 2600;
+      NP.layoutLines(true);
+      clearTimeout(NP._back);
+      NP._back = setTimeout(() => NP.unscroll(), 2650);
+    }
+    // the page: closed when pulled far enough or flicked down, else back up
+    if (was.pull) {
+      const close = ok && (was.pull > closePx() || (v > 0.5 && was.pull > 24));
+      np.style.willChange = '';
+      if (close) {
+        np.style.transition = ''; np.style.transform = '';   // #np:not(.on) slides on down from where it is
+        NP.hide();
+      } else {
+        np.style.transition = 'transform .38s cubic-bezier(.2,.8,.2,1)';
+        np.style.transform = '';
+        setTimeout(() => { if (!d || !d.pull) np.style.transition = ''; }, 420);
+      }
+    }
+    // the bar: settles raised or sunk; from where it is, with the page's own transition (select.js setPeek / app.css)
+    if (was.bar) {
+      const go = ok && (was.bar > was.travel * 0.4 || Math.abs(v) > 0.4 && Math.sign(v) === (was.bar0 ? 1 : -1));
+      const bar = document.getElementById('bar');
+      if (bar) { bar.style.transition = ''; bar.style.transform = ''; bar.style.opacity = ''; }
+      if (go) {
+        if (was.bar0) BarPeek.hide();
+        else document.getElementById('bar-peek')?.click();
+      }
+    }
+    // the click that follows this release belongs to the drag (added after the bar-peek click above)
+    const eat = ev => { ev.stopPropagation(); ev.preventDefault(); };
+    addEventListener('click', eat, { capture: true, once: true });
+    setTimeout(() => removeEventListener('click', eat, true), 0);
+  }
+})();
