@@ -371,21 +371,44 @@
       }
       return [rnd(10, W - 10), rnd(10, H - 10)];
     },
-    flash(b) {
-      if (!this.on) return;
-      // the window hidden (also a Mac window behind others): nothing is drawn, it looks again in 2 s
-      if (hidden()) { b._t = setTimeout(() => this.flash(b), 2000); return; }
+    /* One animation a glint: unseen until its turn, the flash, then unseen again until the next half second, where
+       the glints that are done are started again together (round). Started one by one, each from its own `finish`
+       and with a delay, there was a glint beginning, lighting up or ending in almost every frame, and each of those
+       moments needs the page (not just the compositor): 50 style passes and new frames a second on a 60 Hz screen,
+       more on a faster one, for 26 stars the compositor animates by itself (measured on an empty page: 48 a second;
+       like this 8). The flash is the same: the same sizes, turn and length, and the same ease-in-out, cut in two at
+       its brightest point (the two cubic-beziers are the halves of ease-in-out split at 42 % of the way). When it
+       comes is as random as before; the wait added to reach the half second is taken off the next one's delay, so
+       there are as many glints in a minute as there were. */
+    GRID: 500, timer: 0,
+    flash(b, now) {
       const paused = document.body.classList.contains('paused');   // paused: fewer at a time (longer gaps)
       const [x, y] = this.where(), s = rnd(.7, 1.8), i = b.firstChild;
       b.style.translate = `${x.toFixed(1)}px ${y.toFixed(1)}px`;
       const d = rnd(700, 1300), turn = rnd(30, 90) * sign();
-      const a = i.animate([
-        { transform: `scale(.1) rotate(0deg)`, opacity: 0 },
-        { transform: `scale(${s}) rotate(${turn * .5}deg)`, opacity: 1, offset: .42 },
-        { transform: `scale(${s * .35}) rotate(${turn}deg)`, opacity: 0 },
-      ], { duration: d, delay: paused ? rnd(1500, 6000) : rnd(0, 2200), easing: 'ease-in-out', fill: 'both' });
-      a.onfinish = () => this.flash(b);
-      b._a = a;
+      const lead = Math.max(0, (paused ? rnd(1500, 6000) : rnd(0, 2200)) - (b._pad || 0));
+      // it is started again at `total` (round); the animation itself runs a little longer, unseen, so that a round
+      // that comes late still finds it running: one that ends by itself wakes the page for it
+      const total = Math.ceil((lead + d) / this.GRID) * this.GRID, len = total + this.GRID / 2, t0 = lead / len, t1 = (lead + d) / len;
+      b._pad = total - lead - d;
+      const dark = { transform: 'scale(.1) rotate(0deg)', opacity: 0 }, out = { transform: `scale(${s * .35}) rotate(${turn}deg)`, opacity: 0 };
+      const frames = [
+        { ...dark, offset: t0, easing: 'cubic-bezier(.4136, 0, .7129, .4746)' },
+        { transform: `scale(${s}) rotate(${turn * .5}deg)`, opacity: 1, offset: t0 + (t1 - t0) * .45334, easing: 'cubic-bezier(.2952, .4717, .5747, 1)' },
+        { ...out, offset: t1 },
+      ];
+      if (t0 > 0) frames.unshift({ ...dark, offset: 0 });
+      frames.push({ ...out, offset: 1 });
+      if (b._a) b._a.cancel();
+      b._a = i.animate(frames, { duration: len, fill: 'both' });
+      b._end = now + total;
+    },
+    /** Every half second: the glints whose animation is over (or about to be, unseen by then) start their next. */
+    round() {
+      // the window hidden (also a Mac window behind others): nothing is drawn, the glints wait as they are
+      if (!this.on || hidden()) return;
+      const now = performance.now();
+      for (const b of this.layer.children) if (now >= b._end - 30) this.flash(b, now);
     },
     start() {
       if (this.on || !armed || hidden()) return;
@@ -398,12 +421,15 @@
       }
       if (!W) { W = innerWidth; H = innerHeight; }
       this.refresh();
-      for (const b of this.layer.children) this.flash(b);
+      const now = performance.now();
+      for (const b of this.layer.children) { b._pad = 0; this.flash(b, now); }
+      this.timer = setInterval(() => this.round(), this.GRID);
     },
     stop() {
       this.on = false;
+      clearInterval(this.timer); this.timer = 0;
       if (!this.layer) return;
-      for (const b of this.layer.children) { clearTimeout(b._t); if (b._a) { b._a.onfinish = null; b._a.cancel(); } }
+      for (const b of this.layer.children) { if (b._a) { b._a.cancel(); b._a = null; } }
     },
     remove() { this.stop(); if (this.layer) this.layer.remove(); this.layer = null; this.spots = []; },
   };
