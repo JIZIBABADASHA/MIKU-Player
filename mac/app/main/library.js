@@ -32,10 +32,19 @@ function codecFromExt(ext) {
 /** An album title without its "[Disc 2]" (each disc of a set tagged as an album of its own), and that disc's number; 0 when it names no disc. (Library.cs SplitDisc) */
 function splitDisc(album) {
   const s = (album || '').trim();
+  let r = SplitCache.get(s);
+  if (r) return r;
   const m = DiscSuffix.exec(s);
   const n = m ? parseInt(m[2] || m[3], 10) : 0;
-  return n > 0 ? { title: m[1].replace(/[\s\-–—:~～／\/,]+$/, ''), disc: n } : { title: s, disc: 0 };
+  r = n > 0 ? { title: m[1].replace(/[\s\-–—:~～／\/,]+$/, ''), disc: n } : { title: s, disc: 0 };
+  r.key = norm(r.title);
+  if (SplitCache.size >= 20000) SplitCache.clear();
+  SplitCache.set(s, r);
+  return r;
 }
+// every track of an album asks for the same title several times in one library build (and a build runs on the main
+// process at every start, scan and tag edit): the answer for a title is worked out once. key: norm(title).
+const SplitCache = new Map();
 
 /** The disc a track is on within its album: the disc number tag, or the title's "[Disc 2]" when the tags don't tell the discs apart. */
 const discOf = t => t.disc || t.discNo;
@@ -70,7 +79,7 @@ function commonFolder(dirs) {
   return common ? common.join(path.sep) : '';
 }
 
-const discKey = (folder, album) => lc(folder) + '|' + norm(splitDisc(album).title);
+const discKey = (folder, album) => lc(folder) + '|' + splitDisc(album).key;
 
 /**
  * Discs of one album in folders of their own whose names don't say "Disc 2" ("潜潜話" and "初回限定盤 オフボーカル"):
@@ -85,7 +94,7 @@ function discSiblings(tracks) {
     if (!t || !t.path || !t.album || !t.album.trim()) continue;
     const folder = albumFolder(t.path), key = discKey(folder, t.album);
     let u = units.get(key);
-    if (!u) units.set(key, u = { key, folder, title: norm(splitDisc(t.album).title), tracks: [] });
+    if (!u) units.set(key, u = { key, folder, title: splitDisc(t.album).key, tracks: [] });
     u.tracks.push(t);
   }
   const buckets = new Map();
@@ -245,8 +254,9 @@ class MusicLibrary extends EventEmitter {
       const sk = t.album && t.album.trim() ? discKey(folder, t.album) : null;
       if (sk && siblings.has(sk)) folder = siblings.get(sk);
       const loose = !t.album || !t.album.trim();
-      const title = loose ? path.basename(folder) : splitDisc(t.album).title;
-      const key = folder.toLowerCase() + '|' + norm(title);
+      const split = loose ? null : splitDisc(t.album);
+      const title = loose ? path.basename(folder) : split.title;
+      const key = folder.toLowerCase() + '|' + (loose ? norm(title) : split.key);
       let a = albumsByKey.get(key);
       if (!a) {
         const id = hash(key);

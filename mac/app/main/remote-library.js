@@ -40,7 +40,9 @@ class RemoteLibrary extends EventEmitter {
     delete c.url; delete c.token; delete c.name;
     this.state = new Map();       // key → { online, error, events, data (library.json parsed), raw }
     this.tracks = new Map(); this.albums = new Map();
-    this.merged = null;           // the library.json the page reads (all computers, or the one chosen)
+    this._merged = null;          // the library.json the page reads (all computers, or the one chosen): made when asked for
+    this.mergeFrom = null;        // what it is made from: the lists as rebuild() saw them
+    this.any = false;             // some computer's list is there
     this.files = {};              // id → { file, size, q, used, pin }
     this.jobs = new Map();        // id|q → running download { promise, got, total, ac }
     this.lastError = ''; this.pairing = null;
@@ -58,7 +60,7 @@ class RemoteLibrary extends EventEmitter {
 
   get cfg() { return this.s.remoteLib; }
   get paired() { return this.cfg.remotes.length > 0; }
-  get active() { return this.paired && this.cfg.active === true && !!this.merged; }
+  get active() { return this.paired && this.cfg.active === true && this.any; }
   get online() { return this.cfg.remotes.some(r => this.st(r).online); }
   st(r) { const k = keyOf(r.url); let st = this.state.get(k); if (!st) this.state.set(k, st = { online: false, error: '', events: null, data: null, raw: null }); return st; }
   remoteOf(id) { const [k] = split(id); return k ? this.cfg.remotes.find(r => keyOf(r.url) === k) || null : null; }
@@ -69,19 +71,14 @@ class RemoteLibrary extends EventEmitter {
   /** All the computers' libraries (or only the one chosen) as one: ids prefixed, folders numbered on. */
   rebuild() {
     const albums = new Map(), tracks = new Map();
-    const out = { revision: Date.now(), albums: [], tracks: [], folders: [] };
-    let any = false;
+    const from = [];
     for (const r of this.cfg.remotes) {
       const k = keyOf(r.url), data = this.st(r).data;
       if (!data) continue;
-      any = true;
-      const shown = !this.cfg.only || this.cfg.only === k;
-      const fo = out.folders.length;
-      if (shown) out.folders.push(...(data.folders || []));
+      from.push({ k, data });
       for (const a of data.albums || []) {
         const id = k + '~' + a[0];
         albums.set(id, { id, title: a[1] || '', artist: a[2] || '', year: a[3] || 0, genre: a[4] || '', tracks: [], remote: true });
-        if (shown) { const b = a.slice(); b[0] = id; out.albums.push(b); }
       }
       for (const r2 of data.tracks || []) {
         // [id, title, artist, albumId, disc, no, duration, codec, rate, bits, year, composer, added, folder]
@@ -98,11 +95,31 @@ class RemoteLibrary extends EventEmitter {
         if (t && t.path) Object.assign(t, fresh); else t = Object.assign(fresh, base, { path: '' });
         tracks.set(id, t);
         if (al) al.tracks.push(t);
-        if (shown) { const b = r2.slice(); b[0] = id; b[3] = albumId; if (typeof b[13] === 'number') b[13] += fo; out.tracks.push(b); }
       }
     }
     this.albums = albums; this.tracks = tracks;
-    this.merged = any ? Buffer.from(JSON.stringify(out)) : null;
+    // The list for the page (merged) is written out when the page asks for it, from the lists as they are now. It
+    // was written out here, at every start and refresh: megabytes for a large library (36,000 songs: 7 MB), a third
+    // of what this Mac spent on the other computer's library before its window could open, and with 遠端 switched
+    // off nothing ever reads it.
+    this.any = from.length > 0;
+    this.mergeFrom = this.any ? { revision: Date.now(), only: this.cfg.only, from } : null;
+    this._merged = null;
+  }
+  /** The library.json the page reads: all the computers' lists as one (or only the one chosen), ids prefixed, folders numbered on. */
+  get merged() {
+    if (this._merged || !this.mergeFrom) return this._merged;
+    const { revision, only, from } = this.mergeFrom;
+    const out = { revision, albums: [], tracks: [], folders: [] };
+    for (const { k, data } of from) {
+      if (only && only !== k) continue;
+      const fo = out.folders.length;
+      out.folders.push(...(data.folders || []));
+      for (const a of data.albums || []) { const b = a.slice(); b[0] = k + '~' + a[0]; out.albums.push(b); }
+      for (const r2 of data.tracks || []) { const b = r2.slice(); b[0] = k + '~' + r2[0]; b[3] = k + '~' + r2[3]; if (typeof b[13] === 'number') b[13] += fo; out.tracks.push(b); }
+    }
+    this.mergeFrom = null;
+    return this._merged = Buffer.from(JSON.stringify(out));
   }
 
   getTrack(id) { return id ? this.tracks.get(id) || null : null; }
