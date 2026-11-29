@@ -47,3 +47,6 @@ perf-gold-gate   | windows/wwwroot/effects.js        | gatedLoops: new Map\(\[\[
 perf-coin-pace   | windows/wwwroot/fx-gold.js        | if \(live\.length \|\| queue\.length\) again\(\);
 perf-coin-late   | windows/wwwroot/fx-gold.js        | now - last > \(every \+ \.5\) \* period && \+\+late >= 12
 poster-film-always | windows/wwwroot/themes/poster.css | film-always: 暫停、停止或還沒播放時底片照樣跳
+i18n-playlists   | windows/wwwroot/i18n-dict.js      | "加入播放清單…": "Add to playlist…"
+i18n-remote-lib  | windows/wwwroot/i18n-dict.js      | "遠端音樂庫": "リモートライブラリ"
+i18n-lite-theme  | windows/wwwroot/i18n-dict.js      | "「\{0\}」主題專屬": "Only for the

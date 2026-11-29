@@ -160,6 +160,7 @@
 | FLOW-5 | 使用者說「以前可以」就是回歸：找出哪個 commit 拿掉的，修回來，並在這份清單加一條自動檢查。 |
 | FLOW-6 | `Extensions/` 底下的改動（MoodWave 等）只推到 fork 分支、或只把檔案寫進安裝目錄，都不算完成：同一次要把 MIKU-Player 的 submodule 指到那個 commit 並推上 main，否則下次重建就回到舊版（11-26 的封面左右滑、提示壓框就是這樣不見的）。`tools/regress.sh` 會檢查 submodule 取出的版本和 main 記的一致。 |
 | FLOW-7 | 不需要上 GitHub 的檔案不 commit：測試截圖、紀錄、`node_modules`、暫存資料夾、建置產物、一次性工具。新出現這類檔案就加進 `.gitignore`。（11-29） |
+| FLOW-8 | 介面上的每個字（含主程式回傳的錯誤訊息）都要有简体中文、English、日本語翻譯：新字串和功能同一個 commit 加進 `windows/wwwroot/i18n-dict.js`。播放清單、遠端音樂庫、匯入 LRC、手機遙控 / Tailscale、各主題的輕量化選項原本漏翻，11-29 補齊（`tools/guards.txt` 的 `i18n-*`）。手機遙控網頁（`remote/`）目前只有中文。（11-29） |
 
 ---
 
