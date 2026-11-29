@@ -57,3 +57,7 @@ bp-apply-no-check-M | mac/app/wwwroot/settings.js     | 'btn small bp-apply', ht
 settings-plain-W | windows/wwwroot/settings.js     | T\('一鍵關掉所有音效，原音輸出。播放前請先調低 DAC 音量。'\)
 settings-plain-M | mac/app/wwwroot/settings.js     | T\('一鍵關掉所有音效，原音輸出。播放前請先調低 DAC 音量。'\)
 settings-plain-i18n | windows/wwwroot/i18n-dict.js | "大一點更穩，小一點反應更快。": "Bigger is steadier
+art-ph-late-W   | windows/wwwroot/app.css           | animation: ph-late
+art-ph-late-M   | mac/app/wwwroot/app.css           | animation: ph-late
+art-ph-size-W   | windows/wwwroot/core.js           | --ph-size
+art-ph-size-M   | mac/app/wwwroot/core.js           | --ph-size

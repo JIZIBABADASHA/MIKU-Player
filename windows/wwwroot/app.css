@@ -306,7 +306,11 @@ html.fullscreen #fullscreen-exit.is-visible:active {
 .card.artist .art { border-radius: 50%; }
 .card.artist .t1, .card.artist .t2 { text-align: center; }
 
-.ph { position: absolute; inset: 0; display: grid; place-items: center; font: 600 28px var(--font-display); color: rgba(var(--ink), .55); letter-spacing: .02em; }
+/* The placeholder (initials) shows only when the picture is slow: it fades in after .15s, so a cached cover, which
+   replaces it a frame or two after a page opens, no longer flashes letters first. */
+.ph { position: absolute; inset: 0; display: grid; place-items: center; font: 600 var(--ph-size, 28px) var(--font-display); color: rgba(var(--ink), .55); letter-spacing: .02em;
+  animation: ph-late .2s ease-out .15s backwards; }
+@keyframes ph-late { from { opacity: 0; } }
 .ph svg { width: 34%; height: 34%; opacity: .5; stroke: currentColor; fill: none; stroke-width: 1.4; }
 
 /* rails */

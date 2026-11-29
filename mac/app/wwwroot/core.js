@@ -163,6 +163,8 @@ function fillArt(box, kind, id, size, label, opts = {}) {
   const hue = hashHue(label || id || '');
   box.style.background = `linear-gradient(135deg, hsl(${hue} var(--ph-s1) var(--ph-l1)), hsl(${(hue + 40) % 360} var(--ph-s2) var(--ph-l2)))`;
   const ph = h('div', { class: 'ph' });
+  // letters sized to the box: a fixed 28px cut "MA" in half on a 40px track-list cover
+  ph.style.setProperty('--ph-size', Math.max(10, Math.min(28, Math.round(size * .36))) + 'px');
   if (kind === 'r') ph.innerHTML = `<svg viewBox="0 0 24 24"><use href="#i-artist"/></svg>`;
   else ph.textContent = initials(label);
   box.append(ph);
