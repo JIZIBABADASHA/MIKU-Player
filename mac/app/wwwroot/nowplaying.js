@@ -764,11 +764,17 @@ const NowPlaying = {
     const box = $('#lyrics');
     // Dragged or gliding after a drag (npdrag.js _dragging): always directly, 1:1, whatever else calls this meanwhile.
     box.classList.toggle('ly-direct', !!this._dragging || (!!manual && PageEffects.reduced('scroll')));
+    // and no line takes the pointer meanwhile: the one sliding under a still pointer got the hover box (app.css)
+    box.classList.toggle('ly-drag', !!this._dragging);
     // 終端機: every line at full size, like rows of text on a screen or a printout (the others shrink the lines not sung)
     const theme = document.documentElement.dataset.theme, small = theme === 'terminal' ? 1 : 0.965;
     // the line being sung is the sharpest; the others blur a little, more the further away (lightweight blur: none)
     const k = PageEffects.reduced('blur') ? 0 : (this.blurK ?? 1);
-    const M = this.arc > 0 ? this.arcRoom(box) : 0;
+    // arcRoom reads the layout: once per drag (the cover and the column don't move meanwhile), not on every frame of it
+    const M = this.arc > 0 ? (this._dragging && this._arcM != null ? this._arcM : (this._arcM = this.arcRoom(box))) : 0;
+    // scrolled by hand (wheel, drag, glide): the curve bows through what sits at the current line's place now, so the
+    // lines in view keep their arc instead of all bending far left round a current line scrolled away (0 when not)
+    const shift = scroll - this.scrollTo(a);
     this.lines.forEach((el, i) => {
       const d = i - a;
       const dist = Math.abs(d);
@@ -780,7 +786,7 @@ const NowPlaying = {
       if (this.arc > 0) {
         // a curve that keeps bending all the way out (no flat run where it hits the limit): a circle of radius R near the
         // current line, easing towards --ly-arc-max further away, so two lines never end up at the same x
-        const dy = (this.tops[i] + this.heights[i] / 2) - (this.tops[a] + this.heights[a] / 2);
+        const dy = (this.tops[i] + this.heights[i] / 2) - (this.tops[a] + this.heights[a] / 2 + shift);
         dx = M > 0 ? -M * Math.tanh(dy * dy / (2 * this.arc) / M) : 0;
       }
       const sc = i === this.active ? this.onScale : Math.max(Math.min(small, this.shrinkMin), small - this.shrink * (dist - 1));

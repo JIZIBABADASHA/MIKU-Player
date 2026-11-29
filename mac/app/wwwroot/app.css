@@ -1685,6 +1685,7 @@ body.album-dragging, body.album-dragging * { user-select: none; cursor: grabbing
 /* dragged, gliding or scrolled directly: the lines move with no transition of their own, in every theme (a theme's own
    .ly-line transition takes its move's length from --ly-move, so it can't put the eased .52 s back under the pointer) */
 #lyrics.ly-direct { --ly-move: 0s; }
+#lyrics.ly-drag .ly-line { pointer-events: none; }   /* dragged / gliding (npdrag.js): no hover box on a line passing by */
 #lyrics.ly-direct .ly-line { transition: opacity .28s var(--ease), filter .35s var(--ease), background .2s; }
 .ly-line:hover { background: rgba(var(--np-ink), .06); opacity: .65 !important; filter: none !important; }
 .ly-line.on { opacity: 1; }
