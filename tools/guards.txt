@@ -46,3 +46,4 @@ textpick-np      | windows/wwwroot/npdrag.js        | classList\.contains\('text
 perf-gold-gate   | windows/wwwroot/effects.js        | gatedLoops: new Map\(\[\['gd2-sweep', \[\.66, \.79\]\], \['gd-glint', \[\.75, \.85\]\]\]\)
 perf-coin-pace   | windows/wwwroot/fx-gold.js        | if \(live\.length \|\| queue\.length\) again\(\);
 perf-coin-late   | windows/wwwroot/fx-gold.js        | now - last > \(every \+ \.5\) \* period && \+\+late >= 12
+poster-film-always | windows/wwwroot/themes/poster.css | film-always: 暫停、停止或還沒播放時底片照樣跳

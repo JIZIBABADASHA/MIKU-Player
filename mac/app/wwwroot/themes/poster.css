@@ -377,8 +377,9 @@
 }
 
 /* ── 老膠片：顆粒、灰塵、刮痕（body::before，比視窗大一圈，一秒跳 12 次位置）＋暗角（body::after，不動） ──
-   兩層都蓋在所有東西上面、滑鼠點得穿；只動 transform，合成器畫，頁面不重畫。暫停播放時停住；
-   輕量化頁面（背景動態）或「減少動態」時不跳（顆粒留著）。 */
+   兩層都蓋在所有東西上面、滑鼠點得穿；只動 transform，合成器畫，頁面不重畫。
+   film-always: 暫停、停止或還沒播放時底片照樣跳（TH-20：原本 body.paused 時停住，沒在播歌的時候整個主題看起來像
+   閃動效果不見了）；視窗看不到時由 IdleFx 停住。輕量化「底片顆粒」整層拿掉，「減少動態」時不跳（顆粒留著）。 */
 :root[data-theme="poster"] body::before {
   content: ""; position: fixed; inset: -80px; z-index: 2147482990; pointer-events: none;
   background: var(--ps-dust) 0 0 / 640px 480px, var(--ps-fgrain) 0 0 / 220px 220px;
@@ -389,7 +390,6 @@
   background: radial-gradient(ellipse 80% 75% at 50% 48%, transparent 58%, rgba(60,36,16,.16) 100%);
 }
 :root[data-theme="poster"]:where([data-mode="night"]) body::after { background: radial-gradient(ellipse 80% 75% at 50% 48%, transparent 55%, rgba(0,0,0,.32) 100%); }
-:root[data-theme="poster"] body.paused::before { animation-play-state: paused; }
 :root.lite-poster-film[data-theme="poster"] body::before { animation: none; }
 /* 輕量化「底片顆粒」：顆粒和暗角兩層蓋滿視窗、在所有東西上面，捲動時每一格都要再合成一次：整層拿掉 */
 :root.lite-poster-film[data-theme="poster"] body::before, :root.lite-poster-film[data-theme="poster"] body::after { display: none; }
