@@ -1,6 +1,6 @@
 /* Sidebar: drag a link up or down to reorder it within its own section (音樂庫 / CD / 系統 ...).
    Links never leave their section. The order is kept per section in localStorage ("miku.navOrder") and is
-   re-applied when extension modules add their links later (SensMe, ...). */
+   re-applied when extension modules add their links later. */
 (() => {
   'use strict';
   const KEY = 'miku.navOrder';

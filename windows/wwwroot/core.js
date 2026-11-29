@@ -2716,7 +2716,7 @@ $('#nav').addEventListener('click', e => { const a = e.target.closest('a'); if (
 
 /** Which links of the 音樂庫 section the sidebar shows: the button on the section's label (or a right-click on one of
  *  its links, also when the sidebar is folded to icons) opens a list to tick. Kept in the ui pref navHidden (routes,
- *  comma-separated); links that modules add later (SensMe …) can be hidden the same way. */
+ *  comma-separated); links that modules add later can be hidden the same way. */
 const NavPick = {
   hidden() { return new Set(String(typeof uiPref === 'function' ? uiPref('navHidden', '') : '').split(',').filter(Boolean)); },
   /** The section's label: the one above 專輯, wherever the links were dragged to. */
