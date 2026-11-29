@@ -45,3 +45,4 @@ npdrag-lyr-M    | mac/app/wwwroot/npdrag.js         | a drag on the lyrics never
 textpick-np      | windows/wwwroot/npdrag.js        | classList\.contains\('text-picking'\)
 perf-gold-gate   | windows/wwwroot/effects.js        | gatedLoops: new Map\(\[\['gd2-sweep', \[\.66, \.79\]\], \['gd-glint', \[\.75, \.85\]\]\]\)
 perf-coin-pace   | windows/wwwroot/fx-gold.js        | if \(live\.length \|\| queue\.length\) again\(\);
+perf-coin-late   | windows/wwwroot/fx-gold.js        | now - last > \(every \+ \.5\) \* period && \+\+late >= 12

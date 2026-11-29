@@ -42,7 +42,7 @@
   let armed = false, cv = null, g = null, W = 0, H = 0, DPR = 1, SS = 0, spr = null, sized = false;
   let raf = 0, last = 0, freeTimer = 0, welcomeTimer = 0, showerTimer = 0, box = null;   // box: the area drawn last frame (device px)
   // pacing on a fast screen (see again()): the screen's frame time as measured when the loop starts, frames per draw
-  let period = 0, every = 1, paced = false, prev = 0, seen = 0, late = 0, draws = 0, waitT = 0, unpacedUntil = 0;
+  let period = 0, every = 1, paced = false, prev = 0, seen = 0, late = 0, draws = 0, clean = 0, hold = 30000, waitT = 0, unpacedUntil = 0;
   let band = null, bandEl = null, lastClick = 0, lastLine = 0, lineCount = 0, lastTitle = null, wasPaused = false;
   let bodyObs = null, titleObs = null;
   const live = [], spare = [], queue = [];
@@ -139,21 +139,19 @@
    *  is drawn in it or not: with coins in the air, which is most of the time a song plays, that was the display's rate
    *  in page frames. There (the screen's frame time is measured over the loop's first frames) the frame to draw in is
    *  asked for a third of a frame after the one before it, so the frames in between are not asked for at all: the
-   *  coins are drawn in the same frames as before. A 60 Hz screen is never paced. A timer that comes more than half
-   *  a frame after its time has probably missed the frame it was for (a busy or slow computer: measured with the CPU
-   *  slowed six times on a 160 Hz screen, paced coins came late twice as often as unpaced ones): three of those and
-   *  the coins go back to asking for every frame, for a minute. A frame the screen itself dropped is not counted. */
+   *  coins are drawn in the same frames as before. A 60 Hz screen is never paced. A timer the system holds back long
+   *  enough misses its frame and the coins are drawn a frame late (a busy or slow computer; Windows without its fine
+   *  timer, as on battery saver). Late draws are counted, sixty draws at a time: at the twelfth (unpaced, about one in
+   *  twenty-five is late on a 160 Hz screen) the coins go back to asking for every frame, for a minute, and for twice
+   *  as long each time it happens again until the coins have been on time for a while.
+   *  How late the timer itself came is not what is counted: with that counted instead (three timers half a frame
+   *  late), the pacing never stayed on at all on a 160 Hz Windows screen, though the coins were on time. */
   function again() {
     if (paced) {
-      const due = last + (every - 1 + .35) * period, wait = due - performance.now();
+      const wait = last + (every - 1 + .35) * period - performance.now();
       if (wait >= 2) {
         raf = -1;   // waiting: the loop counts as running
-        waitT = setTimeout(() => {
-          waitT = 0;
-          const now = performance.now();
-          if (now - due > period * .5 && ++late >= 3) { paced = false; unpacedUntil = now + 60000; }
-          raf = requestAnimationFrame(frame);
-        }, wait);
+        waitT = setTimeout(() => { waitT = 0; raf = requestAnimationFrame(frame); }, wait);
         return;
       }
     }
@@ -239,7 +237,15 @@
       if (++seen >= 4) { seen = -1; if (period && period < 13.5) { every = Math.ceil(14 / period); paced = true; } }
     }
     if (now - last < 14) { again(); return; }   // ≤ ~60 draws a second on 120–160 Hz screens
-    if (paced && ++draws >= 120) { draws = 0; if (late) late--; }   // a late timer now and then is forgiven
+    if (paced) {
+      if (now - last > (every + .5) * period && ++late >= 12) {
+        paced = false; clean = 0;
+        hold = Math.min(hold * 2, 960000); unpacedUntil = now + hold;   // a minute, then two, four … sixteen
+      } else if (++draws >= 60) {
+        draws = late = 0;
+        if (++clean >= 10) hold = 30000;   // on time for a while: the next time is a minute again
+      }
+    }
     const dt = Math.min(.05, (now - last) / 1000);
     last = now;
     while (queue.length && queue[0].at <= now) queue.shift().fn();
