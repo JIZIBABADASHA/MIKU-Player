@@ -231,7 +231,7 @@ const Theme = {
     }
     const sect = h('div', { class: 'sect theme-sect' },
       h('div', { class: 'theme-head' },
-        h('div', { class: 'tx' }, h('h2', null, T('外觀')), h('div', { class: 'hint' }, T('選擇主題，再選日或夜。切換後立即套用，並會記住你的選擇。'))),
+        h('div', { class: 'tx' }, h('h2', null, T('外觀')), h('div', { class: 'hint' }, T('選一個喜歡的主題，再選白天或夜晚。'))),
         mode));
     // left: the big preview (a small drawing of the app in that theme) and its name and description
     const stage = h('div', { class: 'tp-stage', 'aria-live': 'polite' },

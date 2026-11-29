@@ -111,7 +111,7 @@ const PageEffects = {
     addEventListener('miku-effects-change', () => { const l = current(); if (l) l.follow(); });
   },
   section(section, field) {
-    const box = section(T('輕量化頁面'), T('減少介面動畫與視覺效果，降低繪製負擔。只影響外觀，不會改動音訊或 Bit-perfect 設定。'));
+    const box = section(T('輕量化頁面'), T('減少動畫，讓畫面更順。不影響音質。'));
     box.classList.add('lite-settings');
     const toggle = (key, title, changed) => {
       const on = key === 'lightweight' ? this.enabled : this.prefs[key] !== '0';
@@ -132,29 +132,29 @@ const PageEffects = {
       details.hidden = !this.enabled; master.setAttribute('aria-expanded', String(this.enabled));
     });
     master.setAttribute('aria-controls', 'lite-options'); master.setAttribute('aria-expanded', String(this.enabled));
-    const masterRow = field(masterTitle, T('開啟的細項會減少該效果，變更立即套用；關閉總開關會恢復原有效果，並保留細項選擇。'), master);
+    const masterRow = field(masterTitle, T('開啟下面的項目就能關掉該效果。'), master);
     masterRow.classList.add('lite-master');   // the master switch: a highlighted panel (effects.css)
     box.append(masterRow);
     const rows = [
-      ['signal', '關閉音訊鏈路特效', '保留 Hi-Res、DSD、有損與 DSP 資訊，關閉右下角標示及訊號路徑的循環動畫。'],
-      ['card', '關閉資訊卡翻轉', '在訊號路徑資訊卡的空白處按兩下時，不再翻到卡片背面。'],
-      ['album', '關閉專輯飛行效果', '專輯封面直接切換位置，黑膠取出與放回不再飛行。'],
-      ['page', '關閉頁面與操作動畫', '直接切換頁面、分頁、主題、面板與歌詞位置；關閉選項的滑動、每排數量變更時的重新排列、歌詞翻譯與清單的展開收合，以及按鈕的漣漪、按下回饋與進場動畫。'],
-      ['ambient', '關閉動態背景', '停止播放頁背景的持續移動。'],
-      ['vinyl', '關閉黑膠持續旋轉', '停止播放列、播放頁封面與專輯唱盤的持續旋轉。'],
-      ['gold-coins', '關閉金幣雨與點擊閃光', '不再灑落金幣，按按鈕、換歌時也不冒出閃光（整個動畫畫布都不建立）。'],
-      ['gold-shine', '關閉閃爍與流光', '停止標題、按鈕旁一閃一閃的星光，側欄、播放列和招牌上掃過的光，以及背景一直轉的光芒。'],
-      ['gold-rays', '拿掉背景光芒', '整頁和播放頁後面的放射光芒不再畫出來，捲動時少重畫一整層。'],
-      ['gold-bars', '簡化歌曲列的金條', '歌曲清單每一列與正在播放的紅絲絨列改用較簡單的漸層（邊框、立體感、鑽石與金繩都留著），捲動長清單時明顯較順。'],
-      ['neon-rain', '關閉霓虹雨與光軌', '停止播放頁的雨、側欄流動的光、滑鼠拖出的光軌，以及切換時的殘影。'],
-      ['poster-film', '關閉底片顆粒與晃動', '拿掉整頁的底片顆粒與四周暗角，停止播放頁背景的晃動。'],
-      ['poster-rays', '關閉放射光與指示動畫', '停止播放頁封面後面放射光的旋轉與脈動，以及側欄那隻手的擺動。'],
-      ['terminal-crt', '關閉映像管閃爍與掃描線', '停止播放頁螢幕的閃爍、往下捲的掃描線，以及游標閃爍與逐字打字。'],
-      ['terminal-scan', '拿掉整頁的掃描線紋', '夜間時蓋在整個視窗上的細掃描線、暗角與螢幕圓角不再畫出來，捲動時少合成一整層。'],
-      ['sakura-sway', '關閉櫻花枝搖曳', '頁面角落的櫻花枝不再持續擺動。'],
-      ['glass-orbs', '關閉流動光球', '背景三顆模糊光球停在原位，不再漂移。'],
-      ['blur', '關閉背景模糊與玻璃效果', '移除大片封面模糊與面板毛玻璃，改用較簡單的背景。'],
-      ['scroll', '關閉平滑捲動', '跳到頂端與列表捲動直接定位；Windows 滾輪不再使用慣性動畫。'],
+      ['signal', '關閉音訊鏈路特效', '音質標示不再有動畫。'],
+      ['card', '關閉資訊卡翻轉', '雙擊資訊卡不再翻面。'],
+      ['album', '關閉專輯飛行效果', '封面和黑膠直接切換，不再飛來飛去。'],
+      ['page', '關閉頁面與操作動畫', '換頁、按鈕和清單都不再有動畫。'],
+      ['ambient', '關閉動態背景', '播放頁背景不再移動。'],
+      ['vinyl', '關閉黑膠持續旋轉', '黑膠不再一直轉。'],
+      ['gold-coins', '關閉金幣雨與點擊閃光', '不再下金幣，也不冒閃光。'],
+      ['gold-shine', '關閉閃爍與流光', '星光和流光都停下來。'],
+      ['gold-rays', '拿掉背景光芒', '拿掉背景的放射光芒。'],
+      ['gold-bars', '簡化歌曲列的金條', '歌曲列改用簡單的樣式，捲動更順。'],
+      ['neon-rain', '關閉霓虹雨與光軌', '雨、流光和光軌都停下來。'],
+      ['poster-film', '關閉底片顆粒與晃動', '拿掉底片顆粒，背景不再晃動。'],
+      ['poster-rays', '關閉放射光與指示動畫', '放射光和小手不再動。'],
+      ['terminal-crt', '關閉映像管閃爍與掃描線', '螢幕不再閃爍，歌詞直接顯示。'],
+      ['terminal-scan', '拿掉整頁的掃描線紋', '拿掉整頁的掃描線。'],
+      ['sakura-sway', '關閉櫻花枝搖曳', '櫻花枝不再搖動。'],
+      ['glass-orbs', '關閉流動光球', '背景光球不再漂移。'],
+      ['blur', '關閉背景模糊與玻璃效果', '改用簡單的背景，不再模糊。'],
+      ['scroll', '關閉平滑捲動', '捲動時直接跳到位置。'],
     ];
     const themeNames = { vinyl: '黑膠', gold: '暴發戶黃金', neon: '霓虹賽博', poster: '復古海報', terminal: '終端機', sakura: '櫻花', glass: '玻璃質感' };
     // The list is the current theme's own (themeShared, themeKinds): drawn again when the theme changes while it is open.

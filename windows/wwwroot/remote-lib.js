@@ -105,7 +105,7 @@ const RemoteLib = {
 
   /* ── 設定 → 曲庫 ── */
   section(section, field, sw, select) {
-    const sect = section(T('遠端音樂庫'), T('連到另一台電腦上的 MIKU，瀏覽並播放它的音樂庫。歌由這台電腦的 MIKU 播放，音質設定和 Bit-perfect 都照常運作。兩台都安裝 Tailscale 並登入同一個帳號，出門在外也能用。'));
+    const sect = section(T('遠端音樂庫'), T('播放另一台電腦上 MIKU 的音樂。'));
     this.box = h('div');
     this.parts = { section, field, sw, select };
     sect.append(this.box);
@@ -146,31 +146,31 @@ const RemoteLib = {
     } }, T('配對'));
     code.onkeydown = e => { if (e.key === 'Enter') ok.click(); };
     url.onkeydown = e => { if (e.key === 'Enter') ask.click(); };
-    form.append(field(T('另一台 MIKU 的網址'), T('在另一台電腦的 MIKU 打開 設定 → 其他 → 手機遙控，抄下網址（外出用請選 100. 開頭的 Tailscale 網址）。第一次配對請在家裡的網路或 Tailscale 內進行。'),
+    form.append(field(T('另一台 MIKU 的網址'), T('在那台電腦的「設定 → 其他 → 手機遙控」可以找到。'),
       h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' } }, url, ask)));
     const codeRow = field(T('配對碼'), null, h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } }, code, ok));
     codeRow.style.display = i.pairing ? '' : 'none';
     form.append(codeRow, h('div', { class: 'hint', style: { padding: '0 22px 14px' } }, status));
     if (!i.paired || this.adding || i.pairing) box.append(form);
-    else box.append(field(T('連接其他電腦'), T('可以配對好幾台電腦，它們的歌都會一起顯示在「遠端」。'),
+    else box.append(field(T('連接其他電腦'), T('可以連好幾台電腦。'),
       h('div', { style: { display: 'flex', gap: '8px' } },
         h('button', { class: 'btn small ghost', html: icon('plus') + T('新增'), onclick: () => { this.adding = true; this.drawSettings(); } }),
         h('button', { class: 'btn small ghost', html: icon('refresh') + T('重新整理'), onclick: async () => { this.update(await Host.call('remoteLib.refresh')); } }))));
     if (i.error) err(i.error);
     if (!i.paired) return;
 
-    box.append(field(T('顯示遠端的音樂庫'), T('開啟時，專輯、演出者、曲目和資料夾顯示另一台電腦上的歌；也可以用側邊欄「音樂庫」下面的切換。'),
+    box.append(field(T('顯示遠端的音樂庫'), T('曲庫改成顯示另一台電腦的歌。'),
       sw(i.active, v => this.setActive(v))));
-    box.append(field(T('播放音質'), T('原始檔：和另一台電腦上的檔案完全一樣（無損、Hi-Res、DSD 都保留）。省流量：由另一台電腦用 FFmpeg 轉成 MP3 再傳過來，適合手機網路分享；本來就是 MP3 / AAC 的歌照原樣傳。'),
+    box.append(field(T('播放音質'), T('原始檔音質最好，省流量適合手機網路。'),
       select([['orig', T('原始檔')], ['320', T('省流量 · 320 kbps')], ['192', T('更省 · 192 kbps')]], i.quality, async v => this.update(await Host.call('remoteLib.set', { quality: v })))));
     const noCache = +i.cacheGB === 0;
-    box.append(field(T('暫存空間'), noCache ? T('不暫存：歌一律直接串流，聽完不留在這台電腦（離線下載的專輯照樣保留）。')
-        : T`聽過的歌會暫存在這台電腦，再聽就不用重新下載，超過上限時先清掉最久沒聽的。目前使用 ${gb(i.cacheBytes)}。`,
+    box.append(field(T('暫存空間'), noCache ? T('聽完不留在這台電腦。')
+        : T`聽過的歌先存著，再聽更快。目前使用 ${gb(i.cacheBytes)}。`,
       h('div', { style: { display: 'flex', gap: '8px' } },
         select([[0, T('不暫存（完全串流）')], [2, '2 GB'], [5, '5 GB'], [10, '10 GB'], [20, '20 GB'], [50, '50 GB']], i.cacheGB, async v => this.update(await Host.call('remoteLib.set', { cacheGB: +v }))),
         noCache && !i.cacheBytes ? null : h('button', { class: 'btn small ghost', onclick: async () => { this.update(await Host.call('remoteLib.clearCache')); toast(T('已清除暫存')); } }, T('清除')))));
     if (i.offlineDir) box.append(field(T('離線下載位置'), i.moving ? T('正在把已下載的專輯搬到新的資料夾…')
-        : T`下載的專輯放在「${i.offlineDir}」，每張一個資料夾（演出者 - 專輯）。換位置時，已下載的會一起搬過去。`,
+        : T`下載的專輯放在「${i.offlineDir}」。`,
       h('div', { style: { display: 'flex', gap: '8px' } },
         h('button', { class: 'btn small ghost', onclick: () => Host.call('remoteLib.openOffline') }, T('打開')),
         i.offlineCustom ? h('button', { class: 'btn small ghost', onclick: async () => { this.update(await Host.call('remoteLib.offlineDir', { reset: true })); } }, T('預設')) : null,
@@ -184,7 +184,7 @@ const RemoteLib = {
     const rest = i.offline.filter(a => !isKept(a)), keptAl = i.offline.filter(isKept);
     let open = uiPref('offlineOpen', '') === '1';
     const head = field(T('離線下載'), dl ? T`正在下載「${dl.title}」（${dl.done + 1} / ${dl.total}）`
-        : i.offline.length ? T`${i.offline.length} 張專輯 · ${gb(i.offlineBytes)}，沒有網路也能聽。` : T('在專輯上按右鍵（或 ⋯ 按鈕）選「下載到這台電腦」，出門沒有網路也能聽。下載的是原始檔。'),
+        : i.offline.length ? T`${i.offline.length} 張專輯 · ${gb(i.offlineBytes)}，沒有網路也能聽。` : T('在專輯上按右鍵選「下載到這台電腦」，沒網路也能聽。'),
       i.offline.length ? h('button', { class: 'icon-btn rl-chev', 'aria-expanded': String(open), title: open ? T('收合') : T('展開'), html: icon('down') }) : null);
     box.append(head);
     if (!i.offline.length) return;

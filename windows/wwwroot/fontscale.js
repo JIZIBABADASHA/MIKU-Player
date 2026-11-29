@@ -75,7 +75,7 @@ const FontScale = {
 
   /** Settings → 外觀 */
   section(section, field) {
-    const sect = section(T('字體大小'), T('只放大或縮小文字，版面寬度和圖示維持原樣。'));
+    const sect = section(T('字體大小'), T('只調整文字大小。'));
     const pct = v => Math.round(v * 100) + '%';
     const r = h('input', { class: 'range', type: 'range', min: this.MIN, max: this.MAX, step: this.STEP, value: this.value });
     const v = h('span', { class: 'num muted', style: { width: '52px', textAlign: 'right' } }, pct(this.value));

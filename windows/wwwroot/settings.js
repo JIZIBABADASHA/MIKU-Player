@@ -65,7 +65,7 @@ const Settings = {
       out.append(field(T('輸出模式'), null, modeSeg));
       // everything that changes the samples off in one step: DSP, ReplayGain, upsampling (MIKU's and a module core's own),
       // digital volume. ASIO stays ASIO; a DAC's hardware volume does not touch the samples and stays as it is
-      out.append(field('Bit-perfect', T('套用後會先停止播放，關閉 DSP、ReplayGain 與升頻，音量設為固定 0 dB（已使用 DAC 硬體音量時維持不變）。再次播放前請先調低 DAC 音量。'),
+      out.append(field('Bit-perfect', T('一鍵關掉所有音效，原音輸出。播放前請先調低 DAC 音量。'),
         h('button', { class: 'btn small bp-apply', html: T('套用 Bit-perfect 設定'), onclick: async () => {
           await Host.call('stop');
           const cur = App.settings;
@@ -88,8 +88,8 @@ const Settings = {
         devHost.textContent = '';
         if (!d) return;
         if (App.settings.outputMode === 'asio') {
-          if (!d.asio.length) devHost.append(field(T('ASIO 驅動程式'), T('沒有找到已安裝的 ASIO 驅動程式。'), null));
-          else devHost.append(field(T('ASIO 驅動程式'), T('DAC 廠商提供的 ASIO 驅動（例如 TOPPING USB Audio）。'), select(d.asio.map(n => [n, n]), App.settings.asioDriver || d.asio[0], v => this.set({ asioDriver: v }))));
+          if (!d.asio.length) devHost.append(field(T('ASIO 驅動程式'), T('找不到 ASIO 驅動程式。'), null));
+          else devHost.append(field(T('ASIO 驅動程式'), T('選擇 DAC 的驅動程式。'), select(d.asio.map(n => [n, n]), App.settings.asioDriver || d.asio[0], v => this.set({ asioDriver: v }))));
           refreshRates(d);
           return;
         }
@@ -118,7 +118,7 @@ const Settings = {
       };
       this.redrawDevices = () => { if (devHost.isConnected) redrawDevices(); else this.redrawDevices = null; };
       redrawDevices();
-      const bufField = field(T('緩衝大小'), T('較大的緩衝更穩定；較小的緩衝反應更快。'), (() => {
+      const bufField = field(T('緩衝大小'), T('大一點更穩，小一點反應更快。'), (() => {
         const r = h('input', { class: 'range', type: 'range', min: 40, max: 200, step: 10, value: s.bufferMs });
         const v = h('span', { class: 'num muted', style: { width: '58px', textAlign: 'right' } }, s.bufferMs + ' ms');
         r.oninput = () => v.textContent = r.value + ' ms';
@@ -137,8 +137,8 @@ const Settings = {
       // 升頻: each choice with its own description, shown for the chosen one (a module's core may describe its own;
       // the MIKU core also resamples PCM converted from DSD)
       const upText = core.upsamplingText
-        || { off: T('維持原始取樣率'), '2x': T('用 SoX 重新取樣成原始取樣率的 2 倍，DSD 轉成的 PCM 也會套用'),
-             max: T('用 SoX 重新取樣成 DAC 支援、同一族中最高的取樣率，DSD 轉成的 PCM 也會套用'), fixed: T('一律用 SoX 重新取樣成指定的取樣率，DSD 轉成的 PCM 也會套用') };
+        || { off: T('照原樣播放'), '2x': T('提高到 2 倍取樣率'),
+             max: T('提高到 DAC 能播的最高取樣率'), fixed: T('一律轉成你選的取樣率') };
       rateSect.append(field(core.upsamplingTitle || T('FFmpeg 升頻'), upText[s.upsampling] || upText.off, [
         select([['off', T('關閉（原始取樣率）')], ['2x', T('2 倍')], ['max', T('同族最高取樣率')], ['fixed', T('固定取樣率')]], s.upsampling, v => { this.set({ upsampling: v }); upDesc(v); fixedWrap.style.display = v === 'fixed' ? '' : 'none'; }),
       ]));
@@ -173,18 +173,18 @@ const Settings = {
       const drawDsd = () => {
         const mode = App.settings.outputMode, cur = App.settings;
         const pref = ['native', 'dop', 'pcm'].includes(cur.dsdMode) ? cur.dsdMode : (cur.dop ? 'dop' : 'native');
-        const pcm = T('轉成 PCM 播放，可以使用數位音量與 DSP');
+        const pcm = T('轉成 PCM 播放，可以調音量和音效');
         // each choice with its own description; only the chosen one's is shown
         let opts, value;
         if (mode === 'asio' && core.asioDsd) {
-          opts = [['native', 'Native', T('以 ASIO 原生 DSD 直接送到 DAC')], ['dop', 'DoP', T('把 DSD 包在 24-bit PCM 裡送出，DAC 需支援 DoP')], ['pcm', 'PCM', pcm]];
+          opts = [['native', 'Native', T('DSD 直接送到 DAC')], ['dop', 'DoP', T('用 DoP 送出 DSD，DAC 需要支援')], ['pcm', 'PCM', pcm]];
           value = pref;
         } else if (mode === 'asio') {
           const dsdCores = cores.filter(c => c.asioDsd).map(c => c.name);
-          opts = [['pcm', 'PCM', T`${core.name} 的 ASIO 輸出不支援 DSD 直送，DSD 會轉成 PCM 播放` + (dsdCores.length ? T`；要用 Native 或 DoP，請把播放方案切換到 ${dsdCores.join(T(' 或 '))}` : '')]];
+          opts = [['pcm', 'PCM', T`${core.name} 不支援 DSD 直送，會轉成 PCM 播放` + (dsdCores.length ? T`；要直送請改用 ${dsdCores.join(T(' 或 '))}` : '')]];
           value = 'pcm';
         } else {
-          opts = [['dop', 'DoP', T('把 DSD 包在 24-bit PCM 裡送出，DAC 需支援 DoP，只在獨佔模式有效')], ['pcm', 'PCM', pcm]];
+          opts = [['dop', 'DoP', T('用 DoP 送出 DSD，DAC 需要支援（限獨佔模式）')], ['pcm', 'PCM', pcm]];
           value = pref === 'dop' ? 'dop' : 'pcm';
         }
         const desc = (opts.find(o => o[0] === value) || opts[0])[2];
@@ -194,13 +194,13 @@ const Settings = {
       dsdSect.append(dsdHost);
       // 最高 DSD: drivers may accept rates their DAC cannot play (no error reaches the player), so the cores' step-down
       // on a refused rate cannot catch it
-      dsdSect.append(field(T('DAC 最高 DSD 取樣倍率'), T('超過這個倍率的 DSD 會轉成 PCM 播放。請依 DAC 實際支援的設定，驅動程式回報的不一定準。'),
+      dsdSect.append(field(T('DAC 最高 DSD 取樣倍率'), T('超過的會轉成 PCM 播放。請照 DAC 的規格設定。'),
         select([[0, T('不限制')], [64, 'DSD64'], [128, 'DSD128'], [256, 'DSD256'], [512, 'DSD512']], [64, 128, 256, 512].includes(s.maxDsd) ? s.maxDsd : 0, v => this.set({ maxDsd: +v }))));
       // DSD → PCM rate: the MIKU core's own setting; a core that picks the rate itself has no field
-      if (core.dsdPcmRate !== false) dsdSect.append(field(T('DSD 轉 PCM 取樣率'), T('DSD 轉成 PCM 時用的取樣率，之後仍會套用升頻設定。'), select([[88200, '88.2 kHz'], [176400, '176.4 kHz'], [352800, '352.8 kHz']], s.dsdPcmRate, v => this.set({ dsdPcmRate: +v }))));
+      if (core.dsdPcmRate !== false) dsdSect.append(field(T('DSD 轉 PCM 取樣率'), T('DSD 轉成 PCM 時用的取樣率。'), select([[88200, '88.2 kHz'], [176400, '176.4 kHz'], [352800, '352.8 kHz']], s.dsdPcmRate, v => this.set({ dsdPcmRate: +v }))));
       ext('dsd', dsdSect);   // the chosen core's own DSD settings (a module's)
       // WASAPI shared: Windows' mixer always converts to the system format, so upsampling and DSD settings do nothing there
-      const sharedSect = section(T('升頻與 DSD'), T('共享模式由 Windows 混音器轉成系統格式輸出，升頻與 DSD 設定不會作用；要使用這些設定請改用獨佔模式或 ASIO。'));
+      const sharedSect = section(T('升頻與 DSD'), T('共享模式下不會作用，請改用獨佔或 ASIO。'));
       const applyMode = () => {
         const shared = App.settings.outputMode === 'shared';
         rateSect.style.display = shared || hidden.has('rate') ? 'none' : '';
@@ -210,21 +210,18 @@ const Settings = {
       applyMode();
           /* 音量 */
       const vol = section(T('音量'));
-      vol.append(field(T('音量控制方式'), T('數位音量在 64-bit 運算中處理；硬體音量交給 DAC；固定音量不調整數位增益。是否原樣輸出仍取決於其餘訊號路徑。'),
-        select([['digital', T('數位音量')], ['hardware', T('DAC 硬體音量')], ['fixed', T('固定 0 dB（不調整數位增益）')]], s.volumeMode, v => this.set({ volumeMode: v }))));
+      vol.append(field(T('音量控制方式'), T('要用 MIKU 還是 DAC 來調音量。'),
+        select([['digital', T('數位音量')], ['hardware', T('DAC 硬體音量')], ['fixed', T('固定 0 dB')]], s.volumeMode, v => this.set({ volumeMode: v }))));
       // with a module that measures loudness: "track" uses its measurements first, and "source" levels only its channels
       const lm = App.loudness;
       const rgOpts = [['off', T('關閉', 'off')], ['track', T('依曲目')], ['album', T('依專輯')]];
       if (lm) rgOpts.push(['source', T`在播放 ${lm} 時開啟`]);
-      vol.append(field('ReplayGain', lm
-        ? T`讓每首歌的音量一致，使用 ${lm} 量測的響度（還沒量測的用標籤）。依專輯：保留同一張專輯內的大小聲差異。「在播放 ${lm} 時開啟」：只在播放 ${lm} 頻道時調整。`
-        : T('依標籤中的增益值讓曲目音量一致。'), [
+      vol.append(field('ReplayGain', T('讓每首歌一樣大聲。'), [
         select(rgOpts, s.replayGain === 'source' && !lm ? 'off' : s.replayGain, v => this.set({ replayGain: v })),
       ]));
       /* 播放 */
       const play = section(T('播放'));
-      play.append(field(T('無縫播放'), T('同格式曲目之間沒有間隙（Live 專輯、古典樂）。'), sw(s.gapless, v => this.set({ gapless: v }))));
-      play.append(h('div', { class: 'hint' }, T('播放佇列播完後不要停，繼續從曲庫隨機挑音樂來播。重複播放開啟時不會作用。')));
+      play.append(field(T('無縫播放'), T('曲子之間不留空白。'), sw(s.gapless, v => this.set({ gapless: v }))));
       // a module that chooses what comes next (IQueueContinuation) is turned on in its own settings ("similar"): the
       // choice here is greyed out meanwhile, showing the one that comes back when the module's is turned off
       const byModule = s.autoContinue === 'similar' && !!App.continuation;
@@ -233,7 +230,7 @@ const Settings = {
       contSel.disabled = byModule;
       let mark = null;
       if (byModule && MikuExt.labels.continue) try { mark = MikuExt.labels.continue(); } catch (e) { console.error('[ext] continueMark', e); }
-      play.append(field(T('佇列播完後'), byModule ? h('span', { class: 'ext-cont' }, mark, T`${App.continuation} 已開啟`) : T('隨機專輯：整張專輯從頭播完再換下一張；隨機歌曲：每次挑幾首不同專輯的歌。最近播過的會盡量避開。'),
+      play.append(field(T('佇列播完後'), byModule ? h('span', { class: 'ext-cont' }, mark, T`${App.continuation} 已開啟`) : T('播完後要停下，還是隨機接著播。'),
         contSel));
     }
 
@@ -252,16 +249,16 @@ const Settings = {
           h('button', { class: 'btn small', html: icon('plus') + T('加入資料夾'), onclick: async () => { const f = await Host.call('folder.add'); if (f) { App.settings.folders = f; drawFolders(); } } }),
           h('button', { class: 'btn small', html: icon('refresh') + T('重新掃描'), onclick: () => { Host.call('rescan'); toast(T('開始掃描曲庫')); } }),
           h('button', { class: 'btn small ghost', onclick: () => { Host.call('rescan', { full: true }); toast(T('開始完整掃描（重新讀取所有標籤）')); } }, T('完整重掃')))));
-      lib.append(field(T('自動偵測新歌曲'), T('MIKU 開著時，音樂庫資料夾有新增、修改或刪除的音樂會自動更新，不用重新掃描。平常不耗資源，只在有變動時讀取變動的資料夾。'), sw(s.watchFolders !== false, v => this.set({ watchFolders: v }))));
+      lib.append(field(T('自動偵測新歌曲'), T('資料夾裡的歌有變動時自動更新。'), sw(s.watchFolders !== false, v => this.set({ watchFolders: v }))));
 
       /* ── another computer's MIKU library (remote-lib.js) ── */
       if (typeof RemoteLib !== 'undefined') RemoteLib.section(section, field, sw, select);
 
       /* ── online ── */
-      const on = section(T('線上服務'), T('只會傳送演出者、專輯與曲名，不會上傳音樂檔案。'));
-      on.append(field(T('自動補上專輯封面'), T('沒有封面的音樂會從 Apple Music、Deezer、MusicBrainz 搜尋高解析封面。'), sw(s.onlineArt, v => this.set({ onlineArt: v }))));
-      on.append(field(T('演出者照片'), T('從 Deezer 取得演出者照片。'), sw(s.artistImages, v => this.set({ artistImages: v }))));
-      on.append(field(T('線上歌詞'), T('沒有本機 LRC 時，從 LRCLIB 與網易雲音樂取得同步歌詞。'), sw(s.onlineLyrics, v => this.set({ onlineLyrics: v }))));
+      const on = section(T('線上服務'), T('只傳送曲名等資訊，不會上傳音樂。'));
+      on.append(field(T('自動補上專輯封面'), T('幫沒有封面的專輯找封面。'), sw(s.onlineArt, v => this.set({ onlineArt: v }))));
+      on.append(field(T('演出者照片'), T('顯示演出者的照片。'), sw(s.artistImages, v => this.set({ artistImages: v }))));
+      on.append(field(T('線上歌詞'), T('沒有歌詞時從網路上找。'), sw(s.onlineLyrics, v => this.set({ onlineLyrics: v }))));
       on.append(field(T('歌詞翻譯'), T('日文或英文歌曲顯示中文翻譯（如果有）。'), sw(s.lyricsTranslation, v => this.set({ lyricsTranslation: v }))));
       const jobTxt = h('small', null, T('一次搜尋所有缺少封面的專輯。'));
       // (still running from before: the sidebar card, jobs.js)
@@ -278,7 +275,7 @@ const Settings = {
         jobTxt.textContent = T`已檢查 ${p.done} / ${p.total} 張，找到 ${p.found} 張封面`;
       });
       on.append(field(T('補齊所有缺少的封面'), jobTxt, jobBtn));
-      const lyTxt = h('small', null, T('一次為曲庫裡所有歌曲搜尋歌詞，已有歌詞的會略過。'));
+      const lyTxt = h('small', null, T('一次幫所有歌曲找歌詞。'));
       let lyRunning = !!(typeof Jobs !== 'undefined' && Jobs.batch.lyricsJob);
       const lyBtn = h('button', { class: 'btn small', html: lyRunning ? T('停止') : icon('search') + T('開始搜尋') });
       if (lyRunning) lyTxt.textContent = Jobs.batch.lyricsJob.text;
@@ -304,7 +301,7 @@ const Settings = {
       /* ── scrolling ── */
       if (window.SmoothScroll) {
         const sc = section(T('捲動'));
-        sc.append(field(T('滾輪一次捲動行數'), T('滑鼠滾輪每轉一格捲動的距離（1 行約 40 像素）。'), (() => {
+        sc.append(field(T('滾輪一次捲動行數'), T('滾輪轉一格捲多遠。'), (() => {
           const r = h('input', { class: 'range', type: 'range', min: 1, max: 15, step: 1, value: SmoothScroll.lines });
           const v = h('span', { class: 'num muted', style: { width: '58px', textAlign: 'right' } }, SmoothScroll.lines + T(' 行'));
           r.oninput = () => { v.textContent = r.value + T(' 行'); SmoothScroll.lines = r.value; };
@@ -318,16 +315,16 @@ const Settings = {
     if (tab === 'other') {
       /* ── interface language ── */
       const lg = section(T('語言'));
-      lg.append(field(T('介面語言'), T('介面顯示的語言。切換後會重新載入介面。'), select(I18N.LANGS, I18N.lang, v => I18N.set(v))));
+      lg.append(field(T('介面語言'), T('切換後會重新載入畫面。'), select(I18N.LANGS, I18N.lang, v => I18N.set(v))));
 
       /* ── MIKU's updates and extension modules (updates.js) ── */
       Updates.section(section, field, sw);
 
       /* ── phone remote ── */
-      const rm = section(T('手機遙控'), T('手機和這台電腦連同一個 Wi-Fi，用瀏覽器打開下面的網址就能選歌、控制播放，聲音從這台電腦的 DAC 播出。在手機頁選「在手機上聽」，歌會改從手機播放；裝了 Tailscale，在外面也能聽。'));
+      const rm = section(T('手機遙控'), T('手機連同一個 Wi-Fi，就能用瀏覽器選歌、控制播放。'));
       const rmBox = h('div');
       rm.append(field(T('啟用手機遙控'), T('關閉後手機就無法連線。'), sw(s.remoteEnabled !== false, async v => { await this.set({ remoteEnabled: v }); setTimeout(drawRemote, 300); })));
-      rm.append(field(T('連接埠'), T('一般不用改；被其他程式占用時再換一個（1024–65535）。'), (() => {
+      rm.append(field(T('連接埠'), T('通常不用改。'), (() => {
         const inp = h('input', { class: 'sel', type: 'number', min: 1024, max: 65535, value: s.remotePort || 8765, style: { width: '110px' } });
         inp.onchange = async () => { const v = Math.max(1024, Math.min(65535, +inp.value || 8765)); inp.value = v; await this.set({ remotePort: v }); setTimeout(drawRemote, 300); };
         return inp;
@@ -351,15 +348,15 @@ const Settings = {
           r.urls.forEach(u => urlList.append(h('button', { 'data-u': u, style: { fontSize: '16px', fontWeight: '700', letterSpacing: '.02em', userSelect: 'text', cursor: 'pointer' }, onclick: () => pick(u) }, u, isTs(u) ? h('small', { class: 'muted', style: { fontWeight: '400', marginLeft: '6px' } }, T('Tailscale・外出用')) : null)));
           if (r.urls.length > 1) urlList.append(h('small', { class: 'muted' }, T('有多個網址時，點一下切換 QR code')));
           rmBox.append(h('div', { class: 'field' }, h('div', { class: 'lbl' }, h('b', null, T('用手機掃描 QR code')),
-            h('small', null, T('iPhone 用相機掃描，在 Safari 打開後按「分享 → 加入主畫面」就能像 App 一樣使用。第一次連線若 Windows 跳出防火牆提示，請勾選「私人網路」並允許。'))),
+            h('small', null, T('用手機相機掃描就能開啟。Windows 詢問防火牆時請按允許。'))),
             r.urls.length
               ? h('div', { class: 'ctl', style: { alignItems: 'center', gap: '18px' } }, urlList, qrBox)
               : h('div', { class: 'ctl' }, h('span', { class: 'muted' }, T('找不到區域網路位址，請確認已連上 Wi-Fi 或有線網路。')))));
           if (r.urls.length) pick(r.urls[0]);
           const ts = r.urls.filter(isTs);
           rmBox.append(field(T('在外面也能聽'), ts.length
-            ? T`已連上 Tailscale。手機也裝 Tailscale、登入同一個帳號，在外面打開 ${ts[0]} 就能連回來，再選「在手機上聽」就能聽這台電腦裡的歌。第一次配對請在家裡的 Wi-Fi 完成。`
-            : T('電腦和手機都安裝 Tailscale（免費）並登入同一個帳號，在外面就能用手機連回來聽歌。不用設定路由器，連線全程加密，外人連不到。裝好後上面會多一個 100. 開頭的網址。'),
+            ? T`已連上 Tailscale。手機登入同一個帳號後，在外面打開 ${ts[0]} 就能聽。`
+            : T('電腦和手機都裝 Tailscale（免費），在外面也能聽。'),
             h('button', { class: 'btn small ghost', onclick: () => Host.call('openUrl', { url: 'https://tailscale.com/download' }) }, T('下載 Tailscale'))));
           if (r.code) rmBox.append(field(T('目前的配對碼'), T('手機上輸入這組數字完成配對（3 分鐘內有效）。'), h('b', { style: { fontSize: '22px', letterSpacing: '.2em' } }, r.code)));
         }

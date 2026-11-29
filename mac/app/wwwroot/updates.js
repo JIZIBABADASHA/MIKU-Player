@@ -14,7 +14,7 @@ const Updates = {
   /** The section in 設定 → 其他. */
   section(section, field, sw) {
     const up = section(T('更新與擴充套件'));
-    up.append(field(T('自動更新'), T('啟動後與每 6 小時檢查 GitHub 上的新版 MIKU，並在背景下載；要安裝時再由你按下按鈕。'),
+    up.append(field(T('自動更新'), T('自動下載新版本，你決定何時安裝。'),
       sw(App.settings.autoUpdate !== false, v => Settings.set({ autoUpdate: v }))));
     const box = h('div');
     up.append(box);
@@ -50,11 +50,11 @@ const Updates = {
     btns.append(h('button', { class: 'btn small ghost', disabled: busy, onclick: () => run('update.check') }, T('檢查更新')));
     box.append(field(T`MIKU ${i.version}`, h('small', { style: i.error && !busy ? { color: 'var(--pink-text)' } : null }, status), btns));
     if (i.newer && !i.missing && App.platform === 'mac')
-      box.append(h('div', { class: 'hint', style: { padding: '0 22px 10px' } }, T('會開啟 macOS 的安裝程式並結束 MIKU；裝好後再打開 MIKU 即可。')));
+      box.append(h('div', { class: 'hint', style: { padding: '0 22px 10px' } }, T('裝好後再打開 MIKU 就可以了。')));
 
     /* ── extension modules ── */
     box.append(h('div', { class: 'hint', style: { padding: '14px 22px 4px' } },
-      T('擴充套件下載與這個 MIKU 版本一起編譯好的檔案，不需要自己編譯；安裝或移除在重新啟動 MIKU 後生效。')));
+      T('擴充套件在重新啟動 MIKU 後生效。')));
     if (!i.extensions.length) box.append(h('div', { class: 'hint', style: { padding: '0 22px 14px' } },
       i.checkedAt ? T('這個版本的 Release 沒有提供擴充套件。') : T('按「檢查更新」取得可安裝的擴充套件。')));
     for (const x of i.extensions) {

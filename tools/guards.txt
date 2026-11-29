@@ -52,3 +52,6 @@ i18n-remote-lib  | windows/wwwroot/i18n-dict.js      | "遠端音樂庫": "リ�
 i18n-lite-theme  | windows/wwwroot/i18n-dict.js      | "「\{0\}」主題專屬": "Only for the
 bp-apply-no-check-W | windows/wwwroot/settings.js     | 'btn small bp-apply', html: T\('套用 Bit-perfect 設定'\)
 bp-apply-no-check-M | mac/app/wwwroot/settings.js     | 'btn small bp-apply', html: T\('套用 Bit-perfect 設定'\)
+settings-plain-W | windows/wwwroot/settings.js     | T\('一鍵關掉所有音效，原音輸出。播放前請先調低 DAC 音量。'\)
+settings-plain-M | mac/app/wwwroot/settings.js     | T\('一鍵關掉所有音效，原音輸出。播放前請先調低 DAC 音量。'\)
+settings-plain-i18n | windows/wwwroot/i18n-dict.js | "大一點更穩，小一點反應更快。": "Bigger is steadier

@@ -97,7 +97,7 @@ const Keys = {
 
   /** Settings → 快捷鍵 tab. */
   renderSettings(section, field) {
-    const sect = section(T('快捷鍵'), T('點一下按鍵組合，再按下新的按鍵即可更改。按 Esc 取消，Backspace 清除。'));
+    const sect = section(T('快捷鍵'), T('點一下，再按新的按鍵就能更改。'));
     const rows = h('div');
     sect.append(rows);
     let stop = null;
@@ -156,7 +156,7 @@ const Keys = {
     };
     draw();
     const foot = h('div', { class: 'kb-foot' },
-      h('small', null, T('Esc 一律用來關閉視窗 / 離開全螢幕，F12 開啟開發者工具，這兩個不能更改。')),
+      h('small', null, T('Esc 和 F12 不能更改。')),
       h('button', { class: 'btn small ghost', onclick: () => { this.reset(); draw(); toast(T('已還原預設快捷鍵')); } }, T('全部還原預設')));
     sect.append(foot);
   },
