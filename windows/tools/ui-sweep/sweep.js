@@ -35,7 +35,8 @@ const sizes = arg('sizes') ? arg('sizes').split(',').map(s => s.split('x').map(N
 // and the channel wheel at the left of now playing (its names are in the theme's font: a wide one cut "Shuffle All").
 // The band comes in as in the app: MIKU swaps the bar's left part as a whole (core.js BarSwap: a copy of the old one over
 // it, the new one sliding in from the edge). Measured on the way, the bar once went as compact as it can and stayed so.
-const mwFile = arg('mw', path.join(HERE, '..', '..', '..', 'Extensions', 'MoodWave', 'miku', 'web', 'moodchannels.css'));
+// (MoodWave keeps it in web/; the path once pointed at miku/web/, which does not exist, so the MoodWave pages ran without it)
+const mwFile = arg('mw', path.join(HERE, '..', '..', '..', 'Extensions', 'MoodWave', 'web', 'moodchannels.css'));
 const mwCss = fs.existsSync(mwFile) ? fs.readFileSync(mwFile, 'utf8') : '';
 if (!mwCss) console.warn('no MoodWave stylesheet at ' + mwFile + ': the MoodWave pages use only the band and backdrop');
 const MW = `(()=>{const s=document.createElement('style');s.textContent=${JSON.stringify(mwCss)};document.head.append(s);
@@ -50,8 +51,14 @@ fitBand();addEventListener('resize',()=>setTimeout(fitBand,60));
 const g=document.createElement('div');g.className='mc-barbg on';g.style.backgroundImage='linear-gradient(100deg,#1b1030,#2a1840 40%,#0e1422)';document.querySelector('#bar').prepend(g);
 const p=document.querySelector('#np .np-bg');const d=document.createElement('div');d.className='mc-npbg on';d.style.backgroundImage='linear-gradient(90deg,#101428,#1a1020)';p.append(d);
 const n=document.querySelector('#np-ext');n.hidden=false;const r=document.createElement('div');r.className='mc-rail';
-r.innerHTML='<a class="mc-rail-head"><i class="mc-rail-logo" style="display:block;background:#fff;border-radius:50%"></i><span class="mc-brand">MoodWave</span></a><button class="mc-rail-step">'+arrow+'</button><div class="mc-wheel"><div class="mc-votes"><button class="mc-vote yes">'+arrow+'</button><button class="mc-vote no">'+arrow+'</button></div>'+['Extreme','Shuffle All','Morning','Energetic','Relax','Mellow','Upbeat'].map((x,k)=>'<button class="mc-rail-item'+(k===3?' on':'')+'" style="--o:'+(k-3)+';--a:'+Math.abs(k-3)+';--sc:'+(k===3?1:.8)+';--art:linear-gradient(135deg,#456,#a67)"><i class="mc-rail-art"></i><span class="mc-rail-text"><b>'+x+'</b><small>充滿活力・節奏強烈</small></span></button>').join('')+'</div><button class="mc-rail-step down">'+arrow+'</button>';
-n.append(r);if(go)go();})()`;
+r.innerHTML='<a class="mc-rail-head"><i class="mc-rail-logo" style="display:block;background:#fff;border-radius:50%"></i><span class="mc-brand">MoodWave</span></a><button class="mc-rail-step">'+arrow+'</button><div class="mc-wheel">'+['Extreme','Shuffle All','Morning','Energetic','Relax','Mellow','Upbeat'].map((x,k)=>'<button class="mc-rail-item'+(k===3?' on':'')+'" style="--o:'+(k-3)+';--a:'+Math.abs(k-3)+';--sc:'+(k===3?1:.8)+';--art:linear-gradient(135deg,#456,#a67)"><i class="mc-rail-art"></i><span class="mc-rail-text"><b>'+x+'</b><small>充滿活力・節奏強烈</small></span></button>').join('')+'</div><button class="mc-rail-step down">'+arrow+'</button>';
+n.append(r);
+// the wheel as moodchannels.js draws it: no 👍 / 👎 (a swipe on the cover votes), the middle frame as wide as the widest
+// channel and 14 px each side (fitFrame)
+const wh=r.querySelector('.mc-wheel');let fw=0;for(const el of wh.querySelectorAll('.mc-rail-item')){const p=el.firstElementChild,t=el.lastElementChild;
+fw=Math.max(fw,p.offsetWidth+(parseFloat(getComputedStyle(el).columnGap)||0)+Math.max(...[...t.children].map(c=>c.scrollWidth)));}
+if(fw>0&&wh.clientWidth)wh.style.setProperty('--mc-frame-w',Math.min(wh.clientWidth+12,Math.ceil(fw)+28)+'px');
+if(go)go();})()`;
 // MoodWave's radio (a station, not a channel): the page keeps the theme; a station label on the bar and, on wide pages,
 // a station rail at the left of now playing
 const MWR = `(()=>{const s=document.createElement('style');s.textContent=${JSON.stringify(mwCss)};document.head.append(s);
