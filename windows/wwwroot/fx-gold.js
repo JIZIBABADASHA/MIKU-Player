@@ -42,7 +42,7 @@
   let armed = false, cv = null, g = null, W = 0, H = 0, DPR = 1, SS = 0, spr = null, sized = false;
   let raf = 0, last = 0, freeTimer = 0, welcomeTimer = 0, showerTimer = 0, box = null;   // box: the area drawn last frame (device px)
   // pacing on a fast screen (see again()): the screen's frame time as measured when the loop starts, frames per draw
-  let period = 0, every = 1, paced = false, prev = 0, seen = 0, late = 0, draws = 0, clean = 0, hold = 30000, waitT = 0, unpacedUntil = 0;
+  let period = 0, every = 1, paced = false, prev = 0, seen = 0, late = 0, draws = 0, clean = 0, hold = 7500, waitT = 0, unpacedUntil = 0;
   let band = null, bandEl = null, lastClick = 0, lastLine = 0, lineCount = 0, lastTitle = null, wasPaused = false;
   let bodyObs = null, titleObs = null;
   const live = [], spare = [], queue = [];
@@ -142,8 +142,9 @@
    *  coins are drawn in the same frames as before. A 60 Hz screen is never paced. A timer the system holds back long
    *  enough misses its frame and the coins are drawn a frame late (a busy or slow computer; Windows without its fine
    *  timer, as on battery saver). Late draws are counted, sixty draws at a time: at the twelfth (unpaced, about one in
-   *  twenty-five is late on a 160 Hz screen) the coins go back to asking for every frame, for a minute, and for twice
-   *  as long each time it happens again until the coins have been on time for a while.
+   *  twenty-five is late on a 160 Hz screen) the coins go back to asking for every frame, for 15 s, and for twice
+   *  as long each time it happens again until the coins have been on time for a while. (15 s, not a minute: the busy
+   *  seconds right after the program starts were enough to set it off, in one of two runs on a 160 Hz Windows screen.)
    *  How late the timer itself came is not what is counted: with that counted instead (three timers half a frame
    *  late), the pacing never stayed on at all on a 160 Hz Windows screen, though the coins were on time. */
   function again() {
@@ -240,10 +241,10 @@
     if (paced) {
       if (now - last > (every + .5) * period && ++late >= 12) {
         paced = false; clean = 0;
-        hold = Math.min(hold * 2, 960000); unpacedUntil = now + hold;   // a minute, then two, four … sixteen
+        hold = Math.min(hold * 2, 960000); unpacedUntil = now + hold;   // 15 s, then 30, 60 … sixteen minutes
       } else if (++draws >= 60) {
         draws = late = 0;
-        if (++clean >= 10) hold = 30000;   // on time for a while: the next time is a minute again
+        if (++clean >= 10) hold = 7500;   // on time for a while: the next time is 15 s again
       }
     }
     const dt = Math.min(.05, (now - last) / 1000);
