@@ -1672,7 +1672,7 @@ body.album-dragging, body.album-dragging * { user-select: none; cursor: grabbing
   color: rgba(var(--np-ink), .92);
   padding: 9px 14px; border-radius: 14px;
   transform-origin: left center;
-  transition: transform .52s cubic-bezier(.2,.75,.25,1), opacity .28s var(--ease), filter .35s var(--ease), background .2s;
+  transition: transform var(--ly-move, .52s) cubic-bezier(.2,.75,.25,1), opacity .28s var(--ease), filter .35s var(--ease), background .2s;
   opacity: .34; will-change: transform;
   cursor: pointer;
   /* a line too long for the column wraps into even rows, not a full row and a word or two left over; in Chinese and
@@ -1682,6 +1682,9 @@ body.album-dragging, body.album-dragging * { user-select: none; cursor: grabbing
 /* a phrase longer than the row that would leave one character on the last row (nowplaying.js evenLines): it may break
    between any two characters, and the rows come out even */
 .ly-line.ly-even { word-break: normal; }
+/* dragged, gliding or scrolled directly: the lines move with no transition of their own, in every theme (a theme's own
+   .ly-line transition takes its move's length from --ly-move, so it can't put the eased .52 s back under the pointer) */
+#lyrics.ly-direct { --ly-move: 0s; }
 #lyrics.ly-direct .ly-line { transition: opacity .28s var(--ease), filter .35s var(--ease), background .2s; }
 .ly-line:hover { background: rgba(var(--np-ink), .06); opacity: .65 !important; filter: none !important; }
 .ly-line.on { opacity: 1; }

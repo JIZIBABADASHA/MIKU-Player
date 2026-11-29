@@ -208,7 +208,7 @@
   color: rgba(var(--np-ink), .8);
   padding: 11px 19px 12px; border: 2px solid var(--pop-line); border-radius: 6px;
   background: var(--pop-panel);
-  transition: transform .52s cubic-bezier(.2,.75,.25,1), opacity .28s var(--ease), background-color .2s, box-shadow .2s, color .2s, border-color .2s;
+  transition: transform var(--ly-move, .52s) cubic-bezier(.2,.75,.25,1), opacity .28s var(--ease), background-color .2s, box-shadow .2s, color .2s, border-color .2s;
 }
 :root[data-theme="pop"] #lyrics .ly-line:not(.on):not(:hover) { opacity: 1; }
 

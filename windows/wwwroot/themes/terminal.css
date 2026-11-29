@@ -370,20 +370,20 @@
   font: 600 var(--tm-fs)/1.36 var(--font); letter-spacing: 0;
   color: var(--tm-ly-past); text-shadow: var(--tm-ly-glow-past, none);
   border-radius: 0;
-  transition: transform .52s cubic-bezier(.2,.75,.25,1), opacity .5s var(--ease), filter .35s var(--ease), background .2s, color .4s var(--ease);
+  transition: transform var(--ly-move, .52s) cubic-bezier(.2,.75,.25,1), opacity .5s var(--ease), filter .35s var(--ease), background .2s, color .4s var(--ease);
 }
 @media (min-width: 761px) and (orientation: landscape) {:root[data-theme="terminal"] #np { --tm-fs: clamp(20px, 2.05vw, 29px); }
 }
 
 /* 還沒唱到的行：不顯示；滑鼠在歌詞螢幕上時淡淡出現（滑過的那一行亮一點，可以點）。歌曲開始前整個螢幕是空的、只有游標在閃 */
 :root[data-theme="terminal"] #np .np-right #lyrics :is(.ly-line.on ~ .ly-line, .ly-line:not(.on):not(.on ~ .ly-line):not(:has(~ .ly-line.on))):not(:hover) {
-  opacity: 0; filter: none !important; color: var(--tm-ly-next); transition: transform .52s cubic-bezier(.2,.75,.25,1), opacity .35s var(--ease), background .2s;
+  opacity: 0; filter: none !important; color: var(--tm-ly-next); transition: transform var(--ly-move, .52s) cubic-bezier(.2,.75,.25,1), opacity .35s var(--ease), background .2s;
 }
 :root[data-theme="terminal"] #np .np-right:hover #lyrics :is(.ly-line.on ~ .ly-line, .ly-line:not(.on):not(.on ~ .ly-line):not(:has(~ .ly-line.on))):not(:hover) { opacity: .34; }
 :root[data-theme="terminal"] #lyrics .ly-line.on ~ .ly-line:hover { color: var(--tm-ly-next); }
 
 /* 正在唱的那一行：最亮、有磷光暈；一變成這一行就整行在（字由打字一個一個出現），不淡入 */
-:root[data-theme="terminal"] #lyrics .ly-line.on { color: var(--tm-ly-on); text-shadow: var(--tm-ly-glow); transition: transform .52s cubic-bezier(.2,.75,.25,1), opacity 0s, filter .35s var(--ease), background .2s; }
+:root[data-theme="terminal"] #lyrics .ly-line.on { color: var(--tm-ly-on); text-shadow: var(--tm-ly-glow); transition: transform var(--ly-move, .52s) cubic-bezier(.2,.75,.25,1), opacity 0s, filter .35s var(--ease), background .2s; }
 :root[data-theme="terminal"] #lyrics .ly-line:hover { background: var(--tm-ly-hover); }
 
 /* 歌曲開始前（還沒有正在唱的行）：第一行的位置上一格方塊游標在閃，像等著輸出的終端機 */

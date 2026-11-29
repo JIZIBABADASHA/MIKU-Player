@@ -76,7 +76,9 @@
       d.base = performance.now() < NP.manualUntil ? NP.clampScroll(NP.manualOffset) : 0;
       NP._dragging = true;
     }
-    try { np.setPointerCapture(e.pointerId); } catch { }
+    // a drag on the lyrics is held by their column, so it stays :hover meanwhile (終端機 shows the lines not yet sung
+    // only while the pointer is over the lyrics; held by #np, they blinked out mid-drag)
+    try { ((d.lyr && np.querySelector('.np-right')) || np).setPointerCapture(e.pointerId); } catch { }
     root.classList.add('drag-scrolling');
   }
 
@@ -130,12 +132,12 @@
     if (Math.abs(v) < .15) { rest(NP); return; }
     const k = -Math.log(.998), SLOW = Fling.SLOW, SLOW_DRAG = GLIDE_DRAG, BRAKE = GLIDE_BRAKE, dir = Math.sign(v), lines = NP.lines;
     let speed = Math.abs(v), pos = NP.manualOffset, last = performance.now();
-    const stop = laid => { cancelAnimationFrame(glideRaf); glideRaf = 0; stopGlide = NP._stopGlide = () => { }; rest(NP, laid); };
-    stopGlide = NP._stopGlide = () => stop(true);
+    const stop = () => { cancelAnimationFrame(glideRaf); glideRaf = 0; stopGlide = NP._stopGlide = () => { }; rest(NP); };   // laid out once more at rest: a theme's lines hidden above the top (ly-above) go again
+    stopGlide = NP._stopGlide = () => stop();
     NP._dragging = true; NP.manualUntil = Infinity;
     const run = t => {
       glideRaf = 0;
-      if (!np.classList.contains('on') || NP.lines !== lines) { stop(true); return; }   // closed, or another song
+      if (!np.classList.contains('on') || NP.lines !== lines) { stop(); return; }   // closed, or another song
       let dt = Math.min(40, Math.max(0, t - last)); last = t;
       while (dt > 0 && speed > 0) {
         const h = Math.min(2, dt); dt -= h;
@@ -147,7 +149,7 @@
       const c = NP.clampScroll(pos);
       NP.manualOffset = c;
       NP.layoutLines(true);
-      if (c !== pos || speed < .02) { stop(true); return; }   // reached an end, or slowed to a stop
+      if (c !== pos || speed < .02) { stop(); return; }   // reached an end, or slowed to a stop
       glideRaf = requestAnimationFrame(run);
     };
     glideRaf = requestAnimationFrame(run);
