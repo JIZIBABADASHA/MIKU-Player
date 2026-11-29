@@ -795,9 +795,10 @@ const NowPlaying = {
       el.classList.toggle('on', i === this.active);
       // its top is above the box's top edge: on its way out. A theme that shows whole lines only (終端機: rows of a
       // screen) hides it there, so a line of two rows or its translation is never left behind without its first row.
-      // Not while dragged or gliding (npdrag.js): there the lines move under the pointer and the box's faded edge shows
-      // them going, as in the other themes; hidden at once they would blink out mid-fade (普普, 終端機).
-      el.classList.toggle('ly-above', !this._dragging && this.tops[i] - scroll < -1);
+      // Not while scrolled by hand (wheel, two-finger swipe with macOS's own momentum, drag, glide): there the box's
+      // faded edge shows the lines going, as in the other themes; hidden at once they blinked out mid-fade, and those
+      // coming in waited for the fade-in until the scrolling slowed (普普, 終端機). Back as soon as the lyrics return.
+      el.classList.toggle('ly-above', !scrolling && !this._dragging && this.tops[i] - scroll < -1);
     });
     // where the first line sits before any line is sung: a theme's waiting mark (終端機: the blinking cursor) goes there,
     // so the first line prints right where the cursor was
