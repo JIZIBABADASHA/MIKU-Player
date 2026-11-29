@@ -38,8 +38,12 @@ jobs:
       - name: Version
         shell: pwsh
         run: |
-          $v = if ('${{ github.event_name }}' -eq 'release') { '${{ github.event.release.tag_name }}' -replace '^v', '' }
-               else { ([xml](Get-Content windows/MIKU.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1 }
+          # the release's tag when it is a version; a release published from a draft can carry a placeholder
+          # (untagged-…) in the event, so anything else falls back to MIKU's own version in windows/MIKU.csproj
+          $v = '${{ github.event.release.tag_name }}' -replace '^v', ''
+          if ($v -notmatch '^\d+\.\d+\.\d+') {
+            $v = ([xml](Get-Content windows/MIKU.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          }
           "MIKU_VERSION=$v" >> $env:GITHUB_ENV
       # MIKU's publish runs every module's MikuDeploy into out\ext\<id>\ (windows/MIKU.csproj), as make-installer.ps1
       # does for the installer; a module that fails is only a warning there, so the count is checked below
@@ -86,7 +90,7 @@ jobs:
 
   mac:
     if: github.event_name != 'release' || !startsWith(github.event.release.tag_name, 'extensions-')
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -96,8 +100,10 @@ jobs:
           dotnet-version: 8.0.x
       - name: Version
         run: |
-          if [ "${{ github.event_name }}" = release ]; then v="${{ github.event.release.tag_name }}"; v="${v#v}"
-          else v=$(sed -n 's/.*<Version>\(.*\)<\/Version>.*/\1/p' windows/MIKU.csproj | head -1); fi
+          # as in the windows job: the release's tag when it is a version, else windows/MIKU.csproj
+          v="${{ github.event.release.tag_name }}"; v="${v#v}"
+          echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+' ||
+            v=$(sed -n 's/.*<Version>\(.*\)<\/Version>.*/\1/p' windows/MIKU.csproj | head -1)
           echo "MIKU_VERSION=$v" >> "$GITHUB_ENV"
       # every module packs itself for the Mac with miku/pack-mac.sh into <out>/<arm64|x64>/<id>/ (as mac/build/build.sh)
       - name: Build the modules
