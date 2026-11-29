@@ -1696,6 +1696,7 @@ body.album-dragging, body.album-dragging * { user-select: none; cursor: grabbing
 #lyrics.ly-notr .ly-line .tr { grid-template-rows: 0fr; margin-top: 0; opacity: 0;
   transition: grid-template-rows .46s cubic-bezier(.2,.75,.25,1) .06s, margin-top .46s cubic-bezier(.2,.75,.25,1) .06s, opacity .2s var(--ease); }
 @media (prefers-reduced-motion: reduce) { .ly-line .tr, #lyrics.ly-notr .ly-line .tr { transition: none; } }
+#lyrics.ly-trsnap .ly-line .tr, #lyrics .ly-line.tr-snap .tr { transition: none !important; }   /* nowplaying.js foldTrans: reading the folded end */
 .ly-line.gap { height: 54px; }
 .ly-dots { display: flex; gap: 10px; padding: 14px 4px; }
 .ly-dots i { width: 12px; height: 12px; border-radius: 50%; background: rgb(var(--np-ink)); opacity: .25; transition: opacity .3s; }

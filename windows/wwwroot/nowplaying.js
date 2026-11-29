@@ -347,9 +347,45 @@ const NowPlaying = {
     const b = $('#np-trans');
     b.classList.toggle('on', this.showTrans);
     b.setAttribute('aria-pressed', this.showTrans ? 'true' : 'false');
-    // translations are always in the lines and only fold open / shut (app.css): no redraw, so nothing flashes, and the
-    // ResizeObserver re-measures as they fold, keeping the current line where it is
-    $('#lyrics').classList.toggle('ly-notr', !this.showTrans);
+    // translations are always in the lines and only fold open / shut (app.css): no redraw, so nothing flashes
+    const box = $('#lyrics'), notr = !this.showTrans;
+    if (box.classList.contains('ly-notr') === notr) return;
+    if (!this.open || !this.tops.length || this.tops.length !== this.lines.length || !box.clientHeight) { box.classList.toggle('ly-notr', notr); return; }
+    this.foldTrans(box, notr);
+  },
+
+  /** The translations fold open / shut while the lines glide to where they end up, in one go: the folded heights (and
+   *  the widths of --ly-fit themes) are read once, up front, and the lines get their end places at once, with the same
+   *  eased transform as a move to the next line. Letting the ResizeObserver re-measure on every frame of the fold (all
+   *  the lines' heights, fitLines' text ranges, a new glide each frame) cost about half of a weak machine's frame time
+   *  and had the lines chase a target that kept moving. */
+  foldTrans(box, notr) {
+    // only the lines in view (and half a box above, a box below, which may move into it) fold step by step; the others
+    // take their end at once, so each frame of the fold lays out a dozen lines instead of the whole song
+    const b = box.getBoundingClientRect(), H = b.height;
+    const far = this.lines.filter(el => { const r = el.getBoundingClientRect(); return r.bottom < b.top - H * 0.5 || r.top > b.bottom + H; });
+    clearTimeout(this._foldEnd);
+    for (const el of this.lines) el.classList.toggle('tr-snap', far.includes(el));
+    box.classList.add('ly-trsnap');   // .tr without its transition, only while the end is read (app.css)
+    box.classList.toggle('ly-notr', notr);
+    this.fitLines(this._fitted);   // a --ly-fit box takes its end width now, as it did on the fold's first frame
+    const heights = this.lines.map(el => el.offsetHeight);
+    box.classList.toggle('ly-notr', !notr);   // back to the start, given to the style once, so the fold animates from it
+    void getComputedStyle(this.lines[0].querySelector('.tr') || this.lines[0]).gridTemplateRows;
+    box.classList.remove('ly-trsnap');
+    box.classList.toggle('ly-notr', notr);
+    let y = 0;
+    this.heights = heights;
+    this.tops = heights.map(h => { const top = y; y += h + this.gap; return top; });
+    // the line boxes resize all through the fold: no re-measure until it has ended, then one to settle (app.css: .46 s
+    // plus .06 s of delay)
+    this._foldUntil = performance.now() + 600;
+    this._foldEnd = setTimeout(() => {
+      this._foldUntil = 0;
+      for (const el of this.lines) el.classList.remove('tr-snap');
+      if (this.open) this.measure(true);
+    }, 620);
+    this.layoutLines(false);
   },
 
   applyLayout() {
@@ -621,6 +657,7 @@ const NowPlaying = {
     // made lines overlap, so a click could land on a different line than the one you see
     this._ro?.disconnect();
     this._ro = new ResizeObserver(() => {
+      if (performance.now() < this._foldUntil) return;   // the translations folding: placed already (foldTrans)
       cancelAnimationFrame(this._mf);
       this._mf = requestAnimationFrame(() => this.measure(true));
     });
