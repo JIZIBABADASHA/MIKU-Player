@@ -29,7 +29,7 @@ const TextPick = (() => {
   const ICON = 'svg, img, canvas, .n, .pi, .eq, .thumb, .c-pic, .fi, .chev, .cover, .np-cover';
   // where a plain click picks the name under it by itself: only text whose click did nothing else than select the row
   const AUTO = '.hero h1, .page-head h1, #np-title, .row:not(.fr-dir):not(.fold) .tt > div, .row.trk .nm';
-  const NEAR_X = 7, SLOP = 4;
+  const NEAR_X = 18, SLOP = 4;
 
   // The name around offset `at` in a text: cut at brackets and separators (/ , 、 × & …), then at the change between
   // CJK and other letters ("月村手毬 Solo Ver." → 月村手毬 | Solo Ver.), without a leading "feat." / "CV." and spaces.
