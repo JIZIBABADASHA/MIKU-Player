@@ -25,6 +25,8 @@ np-fit-endY     | windows/wwwroot/fit.js            | endY\(wrap\)
 np-swipe-ch     | Extensions/MoodWave/web/moodchannels.js | function coverVote\(\)
 np-hint-frame   | Extensions/MoodWave/web/moodchannels.js | const FRAME = \d+;
 bar-band-refit  | Extensions/MoodWave/web/moodchannels.js | new ResizeObserver\(\(\) => fitBand\(\)\)
+np-wheel-novote | Extensions/MoodWave/web/moodchannels.js | Object\.assign\(MC\.rail, \{ up, down, wheel, items: new Map\(\), names:
+np-wheel-frame  | Extensions/MoodWave/web/moodchannels.js | function fitFrame\(r\)
 perf-rays-step  | windows/wwwroot/effects.js        | steppedLoops: new Set\(\['gd2-rays', 'tm-cur-blink'\]\)
 perf-rays-covered | windows/wwwroot/effects.js      | this\.backdropLoops\.has\(a\.animationName\)
 perf-weave-end  | windows/wwwroot/themes/common.css | 100% \{ translate: 0 0; \}
