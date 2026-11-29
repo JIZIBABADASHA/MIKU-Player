@@ -72,7 +72,7 @@ const Settings = {
           : T('每首歌把裝置切換到原始取樣率（同一裝置上的其他程式也會跟著改變）；關閉時依裝置目前的取樣率重新取樣。'),
         sw(s.autoSampleRate !== false, v => this.set({ autoSampleRate: v }))));
       out.append(field('Bit-perfect', T('套用後會先停止播放，關閉 DSP、ReplayGain 與播放方案自己的升頻，設定固定 0 dB。再次播放前請先調低 DAC 音量。'),
-        h('button', { class: 'btn small bp-apply', html: icon('check') + T('套用 Bit-perfect 設定'), onclick: async () => {
+        h('button', { class: 'btn small bp-apply', html: T('套用 Bit-perfect 設定'), onclick: async () => {
           await Host.call('stop');
           await this.set({ outputMode: 'coreaudio-exclusive',
             autoSampleRate: true, volumeMode: 'fixed', muted: false, replayGain: 'off', dsp: { ...App.settings.dsp, enabled: false } });

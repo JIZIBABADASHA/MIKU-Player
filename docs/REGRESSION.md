@@ -144,7 +144,7 @@
 |---|---|---|---|---|
 | AU-1 | Mac：選獨佔時內建喇叭仍用共享模式播放 | M | manual | 0f2ca55 |
 | AU-2 | Mac：在獨佔裝置上調音量時詢問是否切成共享（不要直接改硬體音量，那版已撤回） | M | manual | e7c2e88, 41d5bba |
-| AU-3 | Bit-perfect 按鈕看起來是按鈕，文字是一般文字色 | W+M | manual | bc51023, e86ce69 |
+| AU-3 | Bit-perfect 按鈕看起來是按鈕，文字是一般文字色，文字前面不放打勾圖示 | W+M | auto:guard `bp-apply-no-check-*` + manual | bc51023, e86ce69, 11-29 |
 | AU-4 | 長時間播放不變卡（記憶體 / CPU 平穩） | W+M | manual（soak） | e1a92d6 (11-19) |
 | AU-5 | 緩衝大小可到 200 ms | W+M | manual | cb51b58 |
 | AU-6 | **鍵盤的播放 / 暫停、下一首、上一首鍵控制 MIKU**：剛開 App 還沒播、暫停很久、換播放核心（Daphne）後都要有效；MIKU 在背景也有效。Mac 第一次會要求「輔助使用」權限 | W+M | auto:guard `media-keys-*` + manual（按三個鍵） | 11-26 使用者回報無效 |

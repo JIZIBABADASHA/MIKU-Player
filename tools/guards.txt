@@ -50,3 +50,5 @@ poster-film-always | windows/wwwroot/themes/poster.css | film-always: 暫停、�
 i18n-playlists   | windows/wwwroot/i18n-dict.js      | "加入播放清單…": "Add to playlist…"
 i18n-remote-lib  | windows/wwwroot/i18n-dict.js      | "遠端音樂庫": "リモートライブラリ"
 i18n-lite-theme  | windows/wwwroot/i18n-dict.js      | "「\{0\}」主題專屬": "Only for the
+bp-apply-no-check-W | windows/wwwroot/settings.js     | 'btn small bp-apply', html: T\('套用 Bit-perfect 設定'\)
+bp-apply-no-check-M | mac/app/wwwroot/settings.js     | 'btn small bp-apply', html: T\('套用 Bit-perfect 設定'\)
