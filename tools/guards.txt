@@ -77,3 +77,14 @@ dsp-fx-M           | mac/native/audio.mm               | if \(g->limiter\)
 dsp-fx-M2          | mac/native/audio.mm               | std::swap\(l, r\)
 dsp-fx-M3          | mac/app/engine/dsp-worklet.js     | g\.width
 dsp-fx-M4          | mac/app/engine/dsp-worklet.js     | this\.limRel
+dsp-pro-W          | windows/Audio/DspPro.cs           | class Convolver
+dsp-pro-W2         | windows/Audio/DspPro.cs           | class Compressor
+dsp-pro-W3         | windows/Audio/Dsp.cs              | FS\[i\]\.ProcessOne
+dsp-pro-M          | mac/native/dsp_pro.h              | struct Convolver
+dsp-pro-M2         | mac/native/audio.mm               | compr\.process\(dl, dr\)
+dsp-pro-M3         | mac/app/engine/dsp-pro.js         | class Compressor
+dsp-pro-M4         | mac/app/engine/dsp-worklet.js     | conv\.process\(o\)
+dsp-pro-M5         | mac/app/main/main.js              | case 'dsp\.ir'
+dsp-pro-W4         | windows/Host/MainForm.cs          | case "dsp\.ir"
+dsp-pro-UI         | windows/wwwroot/dsp.js            | pickIr\(\)
+dsp-pro-UI2        | windows/wwwroot/dsp.js            | T60

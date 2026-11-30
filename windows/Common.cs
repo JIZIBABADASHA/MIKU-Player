@@ -28,6 +28,8 @@ public static class AppPaths
     public static readonly string OnlineArt = Path.Combine(Root, "Art", "Online");
     public static readonly string Thumbs = Path.Combine(Root, "Art", "Thumbs");
     public static readonly string Lyrics = Path.Combine(Root, "Lyrics");
+    /// <summary>Impulse responses picked for the DSP's convolution (copies, so moving the original changes nothing).</summary>
+    public static readonly string Impulses = Path.Combine(Root, "Impulses");
     public static readonly string WebView = Path.Combine(Root, "WebView2");
     public static readonly string Settings = Path.Combine(Root, "settings.json");
     public static readonly string Library = Path.Combine(Root, "library.json");

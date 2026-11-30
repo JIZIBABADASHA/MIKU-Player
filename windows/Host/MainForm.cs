@@ -1923,6 +1923,29 @@ public sealed class MainForm : Form
                 _engine.ApplyDsp();
                 SaveSoon();
                 return null;
+            case "dsp.ir":
+            {
+                // 卷積: an impulse response (.wav), copied into the data folder so it keeps working if the original moves
+                using var dlg = new OpenFileDialog
+                {
+                    Title = Tr("選擇脈衝響應檔", "选择脉冲响应文件", "Choose an impulse response", "インパルス応答を選択"),
+                    CheckFileExists = true,
+                    Filter = Tr("脈衝響應", "脉冲响应", "Impulse responses", "インパルス応答") + " (*.wav)|*.wav|"
+                        + Tr("所有檔案", "所有文件", "All files", "すべてのファイル") + "|*.*",
+                };
+                if (dlg.ShowDialog(this) != DialogResult.OK) return null;
+                try
+                {
+                    var (ch, rate) = ImpulseResponse.ReadWav(await File.ReadAllBytesAsync(dlg.FileName));
+                    if (ch == null || rate <= 0) return new { error = Tr("這不是能讀的 WAV 檔", "这不是能读的 WAV 文件", "Not a readable WAV file", "読めない WAV ファイルです") };
+                    Directory.CreateDirectory(AppPaths.Impulses);
+                    string dest = Path.Combine(AppPaths.Impulses, Path.GetFileName(dlg.FileName));
+                    if (!string.Equals(Path.GetFullPath(dlg.FileName), Path.GetFullPath(dest), StringComparison.OrdinalIgnoreCase)) File.Copy(dlg.FileName, dest, true);
+                    double peak = ch.Take(2).Max(c => ConvKernel.PeakDb(c.Length > ConvKernel.MaxTaps ? c[..ConvKernel.MaxTaps] : c));
+                    return new { path = dest, name = Path.GetFileNameWithoutExtension(dlg.FileName), rate, channels = ch.Length, length = ch[0].Length, peak = Math.Round(peak, 2) };
+                }
+                catch (Exception ex) { return new { error = ex.Message }; }
+            }
             case "presets":
                 _s.Presets = a.Deserialize<List<EqPreset>>(Json.Options) ?? new();
                 SaveSoon();

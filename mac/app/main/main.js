@@ -50,7 +50,9 @@ process.on('unhandledRejection', e => Log.error('Task', e));
 const defaults = () => ({
   folders: [], watchFolders: true, audioCore: 'miku', ytThroughCore: false, dsdMode: 'pcm', maxDsd: 0, ext: {}, outputMode: 'coreaudio', deviceId: null, asioDriver: null, bufferMs: 100, upsampling: 'off', fixedRate: 192000, dop: false,
   dsdPcmRate: 176400, autoSampleRate: true, gapless: true, replayGain: 'off', replayGainPreamp: 0, volumeMode: 'digital', volumeDb: -20, muted: false,
-  dsp: { enabled: false, eqOn: true, preampDb: 0, autoPreamp: true, bands: [], presetName: '', crossfeed: { on: false, fc: 700, feed: 4.5 }, balance: 0, invert: false, mono: false, width: 100, swap: false, loudnessOn: false, loudness: 50, limiter: false, delayL: 0, delayR: 0 },
+  dsp: { enabled: false, eqOn: true, preampDb: 0, autoPreamp: true, bands: [], presetName: '', crossfeed: { on: false, fc: 700, feed: 4.5 }, balance: 0, invert: false, mono: false, width: 100, swap: false, loudnessOn: false, loudness: 50, limiter: false, delayL: 0, delayR: 0,
+    linPhase: false, conv: { on: false, path: '', name: '', gainDb: 0, peak: 0 },
+    comp: { on: false, lo: 200, hi: 4000, attack: 10, release: 150, bands: [{ thr: -20, ratio: 2, gain: 0 }, { thr: -20, ratio: 2, gain: 0 }, { thr: -20, ratio: 2, gain: 0 }] } },
   presets: [], onlineArt: true, onlineLyrics: true, artistImages: true, lyricsTranslation: true,
   repeat: 'off', autoContinue: 'off', shuffle: false, queue: [], queueIndex: -1, resumePosition: 0, favorites: [], playlists: [], recent: [], searchHistory: [], artConfirmed: [],
   lyricOffsets: {}, ui: {}, acoustIdKey: null, remoteEnabled: true, remotePort: 8765, window: null, maximized: false, autoUpdate: true,
@@ -1176,6 +1178,21 @@ async function handleRpc(m, a) {
     case 'tags.release': return Metadata.get(a.source, a.id, a.country);
     case 'tags.save': remoteOnly(a.id); return saveTags(a);
     case 'convert.info': return Converter.info('垃圾桶');
+    case 'dsp.ir': {
+      // 卷積: an impulse response (.wav), copied into the data folder so it keeps working if the original moves
+      const r = await dialog.showOpenDialog(win, { title: tr('選擇脈衝響應檔'), properties: ['openFile'], filters: [{ name: tr('脈衝響應'), extensions: ['wav'] }, { name: tr('所有檔案'), extensions: ['*'] }] });
+      if (r.canceled || !r.filePaths.length) return null;
+      try {
+        const src = r.filePaths[0], P = require('../engine/dsp-pro.js') && globalThis.MikuPro;
+        const w = P.readWav(fs.readFileSync(src));
+        if (!w) return { error: tr('這不是能讀的 WAV 檔') };
+        const dir = path.join(AppPaths.Root, 'Impulses'), dest = path.join(dir, path.basename(src));
+        fs.mkdirSync(dir, { recursive: true });
+        if (path.resolve(src) !== path.resolve(dest)) fs.copyFileSync(src, dest);
+        const peak = Math.max(...w.ch.map(c => P.peakDb(c.length > P.MaxTaps ? c.subarray(0, P.MaxTaps) : c)));
+        return { path: dest, name: path.basename(src, path.extname(src)), rate: w.rate, channels: w.ch.length, length: w.ch[0].length, peak: Math.round(peak * 100) / 100 };
+      } catch (e) { return { error: e.message }; }
+    }
     case 'convert.pickFolder': {
       const r = await dialog.showOpenDialog(win, { title: tr('選擇轉換後的檔案要放的資料夾'), properties: ['openDirectory', 'createDirectory'], buttonLabel: tr('選擇'), defaultPath: a.dir && fs.existsSync(a.dir) ? a.dir : undefined });
       return r.canceled || !r.filePaths.length ? null : r.filePaths[0];
@@ -1505,6 +1522,9 @@ function uiLang() {
   return c.startsWith('ja') ? 'ja' : c.startsWith('zh') ? (/hans|-cn|-sg/.test(c) && !/hant/.test(c) ? 'zh-Hans' : 'zh-Hant') : 'en';
 }
 const NATIVE_TEXT = {
+  "選擇脈衝響應檔": ["选择脉冲响应文件", "Choose an impulse response", "インパルス応答を選択"],
+  "脈衝響應": ["脉冲响应", "Impulse responses", "インパルス応答"],
+  "這不是能讀的 WAV 檔": ["这不是能读的 WAV 文件", "Not a readable WAV file", "読めない WAV ファイルです"],
   "匯入播放清單": [
     "导入播放列表",
     "Import playlists",

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 
@@ -75,6 +76,30 @@ public sealed class Biquad
         return max;
     }
 
+    /// <summary>One channel (the left state): the L / R / mid / side bands.</summary>
+    public void ProcessOne(ref double x)
+    {
+        double y = B0 * x + _z1L;
+        _z1L = B1 * x - A1 * y + _z2L;
+        _z2L = B2 * x - A2 * y;
+        x = y;
+    }
+
+    /// <summary>The analog prototype's magnitude (no bilinear cramping near Nyquist): what the linear-phase EQ is drawn from.</summary>
+    public static double AnalogMagnitude(EqBand b, double f)
+    {
+        double w = f / Math.Max(b.Fc, 1), q = Math.Clamp(b.Q <= 0 ? 0.707 : b.Q, 0.05, 40), A = Math.Pow(10, b.Gain / 40.0), w2 = w * w;
+        static double Mag(double nr, double ni, double dr, double di) => Math.Sqrt((nr * nr + ni * ni) / (dr * dr + di * di));
+        switch ((b.Type ?? "PK").ToUpperInvariant())
+        {
+            case "LSC": case "LS": { double k = Math.Sqrt(A) / q; return A * Mag(A - w2, k * w, 1 - A * w2, k * w); }
+            case "HSC": case "HS": { double k = Math.Sqrt(A) / q; return A * Mag(1 - A * w2, k * w, A - w2, k * w); }
+            case "LP": case "LPQ": return Mag(1, 0, 1 - w2, w / q);
+            case "HP": case "HPQ": return Mag(-w2, 0, 1 - w2, w / q);
+            default: return Mag(1 - w2, w * A / q, 1 - w2, w / (A * q));
+        }
+    }
+
     public void Process(ref double l, ref double r)
     {
         double yl = B0 * l + _z1L;
@@ -122,7 +147,10 @@ public sealed class Crossfeed
 /// <summary>Immutable processing graph built from a DspConfig for one sample rate.</summary>
 sealed class DspGraph
 {
-    public Biquad[] Filters;
+    public Biquad[] Filters;                                   // both channels
+    public Biquad[] FL = Array.Empty<Biquad>(), FR = Array.Empty<Biquad>(), FM = Array.Empty<Biquad>(), FS = Array.Empty<Biquad>();
+    public ConvKernel Kernel;                                  // linear-phase EQ and / or the impulse response (run by the processor)
+    public CompParams Comp;                                    // three-band compressor (run by the processor)
     public Crossfeed Crossfeed;
     public double PreGain = 1;
     public double GainLimit = 1;
@@ -146,20 +174,69 @@ sealed class DspGraph
         yield return new EqBand { On = true, Type = "HSC", Fc = 10000, Gain = 4 * s, Q = 0.7 };
     }
 
+    static readonly object s_kernelLock = new();
+    static string s_kernelKey;
+    static ConvKernel s_kernel;
+    static double s_kernelBoost;
+
     public static DspGraph Build(DspConfig cfg, int rate)
     {
         var g = new DspGraph { Filters = Array.Empty<Biquad>() };
         if (cfg == null || !cfg.Enabled) return g;
-        var bands = cfg.EqOn ? cfg.Bands.Where(b => b.On && !Biquad.IsIdentity(b)).ToList() : new List<EqBand>();
+        var all = cfg.EqOn ? cfg.Bands.Where(b => b.On && !Biquad.IsIdentity(b)).ToList() : new List<EqBand>();
+        string Ch(EqBand b) => (b.Ch ?? "LR").ToUpperInvariant() switch { "L" => "L", "R" => "R", "M" => "M", "S" => "S", _ => "LR" };
+        var bands = all.Where(b => Ch(b) == "LR").ToList();
         if (cfg.LoudnessOn) bands.AddRange(LoudnessBands(cfg.Loudness));
-        g.Filters = bands.Select(b => Biquad.Create(b, rate)).ToArray();
+        Biquad[] Of(string ch) => all.Where(b => Ch(b) == ch).Select(b => Biquad.Create(b, rate)).ToArray();
+        g.FL = Of("L"); g.FR = Of("R"); g.FM = Of("M"); g.FS = Of("S");
+        // the linear-phase EQ: the LR bands (and loudness) as one symmetric FIR, from the analog curves; the impulse
+        // response (with its own gain) convolved into the same kernel. Building one takes tens of ms, so the last one is
+        // kept and used again while only other settings change (a balance or compressor slider being dragged).
+        bool lin = cfg.LinPhase && bands.Count > 0;
+        bool conv = cfg.Conv != null && cfg.Conv.On && !string.IsNullOrEmpty(cfg.Conv.Path);
+        if (!lin) g.Filters = bands.Select(b => Biquad.Create(b, rate)).ToArray();
+        double irBoost = 0;
+        if (lin || conv)
+        {
+            var key = new System.Text.StringBuilder().Append(rate);
+            if (lin) foreach (var b in bands) key.Append('|').Append(b.Type).Append(',').Append(b.Fc.ToString("R")).Append(',').Append(b.Gain.ToString("R")).Append(',').Append(b.Q.ToString("R"));
+            if (conv) { key.Append("|ir|").Append(cfg.Conv.Path).Append('|').Append(cfg.Conv.GainDb.ToString("R")); try { key.Append('|').Append(File.GetLastWriteTimeUtc(cfg.Conv.Path).Ticks); } catch { } }
+            string k = key.ToString();
+            lock (s_kernelLock)
+            {
+                if (k != s_kernelKey)
+                {
+                    double[] fir = null, irL = null, irR = null;
+                    if (lin) fir = ConvKernel.LinearPhase(f => { double m = 1; foreach (var b in bands) m *= Biquad.AnalogMagnitude(b, f); return m; }, rate, ConvKernel.LinearPhaseTaps(rate));
+                    if (conv && ImpulseResponse.Load(cfg.Conv.Path, rate) is { } ir)
+                    {
+                        double gk = Math.Pow(10, Math.Clamp(cfg.Conv.GainDb, -24, 12) / 20);
+                        irL = ir.l.Select(x => x * gk).ToArray(); irR = ir.r.Select(x => x * gk).ToArray();
+                    }
+                    ConvKernel kern = null; double boost = 0;
+                    if (fir != null || irL != null)
+                    {
+                        double[] kl = irL == null ? fir : fir == null ? irL : ConvKernel.Convolve(fir, irL, ConvKernel.MaxTaps);
+                        double[] kr = irR == null ? fir : fir == null ? irR : ConvKernel.Convolve(fir, irR, ConvKernel.MaxTaps);
+                        kern = ConvKernel.FromTaps(kl, kr, rate, fir != null ? fir.Length / 2 : 0);
+                        if (irL != null) boost = Math.Max(ConvKernel.PeakDb(irL), ConvKernel.PeakDb(irR));
+                    }
+                    s_kernelKey = k; s_kernel = kern; s_kernelBoost = boost;
+                }
+                g.Kernel = s_kernel; irBoost = s_kernelBoost;
+            }
+        }
+        if (cfg.Comp != null && cfg.Comp.On) g.Comp = CompParams.Build(cfg.Comp, rate);
         double pre = cfg.EqOn ? cfg.PreampDb : 0;
-        if (cfg.AutoPreamp && (cfg.EqOn || cfg.LoudnessOn))
+        if (cfg.AutoPreamp && (cfg.EqOn || cfg.LoudnessOn || g.Kernel != null || g.Comp != null))
         {
             // Automatic clipping protection works together with the volume: EQ boosts stay audible while the
             // digital volume leaves enough headroom, and the overall gain is only capped when it would clip.
+            // The worst path counts: the LR bands with the L, R, mid or side ones, plus the impulse response's peak.
             pre = 0;
-            double boost = Math.Max(0, Biquad.MaxBoostDb(g.Filters, rate));
+            var lr = bands.Select(b => Biquad.Create(b, rate)).ToList();
+            double boost = new[] { g.FL, g.FR, g.FM, g.FS }.Max(x => Biquad.MaxBoostDb(lr.Concat(x).ToList(), rate));
+            boost = Math.Max(0, boost) + Math.Max(0, irBoost) + (g.Comp == null ? 0 : Math.Max(0, g.Comp.Makeup.Max()));
             g.GainLimit = boost > 0 ? Math.Pow(10, -(boost + 0.1) / 20) : 1;
         }
         g.PreGain = Math.Pow(10, pre / 20);
@@ -176,7 +253,8 @@ sealed class DspGraph
         if (nl > 0) g._dl = new double[nl];
         if (nr > 0) g._dr = new double[nr];
         // the limiter alone changes nothing below full scale, so it does not make the stage active (bit-perfect stays)
-        g.Active = g.Filters.Length > 0 || g.Crossfeed != null || Math.Abs(pre) > 1e-9 || bal != 0 || g.Invert || g.Mono
+        g.Active = g.Filters.Length > 0 || g.FL.Length + g.FR.Length + g.FM.Length + g.FS.Length > 0 || g.Kernel != null || g.Comp != null
+                   || g.Crossfeed != null || Math.Abs(pre) > 1e-9 || bal != 0 || g.Invert || g.Mono
                    || Math.Abs(g.Width - 1) > 1e-9 || g.Swap || nl > 0 || nr > 0;
         return g;
     }
@@ -186,6 +264,15 @@ sealed class DspGraph
         l *= PreGain; r *= PreGain;
         var f = Filters;
         for (int i = 0; i < f.Length; i++) f[i].Process(ref l, ref r);
+        for (int i = 0; i < FL.Length; i++) FL[i].ProcessOne(ref l);
+        for (int i = 0; i < FR.Length; i++) FR[i].ProcessOne(ref r);
+        if (FM.Length + FS.Length > 0)
+        {
+            double m = (l + r) * 0.5, sd = (l - r) * 0.5;
+            for (int i = 0; i < FM.Length; i++) FM[i].ProcessOne(ref m);
+            for (int i = 0; i < FS.Length; i++) FS[i].ProcessOne(ref sd);
+            l = m + sd; r = m - sd;
+        }
         Crossfeed?.Process(ref l, ref r);
         if (Mono) { l = r = (l + r) * 0.5; }
         else if (Width != 1) { double m = (l + r) * 0.5, sd = (l - r) * 0.5 * Width; l = m + sd; r = m - sd; }
@@ -210,6 +297,9 @@ public sealed class DspProcessor
     // limiter: gain envelope, down at once, back up with ~60 ms
     double _lim = 1;
     readonly double _limRel;
+    // after the graph: convolution (linear-phase EQ / impulse response), then the compressor; both outlive graph swaps
+    readonly Convolver _conv = new();
+    readonly Compressor _comp = new();
     const double LimitAt = 0.891; // −1 dBFS
     public volatile bool ForceBypass; // DoP
 
@@ -220,6 +310,8 @@ public sealed class DspProcessor
     {
         _rate = rate;
         _graph = DspGraph.Build(cfg, rate);
+        _conv.SetKernel(_graph.Kernel);
+        _comp.Set(_graph.Comp);
         _gain = _target = gain;
         _ramp = 1 - Math.Exp(-1.0 / (0.025 * rate)); // ~25 ms time constant
         _limRel = 1 - Math.Exp(-1.0 / (0.06 * rate));
@@ -230,12 +322,12 @@ public sealed class DspProcessor
     public bool IsActive => _graph.Active;
 
     /// <summary>True when the stage is mathematically transparent for this buffer.</summary>
-    public bool Bypassed => ForceBypass || (!_graph.Active && _old == null && _pending == null && _gain == 1.0 && Volatile.Read(ref _target) == 1.0);
+    public bool Bypassed => ForceBypass || (!_graph.Active && _old == null && !_conv.Running && !_comp.Running && _pending == null && _gain == 1.0 && Volatile.Read(ref _target) == 1.0);
 
     public void Process(double[] buf, int frames)
     {
         var pending = Interlocked.Exchange(ref _pending, null);
-        if (pending != null) { _old = _graph; _graph = pending; _fade = FadeLength; }
+        if (pending != null) { _old = _graph; _graph = pending; _fade = FadeLength; _conv.SetKernel(pending.Kernel); _comp.Set(pending.Comp); }
         double target = Volatile.Read(ref _target);
         double pl = 0, pr = 0;
         if (Bypassed)
@@ -251,7 +343,7 @@ public sealed class DspProcessor
         }
         var g = _graph;
         if (g.GainLimit < target) target = g.GainLimit;
-        bool active = g.Active || _old != null;
+        bool active = g.Active || _old != null || _conv.Running || _comp.Running;
         bool lim = g.Limiter;
         for (int i = 0; i < frames * 2; i += 2)
         {
@@ -269,6 +361,8 @@ public sealed class DspProcessor
                     if (--_fade <= 0) _old = null;
                 }
             }
+            if (_conv.Running) _conv.Process(ref l, ref r);
+            if (_comp.Running) _comp.Process(ref l, ref r);
             if (_gain != target)
             {
                 _gain += (target - _gain) * _ramp;

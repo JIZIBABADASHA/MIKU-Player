@@ -1,6 +1,7 @@
 'use strict';
 // Main-process side of the audio engine: drives the hidden engine window and mirrors its state
 // with the same surface the Windows AudioEngine had (load / pause / seek / signal / meter / events).
+const fs = require('fs');
 const path = require('path');
 const { EventEmitter } = require('events');
 const { BrowserWindow, ipcMain } = require('electron');
@@ -59,7 +60,8 @@ class WebAudioEngine extends EventEmitter {
       case 'hello':
         this._hello && this._hello();
         this.send({ c: 'init' });
-        this.send({ c: 'dsp', cfg: this.s.dsp });
+        this.irSent = '';
+        this.send(this.dspMsg());
         this.send({ c: 'gain', v: this.digitalGain(), instant: true });
         if (this.s.deviceId) this.send({ c: 'sink', id: this.s.deviceId, seq: 0 });
         break;
@@ -192,8 +194,20 @@ class WebAudioEngine extends EventEmitter {
     return Math.pow(10, Math.min(0, Math.max(-100, this.s.volumeDb)) / 20);
   }
   applyVolume() { this.send({ c: 'gain', v: this.digitalGain() }); this.refreshSignal(); }
+  /** The DSP settings for the engine page, with the impulse response's bytes the first time a file (or a changed one) is used. */
+  dspMsg() {
+    const cfg = this.s.dsp, c = cfg.conv, msg = { c: 'dsp', cfg };
+    if (cfg.enabled && c && c.on && c.path) {
+      try {
+        const st = fs.statSync(c.path);
+        msg.irKey = c.path + '|' + st.mtimeMs;
+        if (msg.irKey !== this.irSent && st.size < 64 * 1024 * 1024) { msg.ir = { key: msg.irKey, bytes: fs.readFileSync(c.path) }; this.irSent = msg.irKey; }
+      } catch (e) { Log.info('IR: ' + e.message); }
+    }
+    return msg;
+  }
   applyDsp() {
-    this.send({ c: 'dsp', cfg: this.s.dsp });
+    this.send(this.dspMsg());
     if (this.signal) { this.signal.dspActive = !!this.s.dsp.enabled; this.signal.dspSummary = this.dspSummary(); this.signal.quality = this.quality(this.signal); }
     this.emit('changed');
   }
@@ -217,6 +231,9 @@ class WebAudioEngine extends EventEmitter {
     const parts = [];
     const n = d.eqOn ? (d.bands || []).filter(b => b.on && !(Math.abs(b.gain) < 1e-6 && !['LP', 'LPQ', 'HP', 'HPQ'].includes((b.type || 'PK').toUpperCase()))).length : 0;
     if (n > 0) parts.push(d.presetName ? `EQ · ${d.presetName}` : `參數 EQ · ${n} 段`);
+    if (n > 0 && d.linPhase) parts.push('線性相位');
+    if (d.conv && d.conv.on && d.conv.path) parts.push(`卷積 · ${d.conv.name || 'IR'}`);
+    if (d.comp && d.comp.on) parts.push('多段壓縮');
     if (d.crossfeed && d.crossfeed.on) parts.push('Crossfeed');
     if (Math.abs(d.balance || 0) > 0.001) parts.push('平衡');
     if (d.loudnessOn && (d.loudness ?? 50) > 0) parts.push('響度補償');

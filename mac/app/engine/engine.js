@@ -37,12 +37,54 @@ function setContextRunning(on) {
   return contextTask;
 }
 
+/* The linear-phase EQ and the impulse response as one kernel, built here (tens of ms) and handed to the worklet; the
+   last one is kept, and while only other settings change the worklet is told to keep using it. The IR's bytes come
+   from the main process once per file (m.ir); they are read and resampled to the context's rate here. */
+let irFile = null, irData = null, kernelKey = '', kernelSent = '', kernel = null;
+function postDsp(m) {
+  if (m.ir && m.ir.bytes) { irFile = m.ir.key; irData = null; try { irData = MikuPro.readWav(m.ir.bytes); } catch { } }
+  const cfg = m.cfg || {}, rate = ctx.sampleRate;
+  const chOf = b => ['L', 'R', 'M', 'S'].includes(b.ch) ? b.ch : 'LR';
+  const isId = b => !['LP', 'LPQ', 'HP', 'HPQ'].includes((b.type || 'PK').toUpperCase()) && Math.abs(b.gain) < 1e-6;
+  const bands = cfg.enabled && cfg.eqOn ? (cfg.bands || []).filter(b => b.on && !isId(b) && chOf(b) === 'LR') : [];
+  const ls = Math.min(100, Math.max(0, cfg.loudness ?? 50)) / 100;
+  if (cfg.enabled && cfg.loudnessOn && ls > 0) bands.push({ type: 'LSC', fc: 100, gain: 8 * ls, q: 0.7 }, { type: 'HSC', fc: 10000, gain: 4 * ls, q: 0.7 });
+  const lin = !!(cfg.enabled && cfg.linPhase && bands.length);
+  const conv = !!(cfg.enabled && cfg.conv && cfg.conv.on && cfg.conv.path && irData && irFile === m.irKey);
+  const gainDb = Math.min(12, Math.max(-24, (cfg.conv && cfg.conv.gainDb) || 0));
+  const key = !lin && !conv ? '' : JSON.stringify([rate, lin ? bands.map(b => [b.type, b.fc, b.gain, b.q]) : 0, conv ? [irFile, gainDb] : 0]);
+  if (key !== kernelKey) {
+    kernelKey = key; kernel = null;
+    if (key) {
+      const P = MikuPro;
+      const fir = lin ? P.linearPhase(f => { let g = 1; for (const b of bands) g *= P.analogMagnitude(b, f); return g; }, rate, P.linearPhaseTaps(rate)) : null;
+      let irL = null, irR = null;
+      if (conv) {
+        const k = Math.pow(10, gainDb / 20), c = irData.ch;
+        irL = P.resample(c[0], irData.rate, rate); irR = c.length > 1 ? P.resample(c[1], irData.rate, rate) : irL;
+        if (irL.length > P.MaxTaps) irL = irL.subarray(0, P.MaxTaps);
+        if (irR.length > P.MaxTaps) irR = irR.subarray(0, P.MaxTaps);
+        irL = irL.map(x => x * k); irR = irR === irL ? irL : irR.map(x => x * k);
+      }
+      const kl = !irL ? fir : !fir ? irL : P.convolve(fir, irL, P.MaxTaps), kr = !irR ? fir : !fir ? irR : P.convolve(fir, irR, P.MaxTaps);
+      kernel = P.kernelFromTaps(kl, kr, rate, fir ? fir.length / 2 : 0);
+      Object.assign(kernel, { key, lin, boost: irL ? Math.max(P.peakDb(irL), P.peakDb(irR)) : 0 });
+    }
+  }
+  if (!kernel) { kernelSent = ''; dsp.port.postMessage({ cfg, kernel: null }); return; }
+  if (kernelSent === key) { dsp.port.postMessage({ cfg, kernel: { key, lin: kernel.lin, boost: kernel.boost } }); return; }
+  kernelSent = key;
+  // copies go to the worklet (structured clone), so this page can send the same kernel again after a reload of the worklet's state
+  dsp.port.postMessage({ cfg, kernel });
+}
+
 async function ensure() {
   if (ready) return ready;
   ready = (async () => {
     ctx = new AudioContext({ latencyHint: 'playback' });
     // The engine is initialized at launch, even when no song is playing.
     await ctx.suspend();
+    await ctx.audioWorklet.addModule('dsp-pro.js');
     await ctx.audioWorklet.addModule('dsp-worklet.js');
     dsp = new AudioWorkletNode(ctx, 'miku-dsp', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
     dsp.port.onmessage = e => { meter.l = e.data.l; meter.r = e.data.r; meter.clips = e.data.clips; };
@@ -207,7 +249,7 @@ ipc.on(async m => {
       case 'stop': ++loadSeq; wantPlay = false; for (const d of decks) { d.el.pause(); d.el.removeAttribute('src'); d.el.load(); d.src = null; d.id = null; } nextReady = false; await setContextRunning(false); reportStatus(); break;
       case 'gain': await ensure(); dsp.port.postMessage({ gain: m.v, instant: !!m.instant }); break;
       case 'rg': await ensure(); A().gain.gain.setTargetAtTime(m.v, ctx.currentTime, 0.02); break;
-      case 'dsp': await ensure(); dsp.port.postMessage({ cfg: m.cfg }); break;
+      case 'dsp': await ensure(); postDsp(m); break;
       case 'sink': await ensure(); await applySink(m.id); send({ e: 'sinkDone', seq: m.seq }); break;
       case 'devices': send({ e: 'devices', seq: m.seq, list: await devices() }); break;
       case 'init': await ensure(); send({ e: 'rate', rate: ctx.sampleRate }); break;

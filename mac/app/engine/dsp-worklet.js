@@ -1,6 +1,7 @@
 'use strict';
-/* MIKU DSP stage (AudioWorklet): parametric EQ, loudness, crossfeed, mono / width, swap, balance, invert, delay,
-   smooth digital volume, limiter, metering.
+/* MIKU DSP stage (AudioWorklet): parametric EQ (per band on both channels, L, R, mid or side), loudness, crossfeed,
+   mono / width, swap, balance, invert, delay, convolution / linear-phase EQ and the three-band compressor (dsp-pro.js,
+   loaded into this scope first), smooth digital volume, limiter, metering.
    A straight port of the Windows build's Dsp.cs, processed in 64-bit floating point. */
 
 function biquad(band, rate) {
@@ -56,18 +57,30 @@ function crossfeed(fcut, feedDb, rate) {
   Object.assign(cf, { b1Hi: x, a0Hi: 1 - gHi * (1 - x), a1Hi: -x, gain: 1 / (1 - gHi + gLo), loL: 0, loR: 0, hiL: 0, hiR: 0, inL: 0, inR: 0 });
   return cf;
 }
-function buildGraph(cfg, rate) {
-  const g = { filters: [], cf: null, pre: 1, limit: 1, gl: 1, gr: 1, inv: false, mono: false, width: 1, swap: false, limiter: false, dl: null, dr: null, il: 0, ir: 0, active: false };
+const chOf = b => ['L', 'R', 'M', 'S'].includes(b.ch) ? b.ch : 'LR';
+/** `kernel`: the linear-phase EQ / impulse response, built by the engine page (null: none). With a linear-phase
+ *  kernel the LR bands (and loudness) are in it, not in the IIR filters. */
+function buildGraph(cfg, rate, kernel) {
+  const g = { filters: [], fl: [], fr: [], fm: [], fs: [], kernel: null, comp: null, cf: null, pre: 1, limit: 1, gl: 1, gr: 1, inv: false, mono: false, width: 1, swap: false, limiter: false, dl: null, dr: null, il: 0, ir: 0, active: false };
   if (!cfg || !cfg.enabled) return g;
-  const bands = cfg.eqOn ? (cfg.bands || []).filter(b => b.on && !isIdentity(b)) : [];
+  const all = cfg.eqOn ? (cfg.bands || []).filter(b => b.on && !isIdentity(b)) : [];
+  const bands = all.filter(b => chOf(b) === 'LR');
+  g.fl = all.filter(b => chOf(b) === 'L').map(b => biquad(b, rate)); g.fr = all.filter(b => chOf(b) === 'R').map(b => biquad(b, rate));
+  g.fm = all.filter(b => chOf(b) === 'M').map(b => biquad(b, rate)); g.fs = all.filter(b => chOf(b) === 'S').map(b => biquad(b, rate));
   // loudness: a low and a high shelf, up to +8 dB at 100 Hz and +4 dB at 10 kHz (same as Dsp.cs LoudnessBands)
   const ls = Math.min(100, Math.max(0, cfg.loudness ?? 50)) / 100;
   if (cfg.loudnessOn && ls > 0) bands.push({ type: 'LSC', fc: 100, gain: 8 * ls, q: 0.7 }, { type: 'HSC', fc: 10000, gain: 4 * ls, q: 0.7 });
-  g.filters = bands.map(b => biquad(b, rate));
+  const lrIir = bands.map(b => biquad(b, rate));
+  g.kernel = kernel || null;
+  g.filters = g.kernel && g.kernel.lin ? [] : lrIir;
+  if (cfg.comp && cfg.comp.on) g.comp = MikuPro.compParams(cfg.comp, rate);
   let pre = cfg.eqOn ? (cfg.preampDb || 0) : 0;
-  if ((cfg.eqOn || cfg.loudnessOn) && cfg.autoPreamp) {
+  if ((cfg.eqOn || cfg.loudnessOn || g.kernel || g.comp) && cfg.autoPreamp) {
+    // the worst path counts: the LR bands with the L, R, mid or side ones, plus the IR's peak and the compressor's makeup
     pre = 0;
-    const boost = Math.max(0, maxBoostDb(g.filters, rate));
+    let boost = Math.max(0, ...[g.fl, g.fr, g.fm, g.fs].map(x => maxBoostDb([...lrIir, ...x], rate)));
+    boost += Math.max(0, (g.kernel && g.kernel.boost) || 0);
+    if (g.comp) boost += Math.max(0, ...g.comp.makeup);
     g.limit = boost > 0 ? Math.pow(10, -(boost + 0.1) / 20) : 1;
   }
   g.pre = Math.pow(10, pre / 20);
@@ -82,7 +95,7 @@ function buildGraph(cfg, rate) {
   if (nl) g.dl = new Float64Array(nl);
   if (nr) g.dr = new Float64Array(nr);
   // the limiter alone changes nothing below full scale, so it does not make the stage active (bit-perfect stays)
-  g.active = g.filters.length > 0 || !!g.cf || Math.abs(pre) > 1e-9 || bal !== 0 || g.inv || g.mono || Math.abs(g.width - 1) > 1e-9 || g.swap || nl > 0 || nr > 0;
+  g.active = g.filters.length > 0 || g.fl.length + g.fr.length + g.fm.length + g.fs.length > 0 || !!g.kernel || !!g.comp || !!g.cf || Math.abs(pre) > 1e-9 || bal !== 0 || g.inv || g.mono || Math.abs(g.width - 1) > 1e-9 || g.swap || nl > 0 || nr > 0;
   return g;
 }
 function run(g, o) {
@@ -93,6 +106,14 @@ function run(g, o) {
     const yl = b.b0 * l + b.z1l; b.z1l = b.b1 * l - b.a1 * yl + b.z2l; b.z2l = b.b2 * l - b.a2 * yl;
     const yr = b.b0 * r + b.z1r; b.z1r = b.b1 * r - b.a1 * yr + b.z2r; b.z2r = b.b2 * r - b.a2 * yr;
     l = yl; r = yr;
+  }
+  for (const b of g.fl) { const y = b.b0 * l + b.z1l; b.z1l = b.b1 * l - b.a1 * y + b.z2l; b.z2l = b.b2 * l - b.a2 * y; l = y; }
+  for (const b of g.fr) { const y = b.b0 * r + b.z1l; b.z1l = b.b1 * r - b.a1 * y + b.z2l; b.z2l = b.b2 * r - b.a2 * y; r = y; }
+  if (g.fm.length || g.fs.length) {
+    let m = (l + r) * 0.5, sd = (l - r) * 0.5;
+    for (const b of g.fm) { const y = b.b0 * m + b.z1l; b.z1l = b.b1 * m - b.a1 * y + b.z2l; b.z2l = b.b2 * m - b.a2 * y; m = y; }
+    for (const b of g.fs) { const y = b.b0 * sd + b.z1l; b.z1l = b.b1 * sd - b.a1 * y + b.z2l; b.z2l = b.b2 * sd - b.a2 * y; sd = y; }
+    l = m + sd; r = m - sd;
   }
   const c = g.cf;
   if (c) {
@@ -116,6 +137,8 @@ class MikuDsp extends AudioWorkletProcessor {
   constructor() {
     super();
     this.graph = buildGraph(null, sampleRate); this.old = null; this.fade = 0;
+    // convolution and the compressor run after the graph and outlive its swaps (they fade by themselves)
+    this.conv = new MikuPro.Convolver(); this.comp = new MikuPro.Compressor(); this.kernel = null;
     this.gain = 1; this.target = 1;
     this.ramp = 1 - Math.exp(-1 / (0.025 * sampleRate));
     this.lim = 1; this.limRel = 1 - Math.exp(-1 / (0.06 * sampleRate));   // limiter: down at once, back up with ~60 ms
@@ -123,7 +146,14 @@ class MikuDsp extends AudioWorkletProcessor {
     this.o = { l: 0, r: 0 }; this.o2 = { l: 0, r: 0 };
     this.port.onmessage = e => {
       const m = e.data;
-      if (m.cfg !== undefined) { this.old = this.graph; this.graph = buildGraph(m.cfg, sampleRate); this.fade = FADE; }
+      if (m.cfg !== undefined) {
+        // the kernel's arrays come only when it changed; otherwise the one in use stays (same key)
+        if (!m.kernel) this.kernel = null;
+        else if (m.kernel.hLr) this.kernel = m.kernel;
+        else if (!this.kernel || this.kernel.key !== m.kernel.key) this.kernel = null;
+        this.old = this.graph; this.graph = buildGraph(m.cfg, sampleRate, this.kernel); this.fade = FADE;
+        this.conv.setKernel(this.graph.kernel); this.comp.set(this.graph.comp);
+      }
       if (m.gain !== undefined) { this.target = Math.max(0, m.gain); if (m.instant) this.gain = this.target; }
     };
   }
@@ -135,7 +165,8 @@ class MikuDsp extends AudioWorkletProcessor {
     const g = this.graph;
     let target = this.target;
     if (g.limit < target) target = g.limit;
-    const active = g.active || this.old, lim = g.limiter;
+    const conv = this.conv, comp = this.comp;
+    const active = g.active || this.old || conv.running || comp.running, lim = g.limiter;
     let pl = this.pl, pr = this.pr;
     const o = this.o, o2 = this.o2;
     for (let i = 0; i < L.length; i++) {
@@ -149,6 +180,8 @@ class MikuDsp extends AudioWorkletProcessor {
           o.l = o.l * (1 - m) + o2.l * m; o.r = o.r * (1 - m) + o2.r * m;
           if (--this.fade <= 0) this.old = null;
         }
+        if (conv.running) conv.process(o);
+        if (comp.running) comp.process(o);
       }
       if (this.gain !== target) {
         this.gain += (target - this.gain) * this.ramp;

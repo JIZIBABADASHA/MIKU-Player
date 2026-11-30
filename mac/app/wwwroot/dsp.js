@@ -32,32 +32,71 @@ function biquadMag(b, f, fs = 48000) {
 }
 const isIdentity = b => !['LP', 'HP'].includes((b.type || '').toUpperCase()) && Math.abs(b.gain) < 1e-6;
 
-/** Parses AutoEq / Equalizer APO "ParametricEQ.txt" text */
+/** Parses AutoEq / Equalizer APO / REW filter text: "Preamp:", "Filter n: ON PK Fc … Hz Gain … dB Q …" and
+ * Equalizer APO's "Channel: L | R | ALL" lines (the filters after one work on that channel). REW writes the same
+ * lines with more spaces, and some locales write decimal commas. Returns { bands, preamp, skipped }. */
 function parseParametric(text) {
   const bands = [];
-  let preamp = null;
+  let preamp = null, ch = 'LR', skipped = 0;
+  const num = s => parseFloat(String(s).replace(',', '.'));
   for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
+    const line = raw.trim().replace(/(\d),(\d)/g, '$1.$2');
     let m = line.match(/^Preamp:\s*([-+\d.]+)\s*dB/i);
-    if (m) { preamp = parseFloat(m[1]); continue; }
-    m = line.match(/^Filter\s*\d*:\s*(ON|OFF)\s+([A-Z]+)(?:\s+\d+dB)?\s+Fc\s+([\d.]+)\s*Hz(?:\s+Gain\s+([-+\d.]+)\s*dB)?(?:\s+Q\s+([\d.]+))?/i);
+    if (m) { preamp = num(m[1]); continue; }
+    m = line.match(/^Channel:\s*(.+)$/i);
+    if (m) { const c = m[1].trim().toUpperCase(); ch = c === 'L' ? 'L' : c === 'R' ? 'R' : 'LR'; continue; }
+    m = line.match(/^Filter\s*\d*:\s*(ON|OFF)\s+([A-Z]+)(?:\s+\d+\s*dB)?\s+Fc\s+([\d.]+)\s*Hz(?:\s+Gain\s+([-+\d.]+)\s*dB)?(?:\s+Q\s+([\d.]+))?/i);
     if (m) {
       let type = m[2].toUpperCase();
-      if (type === 'LS' || type === 'LSC' || type === 'LSQ') type = 'LSC';
-      else if (type === 'HS' || type === 'HSC' || type === 'HSQ') type = 'HSC';
+      if (['LS', 'LSC', 'LSQ'].includes(type)) type = 'LSC';
+      else if (['HS', 'HSC', 'HSQ'].includes(type)) type = 'HSC';
       else if (type === 'LP' || type === 'LPQ') type = 'LP';
       else if (type === 'HP' || type === 'HPQ') type = 'HP';
-      else type = 'PK';
-      bands.push({ on: m[1].toUpperCase() === 'ON', type, fc: parseFloat(m[3]), gain: parseFloat(m[4] || '0'), q: parseFloat(m[5] || '0.707') });
+      else if (type === 'PK' || type === 'PEQ' || type === 'MODAL') type = 'PK';
+      else { skipped++; continue; }   // notch, all-pass, band-pass …: not in this EQ
+      // REW's modal filter gives the room mode's decay instead of Q: a mode ringing T60 seconds has a bandwidth of 2.2 / T60
+      const t60 = !m[5] && line.match(/T60\s+target\s+([\d.]+)\s*ms/i);
+      const q = t60 ? Math.min(40, Math.max(0.1, num(m[3]) * num(t60[1]) / 1000 / 2.2)) : num(m[5] || '0.707');
+      bands.push({ on: m[1].toUpperCase() === 'ON', type, fc: num(m[3]), gain: num(m[4] || '0'), q: Math.round(q * 100) / 100, ch });
     }
   }
-  return { bands, preamp };
+  return { bands, preamp, skipped };
 }
+/** Equalizer APO text; bands for one channel get "Channel:" lines (mid / side ones have no such line and are left out). */
 function toParametric(cfg) {
   const lines = [`Preamp: ${(cfg.preampDb || 0).toFixed(1)} dB`];
-  cfg.bands.forEach((b, i) => lines.push(`Filter ${i + 1}: ${b.on ? 'ON' : 'OFF'} ${b.type} Fc ${Math.round(b.fc)} Hz Gain ${b.gain.toFixed(1)} dB Q ${b.q.toFixed(2)}`));
+  let ch = 'LR', i = 0;
+  for (const b of cfg.bands) {
+    const c = b.ch || 'LR';
+    if (c === 'M' || c === 'S') continue;
+    if (c !== ch) { lines.push('Channel: ' + (c === 'LR' ? 'ALL' : c)); ch = c; }
+    lines.push(`Filter ${++i}: ${b.on ? 'ON' : 'OFF'} ${b.type} Fc ${Math.round(b.fc)} Hz Gain ${b.gain.toFixed(1)} dB Q ${b.q.toFixed(2)}`);
+  }
   return lines.join('\n');
 }
+
+/** The analog prototype's magnitude (the linear-phase EQ is drawn from it: no cramping near Nyquist). Mirrors Dsp.cs. */
+function analogMag(b, f) {
+  const w = f / Math.max(b.fc, 1), q = Math.min(Math.max(b.q || 0.707, 0.05), 40), A = Math.pow(10, b.gain / 40), w2 = w * w;
+  const mag = (nr, ni, dr, di) => Math.sqrt((nr * nr + ni * ni) / (dr * dr + di * di));
+  switch ((b.type || 'PK').toUpperCase()) {
+    case 'LSC': case 'LS': { const k = Math.sqrt(A) / q; return A * mag(A - w2, k * w, 1 - A * w2, k * w); }
+    case 'HSC': case 'HS': { const k = Math.sqrt(A) / q; return A * mag(1 - A * w2, k * w, A - w2, k * w); }
+    case 'LP': return mag(1, 0, 1 - w2, w / q);
+    case 'HP': return mag(-w2, 0, 1 - w2, w / q);
+    default: return mag(1 - w2, w * A / q, 1 - w2, w / (A * q));
+  }
+}
+const CHANNELS = [['LR', T('左右')], ['L', T('只左')], ['R', T('只右')], ['M', T('中央')], ['S', T('兩側')]];
+const chOf = b => ['L', 'R', 'M', 'S'].includes(b.ch) ? b.ch : 'LR';
+/** Loudness shelves (Dsp.cs LoudnessBands). */
+const loudBands = cfg => { const s = Math.min(100, Math.max(0, cfg.loudness ?? 50)) / 100; return cfg.loudnessOn && s > 0 ? [{ type: 'LSC', fc: 100, gain: 8 * s, q: 0.7 }, { type: 'HSC', fc: 10000, gain: 4 * s, q: 0.7 }] : []; };
+const COMP_PRESETS = [
+  [T('輕柔'), { lo: 200, hi: 4000, attack: 10, release: 150, bands: [{ thr: -20, ratio: 1.5, gain: 0 }, { thr: -20, ratio: 1.5, gain: 0 }, { thr: -20, ratio: 1.5, gain: 0 }] }],
+  [T('夜間'), { lo: 150, hi: 3500, attack: 5, release: 200, bands: [{ thr: -30, ratio: 3, gain: 3 }, { thr: -28, ratio: 3, gain: 4 }, { thr: -30, ratio: 2.5, gain: 2 }] }],
+  [T('廣播'), { lo: 120, hi: 5000, attack: 3, release: 120, bands: [{ thr: -24, ratio: 4, gain: 3 }, { thr: -22, ratio: 3, gain: 3 }, { thr: -24, ratio: 3, gain: 2 }] }],
+];
+const compDefault = () => ({ on: false, lo: 200, hi: 4000, attack: 10, release: 150, bands: [0, 1, 2].map(() => ({ thr: -20, ratio: 2, gain: 0 })) });
 
 const BAND_TYPES = [['PK', T('峰值')], ['LSC', T('低架')], ['HSC', T('高架')], ['LP', T('低通')], ['HP', T('高通')]];
 const normType = t => { t = (t || 'PK').toUpperCase(); return t === 'LS' ? 'LSC' : t === 'HS' ? 'HSC' : t; };
@@ -90,7 +129,10 @@ const Dsp = {
   active() {
     const c = this.cfg, r = [];
     if (c.eqOn && c.bands.some(b => b.on && !isIdentity(b))) r.push(c.presetName ? 'EQ · ' + c.presetName : 'EQ');
+    if (c.eqOn && c.linPhase && c.bands.some(b => b.on && !isIdentity(b) && chOf(b) === 'LR')) r.push(T('線性相位'));
     if (c.loudnessOn && (c.loudness ?? 50) > 0) r.push(T('響度補償'));
+    if (c.conv && c.conv.on && c.conv.path) r.push(T('卷積') + ' · ' + (c.conv.name || 'IR'));
+    if (c.comp && c.comp.on) r.push(T('多段壓縮'));
     if (c.crossfeed && c.crossfeed.on) r.push('Crossfeed');
     if (c.mono) r.push(T('單聲道'));
     else if (Math.abs((c.width ?? 100) - 100) > 0.5) r.push(T`寬度 ${Math.round(c.width)}%`);
@@ -107,6 +149,8 @@ const Dsp = {
     const cfg = this.cfg, body = $('#dsp-body');
     if (!cfg.crossfeed) cfg.crossfeed = { on: false, fc: 700, feed: 4.5 };
     if (!cfg.bands) cfg.bands = defaultBands();
+    if (!cfg.conv) cfg.conv = { on: false, path: '', name: '', gainDb: 0, peak: 0 };
+    if (!cfg.comp || !Array.isArray(cfg.comp.bands) || cfg.comp.bands.length !== 3) cfg.comp = { ...compDefault(), ...(cfg.comp || {}), bands: compDefault().bands };
     const top = body.scrollTop;
     const master = $('#dsp-master');
     master.classList.toggle('on', !!cfg.enabled);
@@ -138,11 +182,13 @@ const Dsp = {
     body.append(st);
 
     /* ── a switch per effect ── */
-    const tile = (name, on, toggle, hint) => h('button', { class: 'chip dsp-tile' + (on ? ' on' : ''), title: hint, 'aria-pressed': on ? 'true' : 'false', onclick: () => this.set(toggle, !on) },
+    const tile = (name, on, toggle, hint, pick) => h('button', { class: 'chip dsp-tile' + (on ? ' on' : ''), title: hint, 'aria-pressed': on ? 'true' : 'false', onclick: () => pick ? pick() : this.set(toggle, !on) },
       h('span', { class: 'switch' + (on ? ' on' : '') }), h('span', { class: 'dsp-tile-n' }, name));
     body.append(h('div', { class: 'dsp-tiles' },
       tile(T('等化器'), !!cfg.eqOn, c => { c.eqOn = !c.eqOn; }),
       tile(T('響度補償'), !!cfg.loudnessOn, c => { c.loudnessOn = !c.loudnessOn; }, T('小聲聽時補一點低音和高音')),
+      tile(T('多段壓縮'), !!cfg.comp.on, c => { c.comp.on = !c.comp.on; }, T('低、中、高頻各自壓縮，讓大小聲差距變小')),
+      tile(T('卷積'), !!(cfg.conv.on && cfg.conv.path), c => { c.conv.on = !c.conv.on; }, T('用脈衝響應檔（.wav）套用房間、耳機校正或喇叭模擬'), cfg.conv.path ? null : () => this.pickIr()),
       tile('Crossfeed', !!cfg.crossfeed.on, c => { c.crossfeed.on = !c.crossfeed.on; }, T('模擬喇叭聆聽，減輕耳機的極端左右分離')),
       tile(T('單聲道'), !!cfg.mono, c => { c.mono = !c.mono; }, T('把左右聲道混成單聲道，兩耳聽到相同的聲音')),
       tile(T('左右互換'), !!cfg.swap, c => { c.swap = !c.swap; }, T('左右聲道對調')),
@@ -195,9 +241,19 @@ const Dsp = {
     eqKids.push(h('div', { class: 'dsp-row dsp-preamp' }, h('span', { class: 'dsp-lbl', title: T('自動前級增益（防止削波）') }, T('前級增益')),
       seg([['auto', T('自動防削波')], ['man', T('手動')]], cfg.autoPreamp ? 'auto' : 'man', v => this.set(c => { c.autoPreamp = v === 'auto'; })),
       preamp, preampVal));
+    {
+      const rate = (App.state.signal && App.state.signal.outputRate) || 48000;
+      let taps = 4096; while (taps < rate / 3) taps *= 2; taps = Math.min(taps, 131072);
+      let blk = 256; while (blk < rate / 100) blk *= 2;
+      const ms = Math.round((taps / 2 + blk) / rate * 1000);
+      const lp = h('div', { class: 'dsp-row dsp-opt' }, h('div', { class: 'dsp-opt-t' }, h('span', { class: 'dsp-opt-n' }, T('線性相位')),
+        h('small', { class: 'muted' }, T`不改變相位，只改變大小；聲音會晚約 ${ms} ms 才出來，拖曳進度時感覺得到。只套用在「左右」頻段。`)),
+        sw(!!cfg.linPhase, c => { c.linPhase = !c.linPhase; }));
+      eqKids.push(lp);
+    }
     eqKids.push(h('div', { class: 'dsp-row dsp-actions' },
       h('button', { class: 'btn small', html: icon('check') + T('儲存預設'), onclick: () => this.savePreset() }),
-      h('button', { class: 'btn small ghost', html: icon('import') + T('匯入 / 匯出文字'), title: T('Equalizer APO / AutoEq 格式'), onclick: () => this.importText() }),
+      h('button', { class: 'btn small ghost', html: icon('import') + T('匯入 / 匯出文字'), title: T('Equalizer APO / REW / AutoEq 格式'), onclick: () => this.importText() }),
       h('span', { class: 'grow' }),
       h('button', { class: 'btn small ghost', onclick: () => this.set(c => { c.bands = defaultBands(); c.presetName = ''; c.preampDb = 0; this.sel = 0; }) }, T('重設'))));
     body.append(card(live && cfg.eqOn, T('參數等化器'), sw(!!cfg.eqOn, c => { c.eqOn = !c.eqOn; }, T('啟用 EQ')), ...eqKids));
@@ -215,6 +271,43 @@ const Dsp = {
     const loudKids = [h('div', { class: 'dsp-hint', style: { marginTop: 0 } }, T('小聲聽的時候，人耳對低音和高音比較不敏感。打開後補一點回來，聲音比較飽滿；音量越小可以調越強。'))];
     if (cfg.loudnessOn) loudKids.push(slide(T('強度'), 0, 100, 1, cfg.loudness ?? 50, v => `${Math.round(v)}%`, v => cfg.loudness = v, T('100% = 低音 +8 dB、高音 +4 dB')));
     body.append(card(live && cfg.loudnessOn, T('響度補償'), sw(!!cfg.loudnessOn, c => { c.loudnessOn = !c.loudnessOn; }), ...loudKids));
+
+    /* ── three-band compressor ── */
+    const cp = cfg.comp;
+    const compKids = [h('div', { class: 'dsp-hint', style: { marginTop: 0 } }, T('把聲音分成低、中、高三段，各自把太大聲的部分壓下來。夜裡小聲聽、或錄音大小聲差很多時好用。'))];
+    if (cp.on) {
+      const pc = h('div', { class: 'chips', style: { margin: '8px 0 4px' } });
+      const same = p => ['lo', 'hi', 'attack', 'release'].every(k => p[k] === cp[k]) && p.bands.every((b, i) => b.thr === cp.bands[i].thr && b.ratio === cp.bands[i].ratio && b.gain === cp.bands[i].gain);
+      COMP_PRESETS.forEach(([n, p]) => pc.append(h('button', { class: 'chip' + (same(p) ? ' on' : ''), onclick: () => this.set(c => { Object.assign(c.comp, JSON.parse(JSON.stringify(p))); }, true) }, n)));
+      compKids.push(pc);
+      compKids.push(slide(T('低／中分界'), 50, 1000, 10, cp.lo, v => `${Math.round(v)} Hz`, v => { cp.lo = v; if (cp.hi < v * 2) cp.hi = v * 2; }));
+      compKids.push(slide(T('中／高分界'), 1000, 12000, 100, cp.hi, v => fmtHz(+v), v => { cp.hi = Math.max(v, cp.lo * 2); }));
+      compKids.push(slide(T('啟動'), 0.1, 100, 0.1, cp.attack, v => `${(+v).toFixed(1)} ms`, v => cp.attack = v, T('聲音變大後多快開始壓')));
+      compKids.push(slide(T('釋放'), 10, 1000, 5, cp.release, v => `${Math.round(v)} ms`, v => cp.release = v, T('聲音變小後多快放開')));
+      this.compBand = Math.min(2, Math.max(0, this.compBand || 0));
+      compKids.push(h('div', { class: 'dsp-row' }, h('span', { class: 'dsp-lbl' }, T('頻段')),
+        seg([['0', T('低頻')], ['1', T('中頻')], ['2', T('高頻')]], String(this.compBand), v => { this.compBand = +v; this.render(); })));
+      const cb = cp.bands[this.compBand];
+      compKids.push(slide(T('門檻'), -60, 0, 0.5, cb.thr, v => `${(+v).toFixed(1)} dB`, v => cb.thr = v, T('超過這個音量才開始壓')));
+      compKids.push(slide(T('壓縮比'), 1, 20, 0.1, cb.ratio, v => `${(+v).toFixed(1)} : 1`, v => cb.ratio = v, T('1 : 1 是不壓，越大壓得越重')));
+      compKids.push(slide(T('補償增益'), -12, 12, 0.5, cb.gain, v => `${v > 0 ? '+' : ''}${(+v).toFixed(1)} dB`, v => cb.gain = v, T('壓完後整段補回的音量')));
+      compKids.push(h('div', { class: 'dsp-row dsp-actions' }, h('span', { class: 'grow' }),
+        h('button', { class: 'btn small ghost', onclick: () => this.set(c => { c.comp = { ...compDefault(), on: true }; }) }, T('重設'))));
+    }
+    body.append(card(live && cp.on, T('多段壓縮'), sw(!!cp.on, c => { c.comp.on = !c.comp.on; }), ...compKids));
+
+    /* ── convolution ── */
+    const cv = cfg.conv;
+    const convKids = [h('div', { class: 'dsp-hint', style: { marginTop: 0 } }, T('載入脈衝響應檔（IR，.wav），套用房間校正、耳機校正或喇叭／空間模擬。不同取樣率會自動轉換。'))];
+    convKids.push(h('div', { class: 'dsp-row' }, h('span', { class: 'dsp-lbl' }, T('檔案')),
+      h('span', { class: 'dsp-ir-name' + (cv.path ? '' : ' muted') }, cv.path ? cv.name || 'IR' : T('尚未選擇')),
+      h('span', { class: 'grow' }),
+      h('button', { class: 'btn small', onclick: () => this.pickIr() }, cv.path ? T('更換…') : T('選擇 IR 檔…'))));
+    if (cv.path) {
+      convKids.push(slide(T('增益'), -24, 12, 0.5, cv.gainDb || 0, v => `${v > 0 ? '+' : ''}${(+v).toFixed(1)} dB`, v => cv.gainDb = v));
+      if (cv.peak > 0.05) convKids.push(h('div', { class: 'dsp-hint' }, T`這個 IR 最多會放大 ${(+cv.peak).toFixed(1)} dB，自動防削波會把它算進去。`));
+    }
+    body.append(card(live && cv.on && !!cv.path, T('卷積'), cv.path ? sw(!!cv.on, c => { c.conv.on = !c.conv.on; }) : h('span', { class: 'switch', title: T('先選擇 IR 檔'), onclick: () => this.pickIr() }), ...convKids));
 
     /* ── channels: balance, width, mono, swap, polarity, delay ── */
     const balTxt = v => Math.abs(v) < 0.005 ? T('置中') : (v < 0 ? T`左 ${Math.round(-v * 100)}` : T`右 ${Math.round(v * 100)}`);
@@ -304,11 +397,14 @@ const Dsp = {
     this.ed = { b, fS, gS, qS, fN: fN.firstChild, gN: gN.firstChild, qN: qN.firstChild };
     const typeSeg = seg(BAND_TYPES, normType(b.type), v => { b.type = v; this.edited(); this.render(); });
     typeSeg.classList.add('dsp-types');
+    const chSeg = seg(CHANNELS, chOf(b), v => { b.ch = v; this.edited(); this.render(); });
+    chSeg.classList.add('dsp-types');
     return h('div', { class: 'dsp-band' + (b.on ? '' : ' off') },
       h('div', { class: 'dsp-row' }, pick, h('span', { class: 'grow' }),
         h('span', { class: 'switch' + (b.on ? ' on' : ''), title: b.on ? T('關閉這個頻段') : T('啟用這個頻段'), onclick: () => this.set(() => { b.on = !b.on; cfg.presetName = ''; }) }),
         h('button', { class: 'icon-btn', title: T('刪除'), html: icon('trash'), onclick: () => this.set(c => { c.bands.splice(i, 1); this.sel = Math.max(0, i - 1); c.presetName = ''; }) })),
       h('div', { class: 'dsp-row' }, h('span', { class: 'dsp-lbl' }, T('類型', 'filter')), typeSeg),
+      h('div', { class: 'dsp-row' }, h('span', { class: 'dsp-lbl', title: T('中央 = 左右相同的部分（人聲、貝斯）；兩側 = 左右不同的部分（空間感）') }, T('聲道')), chSeg),
       h('div', { class: 'dsp-row' }, h('span', { class: 'dsp-lbl' }, T('頻率')), fS, fN),
       pass ? null : h('div', { class: 'dsp-row' }, h('span', { class: 'dsp-lbl' }, T('增益')), gS, gN),
       h('div', { class: 'dsp-row' }, h('span', { class: 'dsp-lbl', title: T('數值越大，影響的頻率範圍越窄') }, T('寬度 Q')), qS, qN));
@@ -327,15 +423,18 @@ const Dsp = {
   /** Every band in rows, for setting many at once (e.g. copying an AutoEq list). */
   bandTable() {
     const cfg = this.cfg, tbl = h('table', { class: 'band-table' });
-    tbl.append(h('tr', { class: 'band-head' }, h('td'), h('td', null, T('類型', 'filter')), h('td', null, T('頻率 Hz')), h('td', null, T('增益 dB')), h('td', null, 'Q'), h('td'), h('td')));
+    tbl.append(h('tr', { class: 'band-head' }, h('td'), h('td', null, T('類型', 'filter')), h('td', null, T('聲道')), h('td', null, T('頻率 Hz')), h('td', null, T('增益 dB')), h('td', null, 'Q'), h('td'), h('td')));
     cfg.bands.forEach((b, i) => {
       const inp = (val, step, fn) => { const x = h('input', { class: 'inp num', type: 'number', step, value: val }); x.onchange = () => { fn(parseFloat(x.value)); this.edited(); }; return x; };
       const type = h('select', { class: 'sel' }, ...BAND_TYPES.map(([v, l]) => h('option', { value: v, selected: normType(b.type) === v }, l)));
       type.onchange = () => { b.type = type.value; this.edited(); };
+      const ch = h('select', { class: 'sel' }, ...CHANNELS.map(([v, l]) => h('option', { value: v, selected: chOf(b) === v }, l)));
+      ch.onchange = () => { b.ch = ch.value; this.edited(); this.drawGraph(); };
       const sw = h('span', { class: 'switch' + (b.on ? ' on' : ''), onclick: () => { b.on = !b.on; sw.classList.toggle('on', b.on); this.edited(); } });
       tbl.append(h('tr', { class: i === this.sel ? 'sel' : '', onclick: () => { this.sel = i; $$('tr', tbl).forEach((r, k) => r.classList.toggle('sel', k === i + 1)); this.drawGraph(); } },
         h('td', { class: 'n num' }, i + 1),
         h('td', { style: { width: '84px' } }, type),
+        h('td', { style: { width: '72px' } }, ch),
         h('td', null, inp(Math.round(b.fc), 1, v => b.fc = Math.min(F_MAX, Math.max(F_MIN, v || 1000)))),
         h('td', null, inp(b.gain.toFixed(1), 0.1, v => b.gain = Math.min(24, Math.max(-24, v || 0)))),
         h('td', null, inp(b.q.toFixed(2), 0.01, v => b.q = Math.min(20, Math.max(0.1, v || 0.7)))),
@@ -343,6 +442,16 @@ const Dsp = {
         h('td', { style: { width: '40px' } }, h('button', { class: 'icon-btn', title: T('刪除'), html: icon('trash'), onclick: e => { e.stopPropagation(); this.set(c => { c.bands.splice(i, 1); this.sel = Math.max(0, this.sel - 1); c.presetName = ''; }); } }))));
     });
     return tbl;
+  },
+
+  /** Picks an impulse response (.wav): the host copies it into the data folder and says how loud it can get. */
+  async pickIr() {
+    let r;
+    try { r = await Host.call('dsp.ir'); } catch { r = null; }
+    if (!r) return;
+    if (r.error) { toast(r.error, { error: true }); return; }
+    this.set(c => { c.conv = { ...c.conv, on: true, path: r.path, name: r.name, peak: r.peak || 0 }; }, true);
+    toast(T`已載入 ${r.name}（${r.channels === 1 ? T('單聲道') : T('立體聲')}，${Math.round(r.length / r.rate * 1000)} ms）`);
   },
 
   savePreset() {
@@ -360,10 +469,14 @@ const Dsp = {
   importText() {
     const ta = h('textarea', { class: 'inp', spellcheck: 'false' });
     ta.value = toParametric(this.cfg);
+    const file = h('input', { type: 'file', accept: '.txt,.cfg,text/plain', hidden: true });
+    file.onchange = async () => { const f = file.files[0]; if (f) ta.value = await f.text(); file.value = ''; };
     const box = h('div', { style: { padding: '14px', width: '520px', maxWidth: 'calc(100vw - 40px)' } },
-      h('div', { style: { fontWeight: 600, marginBottom: '8px' } }, T('Equalizer APO / AutoEq 格式')),
-      ta,
-      h('div', { style: { display: 'flex', gap: '8px', marginTop: '10px', justifyContent: 'flex-end' } },
+      h('div', { style: { fontWeight: 600, marginBottom: '8px' } }, T('Equalizer APO / REW / AutoEq 格式')),
+      ta, file,
+      h('div', { style: { display: 'flex', gap: '8px', marginTop: '10px', justifyContent: 'flex-end', alignItems: 'center' } },
+        h('button', { class: 'btn small ghost', html: icon('import') + T('開啟檔案…'), title: T('REW、Equalizer APO 或 AutoEq 的 .txt'), onclick: () => file.click() }),
+        h('span', { class: 'grow' }),
         h('button', { class: 'btn small ghost', onclick: () => { navigator.clipboard.writeText(ta.value); toast(T('已複製')); } }, T('複製')),
         h('button', { class: 'btn small primary', onclick: () => {
           const p = parseParametric(ta.value);
@@ -371,6 +484,7 @@ const Dsp = {
           Object.assign(this.cfg, { bands: p.bands, presetName: '', enabled: true, eqOn: true });
           if (p.preamp != null) { this.cfg.preampDb = p.preamp; this.cfg.autoPreamp = false; }
           this.sel = 0; Popover.close(); this.push(); this.render();
+          toast(p.skipped ? T`已匯入 ${p.bands.length} 個頻段，略過 ${p.skipped} 個不支援的` : T`已匯入 ${p.bands.length} 個頻段`);
         } }, T('套用'))));
     Popover.show(box, $('#dsp .drawer-head'), { align: 'right' });
     ta.focus();
@@ -412,17 +526,10 @@ const Dsp = {
       ctx.fillStyle = `rgba(${ink},.38)`; ctx.fillText((d > 0 ? '+' : '') + d, 4, y - 3);
     }
     const cfg = this.cfg;
-    const bands = cfg.eqOn ? cfg.bands.filter(b => b.on && !isIdentity(b)) : [];
-    let maxDb = -99;
-    const pts = [];
-    for (let x = 0; x <= W; x += 2) {
-      const f = xf(x);
-      let m = 1;
-      for (const b of bands) m *= biquadMag(b, f);
-      const d = 20 * Math.log10(m);
-      maxDb = Math.max(maxDb, d);
-      pts.push([x, dy(d)]);
-    }
+    // the linear-phase EQ follows the analog curves (no cramping near Nyquist); the IIR ones, the digital
+    const chains = eqChains(cfg), mag = cfg.linPhase ? analogMag : biquadMag;
+    const curve = bands => { const pts = []; for (let x = 0; x <= W; x += 2) { const f = xf(x); let m = 1; for (const b of bands) m *= mag(b, f); pts.push([x, dy(Math.max(-dbR - 3, Math.min(dbR + 3, 20 * Math.log10(m))))]); } return pts; };
+    const pts = curve(chains.LR);
     const grad = ctx.createLinearGradient(0, 0, 0, H);
     grad.addColorStop(0, `rgba(${acc},.32)`); grad.addColorStop(.5, `rgba(${acc},.06)`); grad.addColorStop(1, `rgba(${acc},.32)`);
     ctx.beginPath(); ctx.moveTo(0, dy(0));
@@ -430,6 +537,17 @@ const Dsp = {
     ctx.lineTo(W, dy(0)); ctx.closePath(); ctx.fillStyle = grad; ctx.fill();
     ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
     ctx.strokeStyle = cfg.enabled && cfg.eqOn ? cv_('--teal') : cv_('--text-3'); ctx.lineWidth = 2.2; ctx.stroke();
+    // bands on one channel, or on mid / side: their own thinner curve (on top of the LR bands), named at the right
+    const tint = { L: '96,165,250', R: '248,113,113', M: '250,204,21', S: '192,132,252' };
+    let ly = 14;
+    for (const k of ['L', 'R', 'M', 'S']) {
+      if (!chains[k].length) continue;
+      const p2 = curve([...chains.LR, ...chains[k]]);
+      ctx.beginPath(); p2.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+      ctx.strokeStyle = `rgba(${tint[k]},${cfg.enabled ? .9 : .4})`; ctx.lineWidth = 1.6; ctx.setLineDash([5, 3]); ctx.stroke(); ctx.setLineDash([]);
+      const name = CHANNELS.find(c => c[0] === k)[1];
+      ctx.fillStyle = `rgba(${tint[k]},.95)`; ctx.textAlign = 'right'; ctx.fillText(name, W - 6, ly); ctx.textAlign = 'left'; ly += 13;
+    }
     // handles: reuse nodes so an in-progress drag keeps its pointer capture
     let handles = [...g.querySelectorAll('.eq-handle')];
     if (handles.length !== cfg.bands.length) {
@@ -462,11 +580,12 @@ const Dsp = {
       const hd = handles[i];
       const x = fx(Math.min(fMax, Math.max(fMin, b.fc)));
       const yy = ['LP', 'HP'].includes(normType(b.type)) ? dy(0) : dy(Math.max(-dbR, Math.min(dbR, b.gain)));
-      hd.className = 'eq-handle' + (i === this.sel ? ' sel' : '') + (b.on ? '' : ' off');
+      hd.className = 'eq-handle' + (i === this.sel ? ' sel' : '') + (b.on ? '' : ' off') + (chOf(b) === 'LR' ? '' : ' ch-' + chOf(b));
       hd.style.left = x + 'px'; hd.style.top = yy + 'px';
-      hd.title = T`${b.type} ${Math.round(b.fc)} Hz ${b.gain.toFixed(1)} dB Q ${b.q.toFixed(2)}（滾輪調整 Q）`;
+      hd.title = (chOf(b) === 'LR' ? '' : CHANNELS.find(c => c[0] === chOf(b))[1] + ' · ') + T`${b.type} ${Math.round(b.fc)} Hz ${b.gain.toFixed(1)} dB Q ${b.q.toFixed(2)}（滾輪調整 Q）`;
     });
     // too much boost for the preamp: said under the curve, not drawn over it
+    const maxDb = eqMaxDb(cfg);
     const clip = maxDb > 0.05 && !cfg.autoPreamp && (cfg.preampDb || 0) > -maxDb + 0.05;
     if (this.clip) {
       setText(this.clip, clip ? T`最大增益 +${maxDb.toFixed(1)} dB，建議前級 −${maxDb.toFixed(1)} dB 以免削波` : '');
@@ -480,18 +599,30 @@ const Dsp = {
     [...this.graph.querySelectorAll('.eq-handle')].forEach((n, k) => n.classList.toggle('sel', k === this.sel));
   },
 };
-/** Highest boost of the EQ curve in dB. */
+/** The EQ's bands by channel: LR (with loudness) and the L / R / mid / side ones (each runs on top of LR). */
+function eqChains(cfg) {
+  const on = cfg.eqOn ? cfg.bands.filter(b => b.on && !isIdentity(b)) : [];
+  const by = ch => on.filter(b => chOf(b) === ch);
+  return { LR: by('LR'), L: by('L'), R: by('R'), M: by('M'), S: by('S') };
+}
+/** Highest boost in dB the auto preamp guards against (Dsp.cs): the worst channel path, plus the IR's peak and the
+ *  compressor's largest makeup gain. */
 function eqMaxDb(cfg) {
-  const bands = cfg.eqOn ? cfg.bands.filter(b => b.on && !isIdentity(b)) : [];
-  if (!bands.length) return 0;
-  let max = -99;
-  for (let i = 0; i <= 240; i++) {
-    const f = 20 * Math.pow(1000, i / 240);
-    let m = 1;
-    for (const b of bands) m *= biquadMag(b, f);
-    max = Math.max(max, 20 * Math.log10(m));
+  const c = eqChains(cfg), lr = [...c.LR, ...loudBands(cfg)];
+  let max = 0;
+  for (const x of [c.L, c.R, c.M, c.S]) {
+    const bands = [...lr, ...x];
+    if (!bands.length) continue;
+    for (let i = 0; i <= 240; i++) {
+      const f = 20 * Math.pow(1000, i / 240);
+      let m = 1;
+      for (const b of bands) m *= biquadMag(b, f);
+      max = Math.max(max, 20 * Math.log10(m));
+    }
   }
-  return Math.max(0, max);
+  if (cfg.conv && cfg.conv.on && cfg.conv.path) max += Math.max(0, (cfg.conv.peak || 0) + Math.min(12, Math.max(-24, cfg.conv.gainDb || 0)));
+  if (cfg.comp && cfg.comp.on) max += Math.max(0, ...cfg.comp.bands.map(b => Math.min(12, b.gain || 0)));
+  return max;
 }
 /** Explains what automatic clipping protection does at the current volume. */
 function autoPreampText(cfg) {

@@ -1794,6 +1794,11 @@ select.sel option { background: var(--surface-2); color: var(--text); }
 .eq-handle:hover { transform: scale(1.15); }
 .eq-handle.sel { background: var(--knob); transform: scale(1.2); }
 .eq-handle.off { background: var(--text-3); }
+.eq-handle.ch-L { background: rgb(96,165,250); } .eq-handle.ch-R { background: rgb(248,113,113); }
+.eq-handle.ch-M { background: rgb(250,204,21); color: #222; } .eq-handle.ch-S { background: rgb(192,132,252); }
+.eq-handle.ch-L.sel, .eq-handle.ch-R.sel, .eq-handle.ch-M.sel, .eq-handle.ch-S.sel { box-shadow: 0 0 0 3px rgba(var(--bg-rgb), .6), 0 0 0 5px var(--knob); }
+.eq-handle.off.ch-L, .eq-handle.off.ch-R, .eq-handle.off.ch-M, .eq-handle.off.ch-S { background: var(--text-3); }
+.dsp-ir-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .band-table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
 .band-table td { padding: 4px 4px; }
 .band-table tr.sel td { background: rgba(var(--ink), .04); }

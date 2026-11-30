@@ -71,6 +71,37 @@ public sealed class EqBand
     public double Fc { get; set; } = 1000;
     public double Gain { get; set; }
     public double Q { get; set; } = 0.707;
+    /// <summary>Which channels the band works on: LR (both), L, R, M (mid, (L+R)/2) or S (side, (L-R)/2).</summary>
+    public string Ch { get; set; } = "LR";
+}
+
+/// <summary>Convolution with an impulse response (.wav; copied into the data folder when picked).</summary>
+public sealed class ConvConfig
+{
+    public bool On { get; set; }
+    public string Path { get; set; } = "";
+    public string Name { get; set; } = "";
+    public double GainDb { get; set; }
+    /// <summary>The file's largest gain in dB (shown in the panel and counted by its clipping protection).</summary>
+    public double Peak { get; set; }
+}
+
+public sealed class CompBand
+{
+    public double Thr { get; set; } = -20;
+    public double Ratio { get; set; } = 2;
+    public double Gain { get; set; }
+}
+
+/// <summary>Three-band compressor: crossovers at Lo and Hi Hz, attack / release in ms.</summary>
+public sealed class CompConfig
+{
+    public bool On { get; set; }
+    public double Lo { get; set; } = 200;
+    public double Hi { get; set; } = 4000;
+    public double Attack { get; set; } = 10;
+    public double Release { get; set; } = 150;
+    public List<CompBand> Bands { get; set; } = new() { new(), new(), new() };
 }
 
 public sealed class CrossfeedConfig
@@ -105,6 +136,10 @@ public sealed class DspConfig
     /// <summary>Delay per channel in ms (0–20), for speakers at different distances.</summary>
     public double DelayL { get; set; }
     public double DelayR { get; set; }
+    /// <summary>The EQ's LR bands (and loudness) as a linear-phase FIR instead of the IIR filters.</summary>
+    public bool LinPhase { get; set; }
+    public ConvConfig Conv { get; set; } = new();
+    public CompConfig Comp { get; set; } = new();
 }
 
 public sealed class EqPreset

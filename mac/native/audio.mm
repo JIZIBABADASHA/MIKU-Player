@@ -46,6 +46,7 @@
 #include <thread>
 #include <unistd.h>
 #include <vector>
+#include "dsp_pro.h"
 
 extern char **environ;
 static volatile sig_atomic_t quitting = 0;
@@ -464,6 +465,7 @@ struct Biquad {
         double yl = b0*l + zl1; zl1 = b1*l - a1*yl + zl2; zl2 = b2*l - a2*yl;
         double yr = b0*r + zr1; zr1 = b1*r - a1*yr + zr2; zr2 = b2*r - a2*yr; l = yl; r = yr;
     }
+    void runOne(double &x) { double y = b0*x + zl1; zl1 = b1*x - a1*y + zl2; zl2 = b2*x - a2*y; x = y; }   // L / R / mid / side bands
     double magnitude(double f, double rate) const {
         double w = 2*M_PI*f/rate, nr = b0+b1*cos(w)+b2*cos(2*w), ni = -(b1*sin(w)+b2*sin(2*w));
         double dr = 1+a1*cos(w)+a2*cos(2*w), di = -(a1*sin(w)+a2*sin(2*w)); return sqrt((nr*nr+ni*ni)/(dr*dr+di*di));
@@ -488,30 +490,103 @@ static Biquad biquad(NSDictionary *b, double rate) {
     } else { b0=1+alpha*A; b1=-2*c; b2=1-alpha*A; a0=1+alpha/A; a1=-2*c; a2=1-alpha/A; }
     Biquad out; out.b0=b0/a0; out.b1=b1/a0; out.b2=b2/a0; out.a1=a1/a0; out.a2=a2/a0; return out;
 }
+// An impulse response at a rate (cached: a file is read and resampled once per rate).
+static bool loadIr(NSString *path, double rate, std::vector<double> &l, std::vector<double> &r) {
+    static std::mutex m; static std::map<std::string, std::pair<std::vector<double>, std::vector<double>>> cache;
+    if (!path.length) return false;
+    NSDictionary *attrs = [[NSFileManager defaultManager] attributesOfItemAtPath:path error:nil];
+    if (!attrs) return false;
+    const std::string key = std::string(path.UTF8String) + "|" + std::to_string([attrs.fileModificationDate timeIntervalSince1970]) + "|" + std::to_string(rate);
+    { std::lock_guard<std::mutex> lock(m); auto it = cache.find(key); if (it != cache.end()) { l = it->second.first; r = it->second.second; return true; } }
+    NSData *data = [NSData dataWithContentsOfFile:path];
+    if (!data) return false;
+    std::vector<uint8_t> bytes(static_cast<const uint8_t *>(data.bytes), static_cast<const uint8_t *>(data.bytes) + data.length);
+    std::vector<std::vector<double>> ch; int src = 0;
+    if (!pro::readWav(bytes, ch, src) || ch.empty()) { trace("IR %s: not a readable WAV", path.UTF8String); return false; }
+    l = ch[0]; r = ch.size() > 1 ? ch[1] : ch[0];
+    if (std::abs(src - rate) > 0.5) { l = pro::resample(l, src, rate); r = ch.size() > 1 ? pro::resample(r, src, rate) : l; }
+    if (l.size() > size_t(pro::MaxTaps)) l.resize(pro::MaxTaps);
+    if (r.size() > size_t(pro::MaxTaps)) r.resize(pro::MaxTaps);
+    std::lock_guard<std::mutex> lock(m); if (cache.size() > 8) cache.clear(); cache[key] = {l, r};
+    return true;
+}
+static NSString *bandCh(NSDictionary *b) { NSString *c = [text(b[@"ch"]) uppercaseString]; return [@[@"L", @"R", @"M", @"S"] containsObject:c] ? c : @"LR"; }
+
 struct Graph {
-    std::vector<Biquad> filters; double pre = 1, limit = 1, gl = 1, gr = 1, width = 1; bool invert = false, mono = false, swap = false, limiter = false, active = false, cf = false;
+    std::vector<Biquad> filters, fl, fr, fm, fs; double pre = 1, limit = 1, gl = 1, gr = 1, width = 1; bool invert = false, mono = false, swap = false, limiter = false, active = false, cf = false;
+    std::shared_ptr<pro::Kernel> kernel;      // linear-phase EQ and / or impulse response (run by the Engine's convolver)
+    std::shared_ptr<pro::CompParams> comp;    // three-band compressor (run by the Engine)
     std::vector<double> dlL, dlR; size_t iL = 0, iR = 0;   // per-channel delay lines (speaker distance)
     double b1lo=0, a0lo=0, b1hi=0, a0hi=0, a1hi=0, cfgain=1, loL=0, loR=0, hiL=0, hiR=0, inL=0, inR=0;
     Graph(NSDictionary *cfg = nil, double rate = 48000) {
         if (!flag(cfg[@"enabled"]) || !(rate > 0)) return;
         bool eq = flag(cfg[@"eqOn"]);
         double preDb = eq ? num(cfg[@"preampDb"]) : 0;
+        std::vector<NSDictionary *> lrBands;   // the LR bands (and loudness): IIR, or the linear-phase FIR
         if (eq) for (id item in listOf(cfg[@"bands"])) {
             NSDictionary *b = dictOf(item); if (!b) continue;
             NSString *type = bandType(b);
             bool cut = [@[@"LP", @"LPQ", @"HP", @"HPQ"] containsObject:type];
-            if (flag(b[@"on"]) && (cut || std::abs(num(b[@"gain"])) >= 1e-6)) filters.push_back(biquad(b, rate));
+            if (!flag(b[@"on"]) || !(cut || std::abs(num(b[@"gain"])) >= 1e-6)) continue;
+            NSString *ch = bandCh(b);
+            if ([ch isEqualToString:@"L"]) fl.push_back(biquad(b, rate));
+            else if ([ch isEqualToString:@"R"]) fr.push_back(biquad(b, rate));
+            else if ([ch isEqualToString:@"M"]) fm.push_back(biquad(b, rate));
+            else if ([ch isEqualToString:@"S"]) fs.push_back(biquad(b, rate));
+            else lrBands.push_back(b);
         }
         // loudness: a low and a high shelf, up to +8 dB at 100 Hz and +4 dB at 10 kHz (same as Dsp.cs LoudnessBands)
         const bool loud = flag(cfg[@"loudnessOn"]); const double ls = std::clamp(num(cfg[@"loudness"], 50), 0.0, 100.0) / 100;
         if (loud && ls > 0) {
-            filters.push_back(biquad(@{@"type":@"LSC", @"fc":@100, @"gain":@(8*ls), @"q":@0.7}, rate));
-            filters.push_back(biquad(@{@"type":@"HSC", @"fc":@10000, @"gain":@(4*ls), @"q":@0.7}, rate));
+            lrBands.push_back(@{@"type":@"LSC", @"fc":@100, @"gain":@(8*ls), @"q":@0.7});
+            lrBands.push_back(@{@"type":@"HSC", @"fc":@10000, @"gain":@(4*ls), @"q":@0.7});
         }
-        if ((eq || loud) && flag(cfg[@"autoPreamp"])) {
+        std::vector<Biquad> lrIir; for (NSDictionary *b : lrBands) lrIir.push_back(biquad(b, rate));
+        const bool lin = flag(cfg[@"linPhase"]) && !lrBands.empty();
+        if (!lin) filters = lrIir;
+        NSDictionary *convCfg = dictOf(cfg[@"conv"]); NSString *irPath = text(convCfg[@"path"]);
+        const bool conv = flag(convCfg[@"on"]) && irPath.length;
+        double irBoost = 0;
+        if (lin || conv) {
+            // building a kernel takes tens of ms: the last one is used again while only other settings change
+            static std::mutex km; static std::string kKey; static std::shared_ptr<pro::Kernel> kLast; static double kBoost = 0;
+            std::string key = std::to_string(rate);
+            if (lin) for (NSDictionary *b : lrBands) key += [[NSString stringWithFormat:@"|%@,%.17g,%.17g,%.17g", bandType(b), num(b[@"fc"], 1000), num(b[@"gain"]), num(b[@"q"])] UTF8String];
+            const double irGain = std::clamp(num(convCfg[@"gainDb"]), -24.0, 12.0);
+            if (conv) {
+                NSDictionary *attrs = [[NSFileManager defaultManager] attributesOfItemAtPath:irPath error:nil];
+                key += std::string("|ir|") + irPath.UTF8String + "|" + std::to_string(irGain) + "|" + std::to_string([attrs.fileModificationDate timeIntervalSince1970]);
+            }
+            std::lock_guard<std::mutex> lock(km);
+            if (key != kKey) {
+                std::vector<double> fir, irL, irR;
+                if (lin) fir = pro::linearPhase([&](double f) { double m = 1; for (NSDictionary *b : lrBands) m *= pro::analogMagnitude(bandType(b).UTF8String, num(b[@"fc"], 1000), num(b[@"gain"]), num(b[@"q"]), f); return m; }, rate, pro::linearPhaseTaps(rate));
+                if (conv && loadIr(irPath, rate, irL, irR)) { const double k = pow(10, irGain/20); for (auto &x : irL) x *= k; for (auto &x : irR) x *= k; }
+                std::shared_ptr<pro::Kernel> kern; double boost = 0;
+                if (!fir.empty() || !irL.empty()) {
+                    const auto kl = irL.empty() ? fir : fir.empty() ? irL : pro::convolve(fir, irL, pro::MaxTaps);
+                    const auto kr = irR.empty() ? fir : fir.empty() ? irR : pro::convolve(fir, irR, pro::MaxTaps);
+                    kern = pro::Kernel::fromTaps(kl, kr, rate, fir.empty() ? 0 : int(fir.size() / 2));
+                    if (!irL.empty()) boost = std::max(pro::peakDb(irL), pro::peakDb(irR));
+                }
+                kKey = key; kLast = kern; kBoost = boost;
+            }
+            kernel = kLast; irBoost = kBoost;
+        }
+        NSDictionary *compCfg = dictOf(cfg[@"comp"]);
+        if (flag(compCfg[@"on"])) {
+            double bands[3][3] = {{-20, 2, 0}, {-20, 2, 0}, {-20, 2, 0}}; NSArray *list = listOf(compCfg[@"bands"]);
+            for (NSUInteger i = 0; i < 3 && i < list.count; ++i) { NSDictionary *cb = dictOf(list[i]); bands[i][0] = num(cb[@"thr"], -20); bands[i][1] = num(cb[@"ratio"], 2); bands[i][2] = num(cb[@"gain"]); }
+            comp = pro::CompParams::build(num(compCfg[@"lo"], 200), num(compCfg[@"hi"], 4000), num(compCfg[@"attack"], 10), num(compCfg[@"release"], 150), bands, rate);
+        }
+        if ((eq || loud || kernel || comp) && flag(cfg[@"autoPreamp"])) {
+            // the worst path counts: the LR bands with the L, R, mid or side ones, plus the IR's peak and the compressor's makeup
             preDb = 0; double boost = 0;
-            for (int i = 0; i <= 240; ++i) { double f = 20*pow(1000, i/240.0); if (f >= rate*0.49) break;
-                double m = 1; for (const auto &b : filters) m *= b.magnitude(f, rate); boost = std::max(boost, 20*log10(m)); }
+            for (const auto *extra : {&fl, &fr, &fm, &fs})
+                for (int i = 0; i <= 240; ++i) { double f = 20*pow(1000, i/240.0); if (f >= rate*0.49) break;
+                    double m = 1; for (const auto &b : lrIir) m *= b.magnitude(f, rate); for (const auto &b : *extra) m *= b.magnitude(f, rate); boost = std::max(boost, 20*log10(m)); }
+            boost += std::max(0.0, irBoost);
+            if (comp) boost += std::max({0.0, comp->makeup[0], comp->makeup[1], comp->makeup[2]});
             if (boost > 0) limit = pow(10, -(boost+0.1)/20);
         }
         pre = pow(10, preDb/20); double bal = std::clamp(num(cfg[@"balance"]), -1.0, 1.0);
@@ -527,10 +602,13 @@ struct Graph {
         const size_t nl = size_t(llround(std::clamp(num(cfg[@"delayL"]), 0.0, 20.0) * rate / 1000)), nr = size_t(llround(std::clamp(num(cfg[@"delayR"]), 0.0, 20.0) * rate / 1000));
         dlL.assign(nl, 0.0); dlR.assign(nr, 0.0);
         // the limiter alone changes nothing below full scale, so it does not make the stage active (bit-perfect stays)
-        active = !filters.empty() || cf || preDb != 0 || bal != 0 || invert || mono || std::abs(width - 1) > 1e-9 || swap || nl || nr;
+        active = !filters.empty() || !fl.empty() || !fr.empty() || !fm.empty() || !fs.empty() || kernel || comp || cf || preDb != 0 || bal != 0 || invert || mono || std::abs(width - 1) > 1e-9 || swap || nl || nr;
     }
     void run(double &l, double &r) {
         l *= pre; r *= pre; for (auto &b : filters) b.run(l, r);
+        for (auto &b : fl) b.runOne(l);
+        for (auto &b : fr) b.runOne(r);
+        if (!fm.empty() || !fs.empty()) { double m = (l+r)*0.5, sd = (l-r)*0.5; for (auto &b : fm) b.runOne(m); for (auto &b : fs) b.runOne(sd); l = m+sd; r = m-sd; }
         if (cf) { loL=a0lo*l+b1lo*loL; loR=a0lo*r+b1lo*loR; hiL=a0hi*l+a1hi*inL+b1hi*hiL; hiR=a0hi*r+a1hi*inR+b1hi*hiR;
             inL=l; inR=r; l=(hiL+loR)*cfgain; r=(hiR+loL)*cfgain; }
         if (mono) { l = r = (l+r)*0.5; }
@@ -618,6 +696,12 @@ class Engine {
     double lim = 1, limRel = 1 - exp(-1 / (0.06 * 48000));   // the limiter's gain (IOProc only)
     // ── processing: the graph is swapped atomically; gain and ramp belong to the IO thread while IO runs ──
     NSDictionary *dspCfg = nil; std::unique_ptr<Graph> graphOwned; std::atomic<Graph *> graph{nullptr};
+    // convolution and the compressor outlive graph swaps (IO thread). Kernels and settings of replaced graphs are kept
+    // until the IO thread no longer uses them: it says which ones it holds after every callback, and it only ever takes
+    // new ones from the current graph, so one held by neither is safe to free (sweep(), command thread).
+    pro::Convolver conv; pro::Compressor compr; Graph *seenGraph = nullptr;
+    std::atomic<const pro::Kernel *> convUsing[2] = {}; std::atomic<const pro::CompParams *> compUsing{nullptr};
+    std::vector<std::shared_ptr<pro::Kernel>> retiredKernels; std::vector<std::shared_ptr<pro::CompParams>> retiredComps;
     double gain = 1, ramp = 0;
     std::atomic<double> target{1}; std::atomic<bool> instantGain{false}, gainUnity{true};
 
@@ -716,18 +800,24 @@ class Engine {
             return noErr;
         }
         Graph *g = graph.load(std::memory_order_acquire);
+        if (g != seenGraph) { seenGraph = g; conv.setKernel(g->kernel.get()); compr.set(g->comp.get()); }
+        struct Held { Engine *e; ~Held() { e->convUsing[0].store(e->conv.k, std::memory_order_release); e->convUsing[1].store(e->conv.prev, std::memory_order_release);
+            e->compUsing.store(e->compr.p, std::memory_order_release); } } held{this};
         if (instantGain.exchange(false)) gain = std::min(target.load(), g->limit);
         const double goal = std::min(target.load(), g->limit);
         double pl = 0, pr = 0; bool missed = false;
         int32_t chunk[512];
         auto write = [&](size_t at, size_t n, double rg) {
-            const bool exact = !ov && !g->active && rg == 1 && gain == 1 && goal == 1;
+            const bool exact = !ov && !g->active && !conv.running() && !compr.running() && rg == 1 && gain == 1 && goal == 1;
             for (size_t i = 0; i < n; ++i) {
                 int32_t l = chunk[2 * i], r = chunk[2 * i + 1];
                 if (!exact) {
                     if (gain != goal) { gain += (goal - gain) * ramp; if (std::abs(gain - goal) < 1e-7) gain = goal; }
                     double dl = double(l) / 2147483648.0 * rg, dr = double(r) / 2147483648.0 * rg;
-                    g->run(dl, dr); dl *= gain; dr *= gain;
+                    g->run(dl, dr);
+                    if (conv.running()) conv.process(dl, dr);
+                    if (compr.running()) compr.process(dl, dr);
+                    dl *= gain; dr *= gain;
                     if (g->limiter) {   // −1 dBFS: down at once, back up with ~60 ms
                         if (lim < 1) { lim += (1 - lim) * limRel; if (lim > 0.999999) lim = 1; }   // never past the ceiling below
                         const double pk = std::max(std::abs(dl), std::abs(dr));
@@ -878,7 +968,17 @@ class Engine {
     void dropDecks() { current.store(nullptr); queued.store(nullptr); collect(); ended = false; drained.store(false); }
     void setGraph() {
         auto g = std::make_unique<Graph>(dspCfg, rate > 0 ? rate : 48000);
-        graph.store(g.get()); quiesce(); graphOwned = std::move(g);
+        graph.store(g.get()); quiesce();
+        if (graphOwned) { if (graphOwned->kernel) retiredKernels.push_back(graphOwned->kernel); if (graphOwned->comp) retiredComps.push_back(graphOwned->comp); }
+        graphOwned = std::move(g); sweep();
+    }
+    void sweep() {
+        const pro::Kernel *a = convUsing[0].load(std::memory_order_acquire), *b = convUsing[1].load(std::memory_order_acquire);
+        const pro::CompParams *c = compUsing.load(std::memory_order_acquire);
+        retiredKernels.erase(std::remove_if(retiredKernels.begin(), retiredKernels.end(), [&](const std::shared_ptr<pro::Kernel> &k) {
+            return k != graphOwned->kernel && k.get() != a && k.get() != b; }), retiredKernels.end());
+        retiredComps.erase(std::remove_if(retiredComps.begin(), retiredComps.end(), [&](const std::shared_ptr<pro::CompParams> &p) {
+            return p != graphOwned->comp && p.get() != c; }), retiredComps.end());
     }
     // The output rate changed: the current deck is reopened at its place at the new rate. The preloaded one is dropped
     // (the app preloads again). Called with the IO silent (not armed) or stopped.
@@ -1538,6 +1638,7 @@ public:
     void tick(bool force = false) {
         try {
             Busy busy("device events");
+            if (!retiredKernels.empty() || !retiredComps.empty()) sweep();
             bool list = listChanged.exchange(false);
             if (list) emit(@{@"e":@"devicechange"});
             if (defaultMoved.exchange(false)) { defaultPending = true; defaultDue = Clock::now() + std::chrono::milliseconds(300); emit(@{@"e":@"devicechange"}); }

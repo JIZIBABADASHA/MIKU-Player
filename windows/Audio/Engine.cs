@@ -1066,6 +1066,8 @@ public sealed class AudioEngine : IAudioEngine
         if (d.Crossfeed.On) parts.Add("Crossfeed");
         if (Math.Abs(d.Balance) > 0.001) parts.Add("平衡");
         if (d.LoudnessOn && d.Loudness > 0) parts.Add("響度補償");
+        if (d.Conv?.On == true && !string.IsNullOrEmpty(d.Conv.Path)) parts.Add("卷積");
+        if (d.Comp?.On == true) parts.Add("多段壓縮");
         if (d.Mono) parts.Add("單聲道");
         else if (Math.Abs(d.Width - 100) > 0.5) parts.Add("立體聲寬度");
         if (d.Swap) parts.Add("左右互換");
@@ -1320,10 +1322,12 @@ public sealed class AudioEngine : IAudioEngine
             {
                 var on = d.Bands.Where(b => b.On && !Biquad.IsIdentity(b)).ToList();
                 var lines = new List<string> { "前級：" + (d.AutoPreamp ? "自動" : Db(Math.Min(0, d.PreampDb))) };
-                lines.AddRange(on.Select(b => (b.Type ?? "PK").ToUpperInvariant() is "LP" or "HP"
+                static string ChName(string c) => (c ?? "LR").ToUpperInvariant() switch { "L" => "（左）", "R" => "（右）", "M" => "（中央）", "S" => "（兩側）", _ => "" };
+                lines.AddRange(on.Select(b => ((b.Type ?? "PK").ToUpperInvariant() is "LP" or "HP"
                     ? $"{BandName(b.Type)} {Hz(b.Fc)} · Q {b.Q.ToString("0.##", CultureInfo.InvariantCulture)}"
-                    : $"{BandName(b.Type)} {Hz(b.Fc)} · {Db(b.Gain)} · Q {b.Q.ToString("0.##", CultureInfo.InvariantCulture)}"));
-                dsp.Add("EQ", $"{on.Count} 段" + (string.IsNullOrEmpty(d.PresetName) ? "" : " · " + d.PresetName), true, lines.ToArray());
+                    : $"{BandName(b.Type)} {Hz(b.Fc)} · {Db(b.Gain)} · Q {b.Q.ToString("0.##", CultureInfo.InvariantCulture)}") + ChName(b.Ch)));
+                if (d.LinPhase) lines.Insert(1, "線性相位（FIR，延遲約 " + Math.Round(1000.0 * (ConvKernel.LinearPhaseTaps(plan.Rate) / 2 + ConvKernel.BlockFor(plan.Rate)) / plan.Rate) + " ms）");
+                dsp.Add("EQ", $"{on.Count} 段" + (d.LinPhase ? " · 線性相位" : "") + (string.IsNullOrEmpty(d.PresetName) ? "" : " · " + d.PresetName), true, lines.ToArray());
             }
             if (d.Enabled && d.Crossfeed.On)
                 dsp.Add("Crossfeed", $"{Hz(d.Crossfeed.Fc)} · {d.Crossfeed.Feed.ToString("0.0", CultureInfo.InvariantCulture)} dB", true,
@@ -1338,13 +1342,20 @@ public sealed class AudioEngine : IAudioEngine
             if (d.Enabled && d.Swap) dsp.Add("左右互換", "左右聲道對調", true);
             if (d.Enabled && (d.DelayL > 0.01 || d.DelayR > 0.01))
                 dsp.Add("聲道延遲", $"左 {d.DelayL.ToString("0.0", CultureInfo.InvariantCulture)} ms · 右 {d.DelayR.ToString("0.0", CultureInfo.InvariantCulture)} ms", true);
+            if (d.Enabled && d.Conv?.On == true && !string.IsNullOrEmpty(d.Conv.Path))
+                dsp.Add("卷積", string.IsNullOrEmpty(d.Conv.Name) ? "脈衝響應" : d.Conv.Name, true, "分段 FFT 卷積（64-bit）",
+                    "增益：" + Db(d.Conv.GainDb), System.IO.File.Exists(d.Conv.Path) ? null : "找不到檔案，沒有作用");
+            if (d.Enabled && d.Comp?.On == true)
+                dsp.Add("多段壓縮", $"3 段 · {Hz(d.Comp.Lo)} / {Hz(d.Comp.Hi)}", true,
+                    $"分頻：Linkwitz-Riley 24 dB/oct，{Hz(d.Comp.Lo)}、{Hz(d.Comp.Hi)}",
+                    $"起音 {d.Comp.Attack.ToString("0", CultureInfo.InvariantCulture)} ms · 釋放 {d.Comp.Release.ToString("0", CultureInfo.InvariantCulture)} ms");
             if (d.Enabled && d.Limiter) dsp.Add("限制器", "−1 dBFS", true, "峰值超過 −1 dBFS 時柔和壓下，不硬削波");
             if (gain != 1)
                 dsp.Add("音量", _s.Muted ? "靜音" : "數位音量 " + Db(_s.VolumeDb), true, "64-bit 浮點運算");
 
             // the conversion to the device format: TPDF dither when the samples were changed (the DSP did not pass them through)
             bool changed = gain != 1 || (d.Enabled && (eq || d.Crossfeed.On || Math.Abs(d.Balance) > 0.001 || d.Invert || d.Mono
-                                                       || (d.LoudnessOn && d.Loudness > 0) || Math.Abs(d.Width - 100) > 0.5 || d.Swap || d.DelayL > 0.01 || d.DelayR > 0.01
+                                                       || (d.LoudnessOn && d.Loudness > 0) || d.Conv?.On == true || d.Comp?.On == true || Math.Abs(d.Width - 100) > 0.5 || d.Swap || d.DelayL > 0.01 || d.DelayR > 0.01
                                                        || (!d.AutoPreamp && Math.Abs(d.PreampDb) > 1e-9)));
             if (plan.Format is SampleFormat.Int16 or SampleFormat.Int24 or SampleFormat.Int32Valid24 && changed)
                 dsp.Add("量化", $"TPDF 抖動 → {outBits}-bit", true, $"從 64-bit 浮點量化到裝置的 {outBits}-bit，加 TPDF 抖動");
