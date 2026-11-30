@@ -2,9 +2,16 @@
 #include "prodsp.h"
 
 #include <atomic>
-#include <fstream>
 #include <iterator>
+#include <cstdio>
 #include <sys/stat.h>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 
 #include "prodsp_math.h"
 
@@ -335,30 +342,71 @@ void response(const double *c, double f, double rate, double &re, double &im) {
     re = (nr * dr + ni * di) / d; im = (ni * dr - nr * di) / d;
 }
 
-bool load_ir(const std::string &path, double rate, std::vector<double> &l, std::vector<double> &r, int &offset, std::string &err) {
-    static std::mutex m;
-    static std::map<std::string, std::tuple<std::vector<double>, std::vector<double>, int>> cache;
-    struct stat st{};
-    if (stat(path.c_str(), &st) != 0) { err = "IR file not found"; return false; }
-    if (st.st_size > 64ll * 1024 * 1024) { err = "IR file larger than 64 MB"; return false; }   // limit before reading
-    const std::string key = path + "|" + std::to_string((long long)st.st_mtime) + "|" + std::to_string((long long)st.st_size) + "|" + std::to_string(rate);
-    { std::lock_guard<std::mutex> lock(m); auto it = cache.find(key); if (it != cache.end()) { std::tie(l, r, offset) = it->second; return true; } }
-    std::ifstream f(path, std::ios::binary);
-    if (!f) { err = "IR file cannot be opened"; return false; }
-    std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-    std::vector<std::vector<double>> ch; int src = 0;
-    if (!readWav(bytes, ch, src) || ch.empty()) { err = "not a readable WAV file"; return false; }
+// an IR's channels at its own rate -> at most MaxTaps taps per channel at the stream's rate, and the resampler's offset
+void prepare_ir(std::vector<std::vector<double>> &ch, double src, double rate, std::vector<double> &l, std::vector<double> &r, int &offset) {
     // limit the length at the source rate first, so the resampler never makes more than the kernel can hold
-    const size_t maxSrc = size_t(std::ceil(MaxTaps * double(src) / rate));
+    const size_t maxSrc = size_t(std::ceil(MaxTaps * src / rate));
     for (auto &c : ch) if (c.size() > maxSrc) c.resize(maxSrc);
     l = ch[0]; r = ch.size() > 1 ? ch[1] : ch[0]; offset = 0;
     if (std::abs(src - rate) > 0.5) { l = resample(l, src, rate, &offset); r = ch.size() > 1 ? resample(r, src, rate) : l; }
     if (l.size() > size_t(MaxTaps)) l.resize(MaxTaps);
     if (r.size() > size_t(MaxTaps)) r.resize(MaxTaps);
-    std::lock_guard<std::mutex> lock(m);
+}
+
+#ifndef PRODSP_NO_FILES
+// files by UTF-8 path (on Windows through the UTF-16 API: a Chinese file name opens whatever the code page)
+#ifdef _WIN32
+std::wstring widen(const char *u) {
+    const int n = MultiByteToWideChar(CP_UTF8, 0, u, -1, nullptr, 0);
+    std::wstring w(size_t(n > 0 ? n : 1), L'\0');
+    if (n > 0) MultiByteToWideChar(CP_UTF8, 0, u, -1, &w[0], n);
+    return w;
+}
+bool file_info(const char *path, long long &size, long long &mtime) {
+    struct _stat64 st{};
+    if (_wstat64(widen(path).c_str(), &st) != 0) return false;
+    size = st.st_size; mtime = st.st_mtime; return true;
+}
+FILE *file_open(const char *path) { return _wfopen(widen(path).c_str(), L"rb"); }
+#else
+bool file_info(const char *path, long long &size, long long &mtime) {
+    struct stat st{};
+    if (stat(path, &st) != 0) return false;
+    size = st.st_size; mtime = st.st_mtime; return true;
+}
+FILE *file_open(const char *path) { return std::fopen(path, "rb"); }
+#endif
+
+bool load_ir(const std::string &path, double rate, std::vector<double> &l, std::vector<double> &r, int &offset, std::string &err) {
+    static Mutex m;
+    static std::map<std::string, std::tuple<std::vector<double>, std::vector<double>, int>> cache;
+    long long size = 0, mtime = 0;
+    if (!file_info(path.c_str(), size, mtime)) { err = "IR file not found"; return false; }
+    if (size > 64ll * 1024 * 1024) { err = "IR file larger than 64 MB"; return false; }   // limit before reading
+    const std::string key = path + "|" + std::to_string(mtime) + "|" + std::to_string(size) + "|" + std::to_string(rate);
+    { Guard lock(m); auto it = cache.find(key); if (it != cache.end()) { std::tie(l, r, offset) = it->second; return true; } }
+    FILE *f = file_open(path.c_str());
+    if (!f) { err = "IR file cannot be opened"; return false; }
+    std::vector<uint8_t> bytes(static_cast<size_t>(size));
+    const size_t got = bytes.empty() ? 0 : std::fread(bytes.data(), 1, bytes.size(), f);
+    std::fclose(f);
+    bytes.resize(got);
+    std::vector<std::vector<double>> ch; int src = 0;
+    if (!readWav(bytes, ch, src) || ch.empty()) { err = "not a readable WAV file"; return false; }
+    prepare_ir(ch, src, rate, l, r, offset);
+    Guard lock(m);
     if (cache.size() > 8) cache.clear();
     cache[key] = {l, r, offset};
     return true;
+}
+#endif
+
+// an IR handed over as samples (Web Audio decodes the file itself)
+std::string ir_mem_key(const prodsp_config &c) {
+    uint64_t h = 1469598103934665603ull;
+    const size_t n = size_t(c.ir_frames) * size_t(c.ir_channels);
+    for (size_t i = 0; i < n; i += 7) { uint32_t v; std::memcpy(&v, &c.ir_samples[i], 4); h = (h ^ v) * 1099511628211ull; }
+    return "|irmem|" + std::to_string(c.ir_frames) + "," + std::to_string(c.ir_channels) + "," + std::to_string(c.ir_rate) + "," + std::to_string(h);
 }
 
 }  // namespace
@@ -386,6 +434,8 @@ struct prodsp {
     std::shared_ptr<const Kernel> kernel;
     std::shared_ptr<ConvState> spare;
     double kernel_peak = 0.0;
+    bool kernel_ir = false;          // the kernel holds the IR (it loaded)
+    std::string kernel_error;        // why the IR did not load, for the same key next time
     struct Kept { std::shared_ptr<const Kernel> k; uint64_t seq; };
     std::vector<Kept> kept;
     uint64_t seq = 0;
@@ -396,6 +446,7 @@ struct prodsp {
     Sec cur[4][kMaxBands]{}, step[4][kMaxBands]{}, target[4][kMaxBands]{}, old[4][kMaxBands]{};
     double z[4][kMaxBands][2]{}, oz[4][kMaxBands][2]{};
     int glide = 0, xfade = 0, ramp = 960, fade10 = 480, fade5 = 240;
+    bool bands_pending = false;   // a band change waits for the running crossfade
     double pre = 1.0, pre_target = 1.0, pre_step = 0.0;
     int pre_left = 0;
     bool identity = true;
@@ -405,6 +456,7 @@ struct prodsp {
     int cap = 0, w = 0;
     int64_t clock = 0, due = 0;   // frames processed; when the newest kernel's change reaches the output
     int d = kFloor, d_old = kFloor, conv_e = 0;
+    int conv_lag = 0;             // inputs the convolver still has to catch up on (history fed while muted)
     int mute = 0;                 // 0 none, 1 fading out, 2 silent while the new delay fills, 3 fading in
     double mute_g = 1.0;
     int64_t hold = 0;
@@ -425,22 +477,27 @@ void sweep(prodsp *p) {
         return k.seq < taken && k.k.get() != a && k.k.get() != b && k.k.get() != c && k.k != p->kernel; }), p->kept.end());
 }
 
-void adopt(prodsp *p, const Built &b, bool jump) {
+// the bands of b: glide to new values, crossfade to a new set; a change during a crossfade waits for its end (then
+// the newest settings apply), so a running crossfade is never replaced
+void adopt_bands(prodsp *p, const Built &b, bool jump) {
     const bool same = std::equal(std::begin(p->n), std::end(p->n), std::begin(b.n));
     const int total = p->n[0] + p->n[1] + p->n[2] + p->n[3], btotal = b.n[0] + b.n[1] + b.n[2] + b.n[3];
-    if (jump || (total == 0 && btotal == 0)) {
+    p->bands_pending = false;
+    if (jump || (total == 0 && btotal == 0 && p->xfade == 0)) {
         std::copy(std::begin(b.n), std::end(b.n), p->n);
         for (int g = 0; g < 4; ++g) std::copy(b.sec[g], b.sec[g] + kMaxBands, p->cur[g]);
         p->glide = p->xfade = 0;
-    } else if (same && p->xfade == 0) {
+    } else if (p->xfade > 0) {
+        p->bands_pending = true;
+    } else if (same) {   // from where the filters are now (also mid-glide) to the new values
         for (int g = 0; g < 4; ++g)
             for (int k = 0; k < p->n[g]; ++k) {
                 p->target[g][k] = b.sec[g][k];
                 for (int c = 0; c < 5; ++c) p->step[g][k].c[c] = (b.sec[g][k].c[c] - p->cur[g][k].c[c]) / p->ramp;
             }
         p->glide = p->ramp;
-    } else {
-        if (p->glide) { for (int g = 0; g < 4; ++g) std::copy(p->target[g], p->target[g] + p->n[g], p->cur[g]); p->glide = 0; }
+    } else {   // the filters as they run now (also mid-glide) fade out, the new set fades in
+        p->glide = 0;
         std::copy(std::begin(p->n), std::end(p->n), p->old_n);
         std::memcpy(p->old, p->cur, sizeof p->old); std::memcpy(p->oz, p->z, sizeof p->oz);
         std::copy(std::begin(b.n), std::end(b.n), p->n);
@@ -448,6 +505,10 @@ void adopt(prodsp *p, const Built &b, bool jump) {
         std::memset(p->z, 0, sizeof p->z);
         p->xfade = p->ramp;
     }
+}
+
+void adopt(prodsp *p, const Built &b, bool jump) {
+    adopt_bands(p, b, jump);
     p->pre_target = b.pre;
     if (jump) { p->pre = p->pre_target; p->pre_left = 0; }
     else if (p->pre != p->pre_target) { p->pre_left = p->ramp; p->pre_step = (p->pre_target - p->pre) / p->ramp; }
@@ -462,10 +523,13 @@ void adopt(prodsp *p, const Built &b, bool jump) {
     p->taken_seq.store(b.seq, std::memory_order_release);
 }
 
-bool start_conv(prodsp *p, const Kernel *k) {
+// prime: feed the convolver the history its FIR needs (from the ring, faster than real time) so that its output is
+// settled when the muted transition ends
+bool start_conv(prodsp *p, const Kernel *k, bool prime = false) {
     if (!p->conv.fits(k) && !(p->want_spare && p->want_spare->fits(*k))) return false;
     p->conv.start(k, *p->want_spare);
     p->conv_e = p->d - k->latency;
+    p->conv_lag = prime ? std::max(0, std::min(B0 + k->need, p->cap - 2 - p->max_frames - p->conv_e)) : 0;
     return true;
 }
 
@@ -486,12 +550,12 @@ inline void control(prodsp *p) {
                 p->mute_g = 0; p->mute = 2; p->hold = 0;
                 p->d_old = p->d; p->d = target_delay(K);
                 c.stop(); p->wet = 0;
-                if (K && start_conv(p, K)) p->wet = 1;
+                if (K && start_conv(p, K, true)) p->wet = 1;
             }
         } else if (p->mute == 2) {
             ++p->hold;
-            const int64_t settle = c.k ? B0 + std::min<int64_t>(c.k->need, int64_t(0.4 * p->rate)) : 0;
-            if (p->hold >= p->d - p->d_old && c.n >= settle) p->mute = 3;
+            // exactly as long as the delay grew (the content goes on where it stopped), once the convolver caught up
+            if (p->hold >= p->d - p->d_old && p->conv_lag == 0) p->mute = 3;
         } else if ((p->mute_g += 1.0 / p->fade5) >= 1) { p->mute_g = 1; p->mute = 0; }
         return;
     }
@@ -501,7 +565,7 @@ inline void control(prodsp *p) {
         return;
     }
     if (c.k && (c.k == K || c.kn == K)) {
-        if (c.ready() && p->clock >= p->due && p->wet < 1) p->wet = std::min(1.0, p->wet + step);
+        if (c.ready() && p->conv_lag == 0 && p->clock >= p->due && p->wet < 1) p->wet = std::min(1.0, p->wet + step);
         return;
     }
     if (c.k) {
@@ -541,7 +605,7 @@ prodsp *prodsp_create(double rate, int max_frames) {
     p->fade10 = std::max(1, int(std::lround(0.01 * rate)));
     p->fade5 = std::max(1, int(std::lround(0.005 * rate)));
     // the longest delay: the floor, half the linear-phase FIR, a larger resampling offset
-    p->cap = kFloor + linearPhaseTaps(rate) / 2 + 1024 + 16;
+    p->cap = kFloor + linearPhaseTaps(rate) + 1024 + p->max_frames + 16;   // (a whole FIR of history for priming)
     p->ry.assign(2 * size_t(p->cap), 0.0); p->rx.assign(2 * size_t(p->cap), 0.0);
     return p;
 }
@@ -563,7 +627,12 @@ int prodsp_configure(prodsp *p, const prodsp_config *c, char *err, int err_len) 
     }
     // the kernel: the linear-phase bands and / or the impulse response. The last one is kept while only other
     // settings change (building one takes tens of ms); the IR's gain is a gain on the wet signal, not in it.
-    const bool conv = cfg.ir_path && *cfg.ir_path;
+    const bool mem = cfg.ir_samples && cfg.ir_frames > 0 && cfg.ir_channels > 0 && cfg.ir_rate > 0;
+#ifdef PRODSP_NO_FILES
+    const bool conv = mem;
+#else
+    const bool conv = mem || (cfg.ir_path && *cfg.ir_path);
+#endif
     const double ir_gain = clean(cfg.ir_gain_db, -24.0, 12.0, 0.0);
     std::string key;
     if (cfg.n_linear > 0 || conv) {
@@ -574,15 +643,18 @@ int prodsp_configure(prodsp *p, const prodsp_config *c, char *err, int err_len) 
             std::snprintf(buf, sizeof buf, "|%d,%.17g,%.17g,%.17g", x.type, x.freq, x.gain_db, x.q);
             key += buf;
         }
-        if (conv) {
-            struct stat st{};
-            const bool ok = stat(cfg.ir_path, &st) == 0;
-            key += std::string("|ir|") + cfg.ir_path + "|" + (ok ? std::to_string((long long)st.st_mtime) + "," + std::to_string((long long)st.st_size) : "-");
+        if (mem) key += ir_mem_key(cfg);
+#ifndef PRODSP_NO_FILES
+        else if (conv) {
+            long long size = 0, mtime = 0;
+            const bool ok = file_info(cfg.ir_path, size, mtime);
+            key += std::string("|ir|") + cfg.ir_path + "|" + (ok ? std::to_string(mtime) + "," + std::to_string(size) : "-");
         }
+#endif
     }
-    bool have_ir = false;
+    bool have_ir;
     if (key != p->kernel_key) {
-        p->kernel_key = key; p->kernel.reset(); p->spare.reset(); p->kernel_peak = 0.0;
+        p->kernel_key = key; p->kernel.reset(); p->spare.reset(); p->kernel_peak = 0.0; p->kernel_ir = false; p->kernel_error.clear();
         if (!key.empty()) {
             std::vector<double> fir, irl, irr;
             if (cfg.n_linear > 0) {
@@ -591,22 +663,35 @@ int prodsp_configure(prodsp *p, const prodsp_config *c, char *err, int err_len) 
                                   rate, linearPhaseTaps(rate));
             }
             int offset = 0;
-            if (conv) load_ir(cfg.ir_path, rate, irl, irr, offset, error);
+            if (mem) {
+                const int nc = std::min(cfg.ir_channels, 2);
+                const size_t frames = std::min<size_t>(size_t(cfg.ir_frames), 4 * size_t(MaxTaps));
+                auto ch = std::vector<std::vector<double>>(size_t(nc), std::vector<double>(frames));
+                for (size_t f = 0; f < frames; ++f)
+                    for (int c2 = 0; c2 < nc; ++c2) { const double v = cfg.ir_samples[f * size_t(cfg.ir_channels) + size_t(c2)]; ch[size_t(c2)][f] = std::isfinite(v) ? v : 0; }
+                prepare_ir(ch, cfg.ir_rate, rate, irl, irr, offset);
+            }
+#ifndef PRODSP_NO_FILES
+            else if (conv) load_ir(cfg.ir_path, rate, irl, irr, offset, error);
+#endif
             if (!fir.empty() || !irl.empty()) {
                 const auto kl = irl.empty() ? fir : fir.empty() ? irl : convolve(fir, irl, MaxTaps);
                 const auto kr = irr.empty() ? fir : fir.empty() ? irr : convolve(fir, irr, MaxTaps);
                 // the delay inside the kernel: half the FIR, and the resampler's offset (an identity IR at another rate)
                 const int half = fir.empty() ? 0 : int(fir.size() / 2);
                 auto k = Kernel::fromTaps(kl, kr, half + (irl.empty() ? 0 : offset), half);
+                k->need = fir.empty() ? 0 : energyNeed(fir);   // what a muted start primes: the FIR (an IR's tail builds up)
                 if (target_delay(k.get()) + 2 < p->cap) {
                     p->kernel = k;
                     p->spare = std::make_shared<ConvState>(*k);
                     p->kernel_peak = std::max(peakDb(kl), peakDb(kr));
+                    p->kernel_ir = !irl.empty();
                 } else error = "impulse response delay too long";
             }
         }
-    } else if (conv && p->kernel_key.find("|ir|") != std::string::npos && !p->kernel) error = "IR file could not be read";
-    have_ir = conv && p->kernel && error.empty();
+        p->kernel_error = error;
+    } else error = p->kernel_error;
+    have_ir = p->kernel && p->kernel_ir;
     b->kernel = p->kernel;
     b->spare = p->spare;
     b->wet_gain = have_ir ? std::pow(10, ir_gain / 20) : 1.0;
@@ -675,6 +760,7 @@ void prodsp_process(prodsp *p, double *buf, int frames) {
     const double step10 = 1.0 / p->fade10;
     for (int i = 0; i < frames; ++i) {
         control(p);
+        if (p->bands_pending && p->xfade == 0) if (const Built *c = p->box.current()) adopt_bands(p, *c, false);
         const double x0l = buf[2 * i], x0r = buf[2 * i + 1];
         double l = x0l, r = x0r;
         if (p->pre_left > 0) { if (--p->pre_left == 0) p->pre = p->pre_target; else p->pre += p->pre_step; }
@@ -712,7 +798,11 @@ void prodsp_process(prodsp *p, double *buf, int frames) {
         ring_read(p, p->ry, p->d, ol, orr);
         if (p->conv.k) {   // the convolver's input is the same signal, delayed so its output lines up with the dry one
             double wl, wr;
-            ring_read(p, p->ry, p->conv_e, wl, wr);
+            if (p->conv_lag > 0) {   // catching up: one or two older inputs first (two while the silence would end before)
+                const int extra = p->conv_lag > std::max<int64_t>(1, p->d - p->d_old - p->hold) ? 2 : 1;
+                for (int x = 0; x < extra && p->conv_lag > 0; ++x) { ring_read(p, p->ry, p->conv_e + p->conv_lag, wl, wr); p->conv.process(wl, wr); --p->conv_lag; }
+            }
+            ring_read(p, p->ry, p->conv_e + p->conv_lag, wl, wr);
             p->conv.process(wl, wr);
             if (p->wet_gain_left > 0) { if (--p->wet_gain_left == 0) p->wet_gain = p->wet_gain_target; else p->wet_gain += p->wet_gain_step; }
             if (p->wet > 0) { const double g = p->wet * p->wet_gain; ol = ol * (1 - p->wet) + wl * g; orr = orr * (1 - p->wet) + wr * g; }

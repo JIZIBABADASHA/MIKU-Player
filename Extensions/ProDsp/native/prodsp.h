@@ -65,6 +65,11 @@ typedef struct prodsp_config {
     double comp_lo, comp_hi, comp_attack_ms, comp_release_ms;
     double comp_thr_db[3], comp_ratio[3], comp_makeup_db[3];
     int auto_preamp;                /* take the stage's largest boost off before it */
+    /* added in the same ABI (a host with an older prodsp_config sets a smaller size): the IR as samples instead of a
+     * file (Web Audio decodes it itself); used when ir_frames > 0 */
+    const float *ir_samples;        /* interleaved */
+    int ir_frames, ir_channels;
+    double ir_rate;
 } prodsp_config;
 
 typedef struct prodsp prodsp;

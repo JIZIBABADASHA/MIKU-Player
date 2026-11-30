@@ -11,8 +11,20 @@
 #include <mutex>
 #include <string>
 #include <vector>
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
 
 namespace pro {
+
+// WebAssembly (Web Audio) runs on one thread: no locks there
+#if defined(__wasi__) || defined(__EMSCRIPTEN__)
+#define PRODSP_NO_FILES 1
+struct Mutex { void lock() {} void unlock() {} };
+#else
+using Mutex = std::mutex;
+#endif
+struct Guard { Mutex &m; explicit Guard(Mutex &x) : m(x) { m.lock(); } ~Guard() { m.unlock(); } Guard(const Guard &) = delete; };
 
 // In-place radix-2 complex FFT on separate re / im arrays. The tables are made off the audio thread.
 struct FftTables {
@@ -49,8 +61,8 @@ struct FftTables {
         }
     }
     static std::shared_ptr<const FftTables> get(int n) {
-        static std::mutex m; static std::map<int, std::shared_ptr<const FftTables>> cache;
-        std::lock_guard<std::mutex> lock(m);
+        static Mutex m; static std::map<int, std::shared_ptr<const FftTables>> cache;
+        Guard lock(m);
         auto &t = cache[n]; if (!t) t = std::make_shared<FftTables>(n); return t;
     }
 };
@@ -58,6 +70,14 @@ struct FftTables {
 constexpr int MaxTaps = 1 << 18;
 // taps of the linear-phase EQ for a rate: ~0.34 s (16384 at 48 kHz), a power of two
 inline int linearPhaseTaps(double rate) { int n = 4096; while (n < rate / 3) n <<= 1; return std::min(n, 131072); }
+
+// taps that hold all but 1e-6 of a response's energy
+inline int energyNeed(const std::vector<double> &h) {
+    double total = 0; for (double v : h) total += v * v;
+    double tail = 0;
+    for (size_t t = h.size(); t-- > 0;) { tail += h[t] * h[t]; if (tail > 1e-6 * total) return int(t + 1); }
+    return 0;
+}
 
 // The convolver's partitions (non-uniform, the same at every rate): stage s holds taps [T_s, T_s+1) in blocks
 // of B_s. A later stage starts at 2 B_s, so its work for a block can be spread over the B_s frames that follow
