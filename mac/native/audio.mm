@@ -489,7 +489,8 @@ static Biquad biquad(NSDictionary *b, double rate) {
     Biquad out; out.b0=b0/a0; out.b1=b1/a0; out.b2=b2/a0; out.a1=a1/a0; out.a2=a2/a0; return out;
 }
 struct Graph {
-    std::vector<Biquad> filters; double pre = 1, limit = 1, gl = 1, gr = 1; bool invert = false, mono = false, active = false, cf = false;
+    std::vector<Biquad> filters; double pre = 1, limit = 1, gl = 1, gr = 1, width = 1; bool invert = false, mono = false, swap = false, limiter = false, active = false, cf = false;
+    std::vector<double> dlL, dlR; size_t iL = 0, iR = 0;   // per-channel delay lines (speaker distance)
     double b1lo=0, a0lo=0, b1hi=0, a0hi=0, a1hi=0, cfgain=1, loL=0, loR=0, hiL=0, hiR=0, inL=0, inR=0;
     Graph(NSDictionary *cfg = nil, double rate = 48000) {
         if (!flag(cfg[@"enabled"]) || !(rate > 0)) return;
@@ -501,7 +502,13 @@ struct Graph {
             bool cut = [@[@"LP", @"LPQ", @"HP", @"HPQ"] containsObject:type];
             if (flag(b[@"on"]) && (cut || std::abs(num(b[@"gain"])) >= 1e-6)) filters.push_back(biquad(b, rate));
         }
-        if (eq && flag(cfg[@"autoPreamp"])) {
+        // loudness: a low and a high shelf, up to +8 dB at 100 Hz and +4 dB at 10 kHz (same as Dsp.cs LoudnessBands)
+        const bool loud = flag(cfg[@"loudnessOn"]); const double ls = std::clamp(num(cfg[@"loudness"], 50), 0.0, 100.0) / 100;
+        if (loud && ls > 0) {
+            filters.push_back(biquad(@{@"type":@"LSC", @"fc":@100, @"gain":@(8*ls), @"q":@0.7}, rate));
+            filters.push_back(biquad(@{@"type":@"HSC", @"fc":@10000, @"gain":@(4*ls), @"q":@0.7}, rate));
+        }
+        if ((eq || loud) && flag(cfg[@"autoPreamp"])) {
             preDb = 0; double boost = 0;
             for (int i = 0; i <= 240; ++i) { double f = 20*pow(1000, i/240.0); if (f >= rate*0.49) break;
                 double m = 1; for (const auto &b : filters) m *= b.magnitude(f, rate); boost = std::max(boost, 20*log10(m)); }
@@ -516,14 +523,22 @@ struct Graph {
             b1lo = exp(-2*M_PI*fc/rate); a0lo = gLo*(1-b1lo); b1hi = exp(-2*M_PI*fcHi/rate);
             a0hi = 1-gHi*(1-b1hi); a1hi = -b1hi; cfgain = 1/(1-gHi+gLo);
         }
-        active = !filters.empty() || cf || preDb != 0 || bal != 0 || invert || mono;
+        width = std::clamp(num(cfg[@"width"], 100), 0.0, 200.0) / 100; swap = flag(cfg[@"swap"]); limiter = flag(cfg[@"limiter"]);
+        const size_t nl = size_t(llround(std::clamp(num(cfg[@"delayL"]), 0.0, 20.0) * rate / 1000)), nr = size_t(llround(std::clamp(num(cfg[@"delayR"]), 0.0, 20.0) * rate / 1000));
+        dlL.assign(nl, 0.0); dlR.assign(nr, 0.0);
+        // the limiter alone changes nothing below full scale, so it does not make the stage active (bit-perfect stays)
+        active = !filters.empty() || cf || preDb != 0 || bal != 0 || invert || mono || std::abs(width - 1) > 1e-9 || swap || nl || nr;
     }
     void run(double &l, double &r) {
         l *= pre; r *= pre; for (auto &b : filters) b.run(l, r);
         if (cf) { loL=a0lo*l+b1lo*loL; loR=a0lo*r+b1lo*loR; hiL=a0hi*l+a1hi*inL+b1hi*hiL; hiR=a0hi*r+a1hi*inR+b1hi*hiR;
             inL=l; inR=r; l=(hiL+loR)*cfgain; r=(hiR+loL)*cfgain; }
         if (mono) { l = r = (l+r)*0.5; }
+        else if (width != 1) { const double m = (l+r)*0.5, sd = (l-r)*0.5*width; l = m+sd; r = m-sd; }
+        if (swap) std::swap(l, r);
         l *= gl; r *= gr; if (invert) { l=-l; r=-r; }
+        if (!dlL.empty()) { const double d = dlL[iL]; dlL[iL] = l; l = d; if (++iL == dlL.size()) iL = 0; }
+        if (!dlR.empty()) { const double d = dlR[iR]; dlR[iR] = r; r = d; if (++iR == dlR.size()) iR = 0; }
     }
 };
 
@@ -600,6 +615,7 @@ class Engine {
     bool quickPutBack = false;
     std::atomic<bool> ioReady{false}, drained{false}, shapeChanged{false}, deviceDirty{false}, defaultMoved{false}, listChanged{false};
     std::atomic<uint64_t> underruns{0}, clips{0}; std::atomic<double> peakL{0}, peakR{0};
+    double lim = 1, limRel = 1 - exp(-1 / (0.06 * 48000));   // the limiter's gain (IOProc only)
     // ── processing: the graph is swapped atomically; gain and ramp belong to the IO thread while IO runs ──
     NSDictionary *dspCfg = nil; std::unique_ptr<Graph> graphOwned; std::atomic<Graph *> graph{nullptr};
     double gain = 1, ramp = 0;
@@ -712,6 +728,12 @@ class Engine {
                     if (gain != goal) { gain += (goal - gain) * ramp; if (std::abs(gain - goal) < 1e-7) gain = goal; }
                     double dl = double(l) / 2147483648.0 * rg, dr = double(r) / 2147483648.0 * rg;
                     g->run(dl, dr); dl *= gain; dr *= gain;
+                    if (g->limiter) {   // −1 dBFS: down at once, back up with ~60 ms
+                        const double pk = std::max(std::abs(dl), std::abs(dr));
+                        if (pk * lim > 0.891) lim = 0.891 / pk;
+                        else if (lim < 1) { lim += (1 - lim) * limRel; if (lim > 0.999999) lim = 1; }
+                        dl *= lim; dr *= lim;
+                    }
                     if (ov) { const double v = ovNext(); dl = std::clamp(dl + v, -1.0, 0.9999999); dr = std::clamp(dr + v, -1.0, 0.9999999); }
                     if (!std::isfinite(dl)) dl = 0;
                     if (!std::isfinite(dr)) dr = 0;
@@ -871,7 +893,7 @@ class Engine {
             current.store(p);
         }
         collect();
-        setGraph(); ramp = 1 - exp(-1 / (0.025 * rate)); gain = std::min(target.load(), graph.load()->limit);
+        setGraph(); ramp = 1 - exp(-1 / (0.025 * rate)); limRel = 1 - exp(-1 / (0.06 * rate)); gain = std::min(target.load(), graph.load()->limit);
     }
 
     // ───────────── the output ─────────────
@@ -1377,7 +1399,7 @@ class Engine {
                 configureRate(want, bits, play);
                 if (!sameRate(fresh->rate, rate)) fresh = std::make_unique<Deck>(m, rate, pos);
                 if (!fresh->warm() && !(pos > 0)) throw std::runtime_error("FFmpeg 無法解碼這首歌的 PCM 資料");
-                setGraph(); ramp = 1 - exp(-1 / (0.025 * rate)); gain = std::min(target.load(), graph.load()->limit);
+                setGraph(); ramp = 1 - exp(-1 / (0.025 * rate)); limRel = 1 - exp(-1 / (0.06 * rate)); gain = std::min(target.load(), graph.load()->limit);
                 Deck *p = adopt(std::move(fresh));
                 current.store(p); announced = p; ended = false; drained.store(false); underruns.store(0); clips.store(0);
                 armIO();

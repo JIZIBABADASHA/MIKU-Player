@@ -219,7 +219,11 @@ class WebAudioEngine extends EventEmitter {
     if (n > 0) parts.push(d.presetName ? `EQ · ${d.presetName}` : `參數 EQ · ${n} 段`);
     if (d.crossfeed && d.crossfeed.on) parts.push('Crossfeed');
     if (Math.abs(d.balance || 0) > 0.001) parts.push('平衡');
+    if (d.loudnessOn && (d.loudness ?? 50) > 0) parts.push('響度補償');
     if (d.mono) parts.push('單聲道');
+    else if (Math.abs((d.width ?? 100) - 100) > 0.5) parts.push('立體聲寬度');
+    if (d.swap) parts.push('左右互換');
+    if ((d.delayL || 0) > 0.01 || (d.delayR || 0) > 0.01) parts.push('聲道延遲');
     if (d.invert) parts.push('反相');
     return parts.length ? parts.join(' · ') : null;
   }

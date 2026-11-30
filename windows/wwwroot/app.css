@@ -1788,7 +1788,7 @@ select.sel option { background: var(--surface-2); color: var(--text); }
 .dsp-card.off { opacity: .5; }
 .dsp-card h3 { margin: 0 0 10px; font-size: 14px; display: flex; align-items: center; gap: 10px; }
 .dsp-card h3 .grow { flex: 1; }
-.eq-graph { position: relative; height: 230px; margin: 0 -4px; border-radius: 10px; background: rgba(var(--shadow-rgb), calc(.18 * var(--sh))); overflow: hidden; }
+.eq-graph { position: relative; height: 210px; margin: 0 -4px; border-radius: 10px; background: rgba(var(--shadow-rgb), calc(.18 * var(--sh))); overflow: hidden; }
 .eq-graph canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .eq-handle { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; display: grid; place-items: center; font-size: 10.5px; font-weight: 700; color: var(--on-accent); background: var(--teal); box-shadow: 0 0 0 3px rgba(var(--bg-rgb), .6); cursor: grab; transition: transform .15s var(--spring), background .15s; z-index: 2; }
 .eq-handle:hover { transform: scale(1.15); }
@@ -1802,6 +1802,58 @@ select.sel option { background: var(--surface-2); color: var(--text); }
 .band-table input.inp, .band-table select.sel { height: 30px; width: 100%; padding: 0 8px; font-size: 12.5px; }
 .band-table select.sel { padding-right: 24px; background-position: right 6px center; }
 .band-table .n { color: var(--text-3); width: 26px; text-align: center; }
+/* DSP panel (dsp.js): status line, a switch per effect, then a card per effect with label | control | value rows */
+.dsp-status { margin: 0 10px 10px; padding: 10px 14px; border-radius: 12px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; background: rgba(var(--ink), .05); color: var(--text-2); }
+.dsp-status b { color: var(--text); font-weight: 650; }
+.dsp-status b::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; vertical-align: 1px; background: var(--text-3); }
+.dsp-status.on b::before { background: var(--teal); }
+.dsp-status span { flex: 1; min-width: 160px; }
+.dsp-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 0 10px 12px; }
+.chip.dsp-tile { height: 40px; border-radius: 12px; padding: 0 12px; gap: 10px; justify-content: flex-start; font-size: 13px; }
+.dsp-tile .switch { pointer-events: none; transform: scale(.8); margin-left: -4px; }
+.dsp-tile-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsp-card h3 { min-height: 24px; }
+#dsp .dsp-card.off { opacity: 1; }
+#dsp .dsp-card.off > :not(h3), #dsp .dsp-card.off h3 > :not(.switch) { opacity: .5; transition: opacity .3s; }
+.dsp-center { cursor: pointer; border-radius: 6px; }
+.dsp-center:hover { color: var(--teal-2); }
+.dsp-presets { margin-bottom: 10px; }
+.dsp-presets .chip { height: 28px; }
+.dsp-custom[disabled] { cursor: default; }
+.dsp-custom:not(.on) { display: none; }
+.dsp-hint { margin: 8px 2px 0; font-size: 12px; color: var(--text-3); }
+.dsp-clip { margin: 6px 2px 0; font-size: 12.5px; color: var(--pink-text); }
+.dsp-row { display: flex; align-items: center; gap: 12px; padding: 5px 0; min-height: 34px; }
+.dsp-row .grow { flex: 1; }
+.dsp-row .range { flex: 1; width: auto; min-width: 80px; }
+.dsp-row .v { min-width: 70px; text-align: right; color: var(--text-2); font-size: 12.5px; }
+.dsp-lbl { width: 76px; flex: none; color: var(--text-2); font-size: 13px; }
+.dsp-bandbar { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.dsp-preamp { flex-wrap: wrap; border-top: 1px solid var(--line); margin-top: 8px; padding-top: 10px; }
+.dsp-preamp .v { min-width: 120px; }
+.dsp-actions { flex-wrap: wrap; gap: 8px; }
+.dsp-band { margin-top: 4px; padding: 6px 10px 4px; border-radius: 10px; background: rgba(var(--ink), .03); }
+.dsp-band.off .range, .dsp-band.off .dsp-num, .dsp-band.off .dsp-types { opacity: .5; }
+.dsp-bandpick { display: flex; flex-wrap: wrap; gap: 6px; }
+.dsp-bandno { width: 30px; height: 30px; border-radius: 50%; font-size: 12px; font-weight: 700; color: var(--text-2); background: var(--surface-2); border: 1px solid var(--line-2); }
+.dsp-bandno:hover { color: var(--text); }
+.dsp-bandno.sel { background: var(--teal); border-color: var(--teal); color: var(--on-accent); }
+.dsp-bandno.off:not(.sel) { opacity: .5; text-decoration: line-through; }
+.dsp-types { flex-wrap: wrap; }
+.dsp-types button { padding: 0 10px; }
+.dsp-num { display: inline-flex; align-items: center; gap: 6px; flex: none; color: var(--text-3); font-size: 12px; }
+.dsp-num .inp { color: var(--text); width: 78px; height: 30px; padding: 0 8px; font-size: 12.5px; }
+.dsp-num span { width: 18px; }
+.dsp-opt { gap: 14px; }
+.dsp-opt-t { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.dsp-opt-n { font-size: 13px; color: var(--text); }
+.dsp-foot { margin: 2px 12px 4px; display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--text-3); }
+.band-head td { color: var(--text-3); font-size: 12px; }
+.dsp-ab { margin-left: auto; touch-action: none; user-select: none; }
+.dsp-ab.on { background: var(--teal); color: var(--on-accent); }
+.dsp-status.ab b::before { background: var(--text-3); }
+.dsp-dim { opacity: .45; }
+.dsp-sub { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; color: var(--text); }
 .kv { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
 .kv .k { width: 92px; color: var(--text-2); font-size: 13px; }
 .kv .v { width: 70px; text-align: right; color: var(--text-2); font-size: 12.5px; }

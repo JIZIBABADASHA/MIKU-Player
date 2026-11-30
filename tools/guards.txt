@@ -66,3 +66,14 @@ dsp-mono-M      | mac/native/audio.mm               | if \(mono\)
 dsp-mono-M2     | mac/app/engine/dsp-worklet.js     | if \(g\.mono\)
 dsp-mono-ui-W   | windows/wwwroot/dsp.js            | cfg\.mono
 dsp-mono-ui-M   | mac/app/wwwroot/dsp.js            | cfg\.mono
+dsp-panel-status-W | windows/wwwroot/dsp.js            | dsp-status
+dsp-panel-tiles-W  | windows/wwwroot/dsp.js            | dsp-tiles
+dsp-panel-list-W   | windows/wwwroot/dsp.js            | bandTable\(\)
+dsp-panel-ab-W     | windows/wwwroot/dsp.js            | enabled: false \}\)
+dsp-fx-W           | windows/Audio/Dsp.cs              | if \(Swap\)
+dsp-fx-W2          | windows/Audio/Dsp.cs              | LoudnessBands
+dsp-fx-W3          | windows/Audio/Dsp.cs              | LimitAt
+dsp-fx-M           | mac/native/audio.mm               | if \(g->limiter\)
+dsp-fx-M2          | mac/native/audio.mm               | std::swap\(l, r\)
+dsp-fx-M3          | mac/app/engine/dsp-worklet.js     | g\.width
+dsp-fx-M4          | mac/app/engine/dsp-worklet.js     | this\.limRel

@@ -129,16 +129,32 @@ sealed class DspGraph
     public double GainL = 1, GainR = 1;
     public bool Invert;
     public bool Mono;
+    public bool Swap;
+    public double Width = 1;
+    public bool Limiter;
+    // per-channel delay lines (speaker distance); empty when not delayed
+    double[] _dl = Array.Empty<double>(), _dr = Array.Empty<double>();
+    int _il, _ir;
     public bool Active;
+
+    /// <summary>The two loudness shelves for a strength of 0–100 %: up to +8 dB at 100 Hz and +4 dB at 10 kHz.</summary>
+    public static IEnumerable<EqBand> LoudnessBands(double strength)
+    {
+        double s = Math.Clamp(strength, 0, 100) / 100;
+        if (s <= 0) yield break;
+        yield return new EqBand { On = true, Type = "LSC", Fc = 100, Gain = 8 * s, Q = 0.7 };
+        yield return new EqBand { On = true, Type = "HSC", Fc = 10000, Gain = 4 * s, Q = 0.7 };
+    }
 
     public static DspGraph Build(DspConfig cfg, int rate)
     {
         var g = new DspGraph { Filters = Array.Empty<Biquad>() };
         if (cfg == null || !cfg.Enabled) return g;
         var bands = cfg.EqOn ? cfg.Bands.Where(b => b.On && !Biquad.IsIdentity(b)).ToList() : new List<EqBand>();
+        if (cfg.LoudnessOn) bands.AddRange(LoudnessBands(cfg.Loudness));
         g.Filters = bands.Select(b => Biquad.Create(b, rate)).ToArray();
         double pre = cfg.EqOn ? cfg.PreampDb : 0;
-        if (cfg.EqOn && cfg.AutoPreamp)
+        if (cfg.AutoPreamp && (cfg.EqOn || cfg.LoudnessOn))
         {
             // Automatic clipping protection works together with the volume: EQ boosts stay audible while the
             // digital volume leaves enough headroom, and the overall gain is only capped when it would clip.
@@ -153,7 +169,15 @@ sealed class DspGraph
         g.GainR = bal < 0 ? 1 + bal : 1;
         g.Invert = cfg.Invert;
         g.Mono = cfg.Mono;
-        g.Active = g.Filters.Length > 0 || g.Crossfeed != null || Math.Abs(pre) > 1e-9 || bal != 0 || g.Invert || g.Mono;
+        g.Width = Math.Clamp(cfg.Width, 0, 200) / 100;
+        g.Swap = cfg.Swap;
+        g.Limiter = cfg.Limiter;
+        int nl = (int)Math.Round(Math.Clamp(cfg.DelayL, 0, 20) * rate / 1000), nr = (int)Math.Round(Math.Clamp(cfg.DelayR, 0, 20) * rate / 1000);
+        if (nl > 0) g._dl = new double[nl];
+        if (nr > 0) g._dr = new double[nr];
+        // the limiter alone changes nothing below full scale, so it does not make the stage active (bit-perfect stays)
+        g.Active = g.Filters.Length > 0 || g.Crossfeed != null || Math.Abs(pre) > 1e-9 || bal != 0 || g.Invert || g.Mono
+                   || Math.Abs(g.Width - 1) > 1e-9 || g.Swap || nl > 0 || nr > 0;
         return g;
     }
 
@@ -164,12 +188,16 @@ sealed class DspGraph
         for (int i = 0; i < f.Length; i++) f[i].Process(ref l, ref r);
         Crossfeed?.Process(ref l, ref r);
         if (Mono) { l = r = (l + r) * 0.5; }
+        else if (Width != 1) { double m = (l + r) * 0.5, sd = (l - r) * 0.5 * Width; l = m + sd; r = m - sd; }
+        if (Swap) (l, r) = (r, l);
         l *= GainL; r *= GainR;
         if (Invert) { l = -l; r = -r; }
+        if (_dl.Length > 0) { double d = _dl[_il]; _dl[_il] = l; l = d; if (++_il == _dl.Length) _il = 0; }
+        if (_dr.Length > 0) { double d = _dr[_ir]; _dr[_ir] = r; r = d; if (++_ir == _dr.Length) _ir = 0; }
     }
 }
 
-/// <summary>Real-time DSP: EQ, crossfeed, mono, balance, smooth volume ramp, metering.</summary>
+/// <summary>Real-time DSP: EQ, loudness, crossfeed, mono / width, swap, balance, delay, smooth volume ramp, limiter, metering.</summary>
 public sealed class DspProcessor
 {
     readonly int _rate;
@@ -179,6 +207,10 @@ public sealed class DspProcessor
     const int FadeLength = 2048;
     double _gain = 1, _target = 1;
     readonly double _ramp;
+    // limiter: gain envelope, down at once, back up with ~60 ms
+    double _lim = 1;
+    readonly double _limRel;
+    const double LimitAt = 0.891; // −1 dBFS
     public volatile bool ForceBypass; // DoP
 
     public double PeakL, PeakR;
@@ -190,6 +222,7 @@ public sealed class DspProcessor
         _graph = DspGraph.Build(cfg, rate);
         _gain = _target = gain;
         _ramp = 1 - Math.Exp(-1.0 / (0.025 * rate)); // ~25 ms time constant
+        _limRel = 1 - Math.Exp(-1.0 / (0.06 * rate));
     }
 
     public void SetConfig(DspConfig cfg) => Interlocked.Exchange(ref _pending, DspGraph.Build(cfg, _rate));
@@ -219,6 +252,7 @@ public sealed class DspProcessor
         var g = _graph;
         if (g.GainLimit < target) target = g.GainLimit;
         bool active = g.Active || _old != null;
+        bool lim = g.Limiter;
         for (int i = 0; i < frames * 2; i += 2)
         {
             double l = buf[i], r = buf[i + 1];
@@ -241,6 +275,13 @@ public sealed class DspProcessor
                 if (Math.Abs(_gain - target) < 1e-7) _gain = target;
             }
             l *= _gain; r *= _gain;
+            if (lim)
+            {
+                double pk = Math.Max(Math.Abs(l), Math.Abs(r));
+                if (pk * _lim > LimitAt) _lim = LimitAt / pk;
+                else if (_lim < 1) { _lim += (1 - _lim) * _limRel; if (_lim > 0.999999) _lim = 1; }
+                l *= _lim; r *= _lim;
+            }
             double al = Math.Abs(l), ar = Math.Abs(r);
             if (al > pl) pl = al;
             if (ar > pr) pr = ar;

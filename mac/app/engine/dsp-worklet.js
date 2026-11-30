@@ -1,5 +1,6 @@
 'use strict';
-/* MIKU DSP stage (AudioWorklet): parametric EQ, crossfeed, mono, balance, invert, smooth digital volume, metering.
+/* MIKU DSP stage (AudioWorklet): parametric EQ, loudness, crossfeed, mono / width, swap, balance, invert, delay,
+   smooth digital volume, limiter, metering.
    A straight port of the Windows build's Dsp.cs, processed in 64-bit floating point. */
 
 function biquad(band, rate) {
@@ -56,12 +57,15 @@ function crossfeed(fcut, feedDb, rate) {
   return cf;
 }
 function buildGraph(cfg, rate) {
-  const g = { filters: [], cf: null, pre: 1, limit: 1, gl: 1, gr: 1, inv: false, mono: false, active: false };
+  const g = { filters: [], cf: null, pre: 1, limit: 1, gl: 1, gr: 1, inv: false, mono: false, width: 1, swap: false, limiter: false, dl: null, dr: null, il: 0, ir: 0, active: false };
   if (!cfg || !cfg.enabled) return g;
   const bands = cfg.eqOn ? (cfg.bands || []).filter(b => b.on && !isIdentity(b)) : [];
+  // loudness: a low and a high shelf, up to +8 dB at 100 Hz and +4 dB at 10 kHz (same as Dsp.cs LoudnessBands)
+  const ls = Math.min(100, Math.max(0, cfg.loudness ?? 50)) / 100;
+  if (cfg.loudnessOn && ls > 0) bands.push({ type: 'LSC', fc: 100, gain: 8 * ls, q: 0.7 }, { type: 'HSC', fc: 10000, gain: 4 * ls, q: 0.7 });
   g.filters = bands.map(b => biquad(b, rate));
   let pre = cfg.eqOn ? (cfg.preampDb || 0) : 0;
-  if (cfg.eqOn && cfg.autoPreamp) {
+  if ((cfg.eqOn || cfg.loudnessOn) && cfg.autoPreamp) {
     pre = 0;
     const boost = Math.max(0, maxBoostDb(g.filters, rate));
     g.limit = boost > 0 ? Math.pow(10, -(boost + 0.1) / 20) : 1;
@@ -72,7 +76,13 @@ function buildGraph(cfg, rate) {
   g.gl = bal > 0 ? 1 - bal : 1; g.gr = bal < 0 ? 1 + bal : 1;
   g.inv = !!cfg.invert;
   g.mono = !!cfg.mono;
-  g.active = g.filters.length > 0 || !!g.cf || Math.abs(pre) > 1e-9 || bal !== 0 || g.inv || g.mono;
+  g.width = Math.min(200, Math.max(0, cfg.width ?? 100)) / 100;
+  g.swap = !!cfg.swap; g.limiter = !!cfg.limiter;
+  const nl = Math.round(Math.min(20, Math.max(0, cfg.delayL || 0)) * rate / 1000), nr = Math.round(Math.min(20, Math.max(0, cfg.delayR || 0)) * rate / 1000);
+  if (nl) g.dl = new Float64Array(nl);
+  if (nr) g.dr = new Float64Array(nr);
+  // the limiter alone changes nothing below full scale, so it does not make the stage active (bit-perfect stays)
+  g.active = g.filters.length > 0 || !!g.cf || Math.abs(pre) > 1e-9 || bal !== 0 || g.inv || g.mono || Math.abs(g.width - 1) > 1e-9 || g.swap || nl > 0 || nr > 0;
   return g;
 }
 function run(g, o) {
@@ -92,8 +102,12 @@ function run(g, o) {
     l = (c.hiL + c.loR) * c.gain; r = (c.hiR + c.loL) * c.gain;
   }
   if (g.mono) { l = r = (l + r) * 0.5; }
+  else if (g.width !== 1) { const m = (l + r) * 0.5, sd = (l - r) * 0.5 * g.width; l = m + sd; r = m - sd; }
+  if (g.swap) { const t = l; l = r; r = t; }
   l *= g.gl; r *= g.gr;
   if (g.inv) { l = -l; r = -r; }
+  if (g.dl) { const d = g.dl[g.il]; g.dl[g.il] = l; l = d; if (++g.il === g.dl.length) g.il = 0; }
+  if (g.dr) { const d = g.dr[g.ir]; g.dr[g.ir] = r; r = d; if (++g.ir === g.dr.length) g.ir = 0; }
   o.l = l; o.r = r;
 }
 
@@ -104,6 +118,7 @@ class MikuDsp extends AudioWorkletProcessor {
     this.graph = buildGraph(null, sampleRate); this.old = null; this.fade = 0;
     this.gain = 1; this.target = 1;
     this.ramp = 1 - Math.exp(-1 / (0.025 * sampleRate));
+    this.lim = 1; this.limRel = 1 - Math.exp(-1 / (0.06 * sampleRate));   // limiter: down at once, back up with ~60 ms
     this.pl = 0; this.pr = 0; this.clips = 0; this.meterFrames = 0;
     this.o = { l: 0, r: 0 }; this.o2 = { l: 0, r: 0 };
     this.port.onmessage = e => {
@@ -120,7 +135,7 @@ class MikuDsp extends AudioWorkletProcessor {
     const g = this.graph;
     let target = this.target;
     if (g.limit < target) target = g.limit;
-    const active = g.active || this.old;
+    const active = g.active || this.old, lim = g.limiter;
     let pl = this.pl, pr = this.pr;
     const o = this.o, o2 = this.o2;
     for (let i = 0; i < L.length; i++) {
@@ -140,6 +155,12 @@ class MikuDsp extends AudioWorkletProcessor {
         if (Math.abs(this.gain - target) < 1e-7) this.gain = target;
       }
       let l = o.l * this.gain, r = o.r * this.gain;
+      if (lim) {
+        const pk = Math.max(Math.abs(l), Math.abs(r));
+        if (pk * this.lim > 0.891) this.lim = 0.891 / pk;
+        else if (this.lim < 1) { this.lim += (1 - this.lim) * this.limRel; if (this.lim > 0.999999) this.lim = 1; }
+        l *= this.lim; r *= this.lim;
+      }
       const al = Math.abs(l), ar = Math.abs(r);
       if (al > pl) pl = al;
       if (ar > pr) pr = ar;

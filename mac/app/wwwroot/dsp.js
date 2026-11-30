@@ -59,8 +59,21 @@ function toParametric(cfg) {
   return lines.join('\n');
 }
 
+const BAND_TYPES = [['PK', T('峰值')], ['LSC', T('低架')], ['HSC', T('高架')], ['LP', T('低通')], ['HP', T('高通')]];
+const normType = t => { t = (t || 'PK').toUpperCase(); return t === 'LS' ? 'LSC' : t === 'HS' ? 'HSC' : t; };
+const F_MIN = 10, F_MAX = 22000;
+const fToPos = f => Math.round(Math.log(Math.min(F_MAX, Math.max(F_MIN, f)) / F_MIN) / Math.log(F_MAX / F_MIN) * 1000);
+const posToF = p => Math.round(F_MIN * Math.pow(F_MAX / F_MIN, p / 1000));
+const fmtHz = f => f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 1 : 2).replace(/\.?0+$/, '') + ' kHz' : Math.round(f) + ' Hz';
+
+/* The panel, top to bottom: what DSP is doing now (one line, and the master switch beside the title), a switch for each
+ * effect, then a card per effect: EQ (presets, the curve, one band at a time or every band as a list, preamp), the
+ * channel tools (balance, mono, polarity) and Crossfeed (its settings only while it is on). Turning any effect on turns
+ * DSP on, so a switch never looks on while nothing happens. Built again only when something is switched; sliders and
+ * dragging touch just their own numbers and the curve. */
 const Dsp = {
   sel: 0,
+  list: false,
   get cfg() { return App.settings.dsp; },
   send: null,
 
@@ -69,95 +82,267 @@ const Dsp = {
     this.send();
     $('#dsp-master').classList.toggle('on', !!this.cfg.enabled);
   },
+  /** A change that redraws the panel. `on`: the change turns an effect on, so DSP itself is turned on too. */
+  set(fn, on) { fn(this.cfg); if (on) this.cfg.enabled = true; this.push(); this.render(); },
+  edited() { this.cfg.presetName = ''; this.push(); this.graphSoon(); this.markPreset(); },
+
+  /** The effects working now, by name. */
+  active() {
+    const c = this.cfg, r = [];
+    if (c.eqOn && c.bands.some(b => b.on && !isIdentity(b))) r.push(c.presetName ? 'EQ · ' + c.presetName : 'EQ');
+    if (c.loudnessOn && (c.loudness ?? 50) > 0) r.push(T('響度補償'));
+    if (c.crossfeed && c.crossfeed.on) r.push('Crossfeed');
+    if (c.mono) r.push(T('單聲道'));
+    else if (Math.abs((c.width ?? 100) - 100) > 0.5) r.push(T`寬度 ${Math.round(c.width)}%`);
+    if (c.swap) r.push(T('左右互換'));
+    if ((c.delayL || 0) > 0.01 || (c.delayR || 0) > 0.01) r.push(T('聲道延遲'));
+    if (Math.abs(c.balance || 0) >= 0.005) r.push(T('平衡'));
+    if (c.invert) r.push(T('極性反轉'));
+    if (c.eqOn && !c.autoPreamp && Math.abs(c.preampDb || 0) >= 0.05) r.push(T`前級 ${(c.preampDb).toFixed(1)} dB`);
+    if (c.limiter) r.push(T('限制器'));
+    return r;
+  },
 
   render() {
     const cfg = this.cfg, body = $('#dsp-body');
+    if (!cfg.crossfeed) cfg.crossfeed = { on: false, fc: 700, feed: 4.5 };
+    if (!cfg.bands) cfg.bands = defaultBands();
+    const top = body.scrollTop;
     const master = $('#dsp-master');
     master.classList.toggle('on', !!cfg.enabled);
-    master.onclick = () => { cfg.enabled = !cfg.enabled; this.push(); this.render(); };
+    master.title = cfg.enabled ? T('關閉 DSP') : T('啟用 DSP');
+    master.onclick = () => this.set(c => { c.enabled = !c.enabled; });
     body.textContent = '';
-    if (App.state.signal && App.state.signal.dop) body.append(h('div', { class: 'warn', style: { margin: '0 10px 12px' } }, T('目前以 DoP 輸出原生 DSD，DSP 不會作用在這首曲目。')));
-    const off = !cfg.enabled ? ' off' : '';
 
-    /* ── EQ card ── */
-    const eq = h('div', { class: 'dsp-card' + off });
-    const presetSel = h('select', { class: 'sel', style: { maxWidth: '220px' } });
+    /* ── what is happening now ── */
+    const act = this.active(), dop = App.state.signal && App.state.signal.dop;
+    const st = h('div', { class: 'dsp-status' + (cfg.enabled && !dop ? ' on' : '') });
+    if (dop) st.append(h('b', null, T('DSP 不作用')), h('span', null, T('目前以 DoP 輸出原生 DSD，DSP 不會作用在這首曲目。')));
+    else if (!cfg.enabled) st.append(h('b', null, T('DSP 已關閉')), h('span', null, T('聲音不經處理，原樣送出。')),
+      h('button', { class: 'btn small primary', onclick: () => this.set(c => { c.enabled = true; }) }, T('開啟')));
+    else if (!act.length) st.append(h('b', null, T('DSP 已開啟')), h('span', null, T('目前沒有任何效果在作用，聲音和原本一樣。')));
+    else st.append(h('b', null, T('處理中')), h('span', null, act.join('、')));
+    // hold to hear the sound without DSP (the engine fades between the two, so no click); released, or the pointer lost: back
+    if (cfg.enabled && !dop) {
+      const ab = h('button', { class: 'btn small dsp-ab', title: T('按住時暫時關掉所有效果，放開就回來') }, T('按住聽原音'));
+      let held = false;
+      const down = e => { e.preventDefault(); if (held) return; held = true; ab.classList.add('on'); st.classList.add('ab'); Host.call('dsp', { ...this.cfg, enabled: false }); };
+      const up = () => { if (!held) return; held = false; ab.classList.remove('on'); st.classList.remove('ab'); Host.call('dsp', this.cfg); };
+      ab.onpointerdown = e => { ab.setPointerCapture(e.pointerId); down(e); };
+      ab.onpointerup = ab.onpointercancel = ab.onlostpointercapture = up;
+      ab.onkeydown = e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) down(e); };
+      ab.onkeyup = e => { if (e.key === ' ' || e.key === 'Enter') up(); };
+      ab.onblur = up;
+      st.append(ab);
+    }
+    body.append(st);
+
+    /* ── a switch per effect ── */
+    const tile = (name, on, toggle, hint) => h('button', { class: 'chip dsp-tile' + (on ? ' on' : ''), title: hint, 'aria-pressed': on ? 'true' : 'false', onclick: () => this.set(toggle, !on) },
+      h('span', { class: 'switch' + (on ? ' on' : '') }), h('span', { class: 'dsp-tile-n' }, name));
+    body.append(h('div', { class: 'dsp-tiles' },
+      tile(T('等化器'), !!cfg.eqOn, c => { c.eqOn = !c.eqOn; }),
+      tile(T('響度補償'), !!cfg.loudnessOn, c => { c.loudnessOn = !c.loudnessOn; }, T('小聲聽時補一點低音和高音')),
+      tile('Crossfeed', !!cfg.crossfeed.on, c => { c.crossfeed.on = !c.crossfeed.on; }, T('模擬喇叭聆聽，減輕耳機的極端左右分離')),
+      tile(T('單聲道'), !!cfg.mono, c => { c.mono = !c.mono; }, T('把左右聲道混成單聲道，兩耳聽到相同的聲音')),
+      tile(T('左右互換'), !!cfg.swap, c => { c.swap = !c.swap; }, T('左右聲道對調')),
+      tile(T('限制器'), !!cfg.limiter, c => { c.limiter = !c.limiter; }, T('太大聲時柔和壓下，不會爆音'))));
+
+    const card = (on, title, sw, ...kids) => h('section', { class: 'dsp-card' + (on ? '' : ' off') }, h('h3', null, title, h('span', { class: 'grow' }), sw), ...kids);
+    const sw = (on, toggle, title) => h('span', { class: 'switch' + (on ? ' on' : ''), title, onclick: () => this.set(toggle, !on) });
+    const live = !!cfg.enabled;
+
+    /* ── EQ ── */
     const allPresets = [...BUILTIN_PRESETS.map(p => ({ name: p.name, builtin: true, preampDb: 0, bands: p.bands.map(([type, fc, gain, q]) => ({ on: true, type, fc, gain, q })) })), ...(App.settings.presets || [])];
-    presetSel.append(h('option', { value: '' }, cfg.presetName ? cfg.presetName : T('自訂')));
-    allPresets.forEach((p, i) => presetSel.append(h('option', { value: i }, (p.builtin ? '' : '★ ') + p.name)));
-    presetSel.onchange = () => {
-      const p = allPresets[+presetSel.value];
-      if (!p) return;
-      cfg.bands = p.bands.map(b => ({ ...b }));
-      if (!cfg.bands.length) cfg.bands = defaultBands();
-      cfg.presetName = p.name;
-      if (p.preampDb) { cfg.preampDb = p.preampDb; }
-      cfg.enabled = true; cfg.eqOn = true;
-      this.sel = 0; this.push(); this.render();
-    };
-    const eqSwitch = h('span', { class: 'switch' + (cfg.eqOn ? ' on' : ''), title: T('啟用 EQ'), onclick: () => { cfg.eqOn = !cfg.eqOn; this.push(); this.render(); } });
-    eq.append(h('h3', null, T('參數等化器'), h('span', { class: 'grow' }), presetSel, eqSwitch));
+    const chips = h('div', { class: 'chips dsp-presets' });
+    allPresets.forEach(p => chips.append(h('button', { class: 'chip', 'data-name': p.name, onclick: () => this.set(c => {
+      c.bands = p.bands.map(b => ({ ...b }));
+      if (!c.bands.length) c.bands = defaultBands();
+      c.presetName = p.name;
+      if (p.preampDb) c.preampDb = p.preampDb;
+      c.eqOn = true; this.sel = 0;
+    }, true) }, (p.builtin ? '' : '★ ') + p.name)));
+    chips.append(h('button', { class: 'chip dsp-custom', disabled: true }, T('自訂')));
+    this.chips = chips;
+
     const graph = h('div', { class: 'eq-graph' }, h('canvas'));
-    eq.append(graph);
+    graph.ondblclick = e => {
+      if (e.target !== graph && e.target.tagName !== 'CANVAS') return;
+      const r = graph.getBoundingClientRect(), W = r.width, H = r.height;
+      const fc = Math.round(20 * Math.pow(1000, (e.clientX - r.left) / W));
+      const gain = Math.round(Math.max(-15, Math.min(15, (H / 2 - (e.clientY - r.top)) / (H / 2 - 14) * 15)) * 10) / 10;
+      this.set(c => { c.bands.push({ on: true, type: 'PK', fc, gain, q: 1 }); c.presetName = ''; c.eqOn = true; this.sel = c.bands.length - 1; }, true);
+    };
     this.graph = graph;
+    this.clip = h('div', { class: 'dsp-clip' });
 
-    const tbl = h('table', { class: 'band-table' });
-    cfg.bands.forEach((b, i) => {
-      const inp = (val, step, fn, w) => { const x = h('input', { class: 'inp num', type: 'number', step, value: val, style: { width: w } }); x.onchange = () => { fn(parseFloat(x.value)); cfg.presetName = ''; this.push(); this.drawGraph(); }; return x; };
-      const type = h('select', { class: 'sel' }, ...[['PK', T('峰值')], ['LSC', T('低架')], ['HSC', T('高架')], ['LP', T('低通')], ['HP', T('高通')]].map(([v, l]) => h('option', { value: v, selected: b.type === v }, l)));
-      type.onchange = () => { b.type = type.value; cfg.presetName = ''; this.push(); this.drawGraph(); };
-      const sw = h('span', { class: 'switch' + (b.on ? ' on' : ''), onclick: () => { b.on = !b.on; sw.classList.toggle('on', b.on); cfg.presetName = ''; this.push(); this.drawGraph(); } });
-      const tr = h('tr', { class: i === this.sel ? 'sel' : '', onclick: () => { this.sel = i; $$('tr', tbl).forEach((r, k) => r.classList.toggle('sel', k === i)); this.drawGraph(); } },
-        h('td', { class: 'n num' }, i + 1),
-        h('td', { style: { width: '84px' } }, type),
-        h('td', null, inp(Math.round(b.fc), 1, v => b.fc = Math.min(22000, Math.max(10, v || 1000)), '100%')),
-        h('td', null, inp(b.gain.toFixed(1), 0.1, v => b.gain = Math.min(24, Math.max(-24, v || 0)), '100%')),
-        h('td', null, inp(b.q.toFixed(2), 0.01, v => b.q = Math.min(20, Math.max(0.1, v || 0.7)), '100%')),
-        h('td', { style: { width: '50px' } }, sw),
-        h('td', { style: { width: '40px' } }, h('button', { class: 'icon-btn', title: T('刪除'), html: icon('trash'), onclick: e => { e.stopPropagation(); cfg.bands.splice(i, 1); this.sel = Math.max(0, this.sel - 1); cfg.presetName = ''; this.push(); this.render(); } })));
-      tbl.append(tr);
-    });
-    const headRow = h('tr', { style: { color: 'var(--text-3)', fontSize: '12px' } }, h('td'), h('td', null, T('類型', 'filter')), h('td', null, T('頻率 Hz')), h('td', null, T('增益 dB')), h('td', null, 'Q'), h('td'), h('td'));
-    tbl.prepend(headRow);
-    eq.append(tbl);
+    const eqKids = [chips, graph, h('div', { class: 'dsp-hint' }, T('拖曳圓點調整頻率與增益，滾輪調 Q，在曲線空白處點兩下新增頻段。')), this.clip];
+    const bandHead = h('div', { class: 'dsp-row dsp-bandbar' },
+      h('span', { class: 'dsp-lbl' }, T('頻段')),
+      seg([['one', T('逐一調整')], ['list', T('全部列出')]], this.list ? 'list' : 'one', v => { this.list = v === 'list'; this.render(); }),
+      h('span', { class: 'grow' }),
+      h('button', { class: 'btn small', html: icon('plus') + T('新增頻段'), onclick: () => this.set(c => { c.bands.push({ on: true, type: 'PK', fc: 1000, gain: 0, q: 1 }); c.presetName = ''; c.eqOn = true; this.sel = c.bands.length - 1; }, true) }));
+    eqKids.push(bandHead);
+    if (!cfg.bands.length) eqKids.push(h('div', { class: 'dsp-hint' }, T('沒有頻段。按「新增頻段」或選一個預設。')));
+    else if (this.list) eqKids.push(this.bandTable());
+    else eqKids.push(this.bandEditor());
+
+    // preamp: automatic (lowers the volume ceiling as needed) or a fixed value
     const preamp = h('input', { class: 'range', type: 'range', min: -24, max: 6, step: 0.1, value: cfg.preampDb || 0, disabled: cfg.autoPreamp });
-    const preampVal = h('span', { class: 'v num', style: { width: 'auto', minWidth: '70px' } }, cfg.autoPreamp ? autoPreampText(cfg) : `${(cfg.preampDb || 0).toFixed(1)} dB`);
-    preamp.oninput = () => { cfg.preampDb = +preamp.value; preampVal.textContent = `${cfg.preampDb.toFixed(1)} dB`; this.push(); };
-    const autoSw = h('span', { class: 'switch' + (cfg.autoPreamp ? ' on' : ''), title: T('自動前級增益（防止削波）'), onclick: () => { cfg.autoPreamp = !cfg.autoPreamp; this.push(); this.render(); } });
-    eq.append(h('div', { class: 'kv', style: { marginTop: '10px' } }, h('span', { class: 'k' }, T('前級增益')), preamp, preampVal, autoSw, h('small', { class: 'muted' }, T('自動防削波'))));
-    eq.append(h('div', { style: { display: 'flex', gap: '8px', marginTop: '10px', flexWrap: 'wrap' } },
-      h('button', { class: 'btn small', html: icon('plus') + T('新增頻段'), onclick: () => { cfg.bands.push({ on: true, type: 'PK', fc: 1000, gain: 0, q: 1 }); this.sel = cfg.bands.length - 1; this.push(); this.render(); } }),
+    const preampVal = h('span', { class: 'v num' }, cfg.autoPreamp ? autoPreampText(cfg) : `${(cfg.preampDb || 0).toFixed(1)} dB`);
+    preamp.oninput = () => { cfg.preampDb = +preamp.value; preampVal.textContent = `${cfg.preampDb.toFixed(1)} dB`; this.push(); this.graphSoon(); };
+    this.preampVal = preampVal;
+    eqKids.push(h('div', { class: 'dsp-row dsp-preamp' }, h('span', { class: 'dsp-lbl', title: T('自動前級增益（防止削波）') }, T('前級增益')),
+      seg([['auto', T('自動防削波')], ['man', T('手動')]], cfg.autoPreamp ? 'auto' : 'man', v => this.set(c => { c.autoPreamp = v === 'auto'; })),
+      preamp, preampVal));
+    eqKids.push(h('div', { class: 'dsp-row dsp-actions' },
       h('button', { class: 'btn small', html: icon('check') + T('儲存預設'), onclick: () => this.savePreset() }),
-      h('button', { class: 'btn small ghost', onclick: () => { cfg.bands = defaultBands(); cfg.presetName = ''; cfg.preampDb = 0; this.push(); this.render(); } }, T('重設')),
-      h('button', { class: 'btn small ghost', onclick: () => this.importText() }, T('匯入 / 匯出文字'))));
-    body.append(eq);
+      h('button', { class: 'btn small ghost', html: icon('import') + T('匯入 / 匯出文字'), title: T('Equalizer APO / AutoEq 格式'), onclick: () => this.importText() }),
+      h('span', { class: 'grow' }),
+      h('button', { class: 'btn small ghost', onclick: () => this.set(c => { c.bands = defaultBands(); c.presetName = ''; c.preampDb = 0; this.sel = 0; }) }, T('重設'))));
+    body.append(card(live && cfg.eqOn, T('參數等化器'), sw(!!cfg.eqOn, c => { c.eqOn = !c.eqOn; }, T('啟用 EQ')), ...eqKids));
 
-    /* ── crossfeed & balance ── */
-    const cf = cfg.crossfeed;
-    const cx = h('div', { class: 'dsp-card' + off });
-    const cfSw = h('span', { class: 'switch' + (cf.on ? ' on' : ''), onclick: () => { cf.on = !cf.on; if (cf.on) cfg.enabled = true; this.push(); this.render(); } });
-    cx.append(h('h3', null, 'Crossfeed', h('small', { class: 'muted', style: { fontWeight: 400 } }, T('模擬喇叭聆聽，減輕耳機的極端左右分離')), h('span', { class: 'grow' }), cfSw));
-    const chips = h('div', { class: 'chips', style: { marginBottom: '6px' } });
-    CROSSFEED_PRESETS.forEach(([n, fc, feed]) => chips.append(h('button', { class: 'chip' + (cf.fc === fc && cf.feed === feed ? ' on' : ''), onclick: () => { cf.fc = fc; cf.feed = feed; cf.on = true; cfg.enabled = true; this.push(); this.render(); } }, n)));
-    cx.append(chips);
-    const kv = (label, min, max, step, val, fmt, set) => {
+    /** label | slider | value; a change redraws the panel when the slider is let go (the summary line follows). */
+    const slide = (label, min, max, step, val, fmt, set, title) => {
       const r = h('input', { class: 'range', type: 'range', min, max, step, value: val });
       const v = h('span', { class: 'v num' }, fmt(val));
       r.oninput = () => { set(+r.value); v.textContent = fmt(+r.value); this.push(); };
-      return h('div', { class: 'kv' }, h('span', { class: 'k' }, label), r, v);
+      r.onchange = () => this.render();
+      return h('div', { class: 'dsp-row' }, h('span', { class: 'dsp-lbl', title }, label), r, v);
     };
-    cx.append(kv(T('截止頻率'), 300, 2000, 10, cf.fc, v => `${v} Hz`, v => cf.fc = v));
-    cx.append(kv(T('交叉量'), 1, 15, 0.5, cf.feed, v => `${(+v).toFixed(1)} dB`, v => cf.feed = v));
-    cx.append(kv(T('左右平衡'), -1, 1, 0.01, cfg.balance || 0, v => Math.abs(v) < 0.005 ? T('置中') : (v < 0 ? T`左 ${Math.round(-v * 100)}` : T`右 ${Math.round(v * 100)}`), v => cfg.balance = Math.abs(v) < 0.02 ? 0 : v));
+
+    /* ── loudness ── */
+    const loudKids = [h('div', { class: 'dsp-hint', style: { marginTop: 0 } }, T('小聲聽的時候，人耳對低音和高音比較不敏感。打開後補一點回來，聲音比較飽滿；音量越小可以調越強。'))];
+    if (cfg.loudnessOn) loudKids.push(slide(T('強度'), 0, 100, 1, cfg.loudness ?? 50, v => `${Math.round(v)}%`, v => cfg.loudness = v, T('100% = 低音 +8 dB、高音 +4 dB')));
+    body.append(card(live && cfg.loudnessOn, T('響度補償'), sw(!!cfg.loudnessOn, c => { c.loudnessOn = !c.loudnessOn; }), ...loudKids));
+
+    /* ── channels: balance, width, mono, swap, polarity, delay ── */
+    const balTxt = v => Math.abs(v) < 0.005 ? T('置中') : (v < 0 ? T`左 ${Math.round(-v * 100)}` : T`右 ${Math.round(v * 100)}`);
+    const bal = h('input', { class: 'range', type: 'range', min: -1, max: 1, step: 0.01, value: cfg.balance || 0 });
+    // the value is also the way back to the middle: a click on it (or a double-click on the slider)
+    const balV = h('button', { class: 'v num dsp-center', title: T('點一下回到中間'), onclick: () => this.set(c => { c.balance = 0; }) }, balTxt(cfg.balance || 0));
+    bal.oninput = () => { const v = Math.abs(+bal.value) < 0.02 ? 0 : +bal.value; cfg.balance = v; balV.textContent = balTxt(v); if (v) cfg.enabled = true; this.push(); };
+    bal.onchange = () => this.render();
+    bal.ondblclick = () => this.set(c => { c.balance = 0; });
+    const opt = (name, desc, on, toggle) => h('div', { class: 'dsp-row dsp-opt' }, h('div', { class: 'dsp-opt-t' }, h('span', { class: 'dsp-opt-n' }, name), h('small', { class: 'muted' }, desc)), sw(on, toggle));
     // mono downmix: (L+R)/2 on both sides, so the sum never clips. A DSP effect like the others: the master switch and
     // Bit-perfect (which turns DSP off) turn it off too.
-    const mono = h('span', { class: 'switch' + (cfg.mono ? ' on' : ''), title: T('把左右聲道混成單聲道，兩耳聽到相同的聲音'), onclick: () => { cfg.mono = !cfg.mono; if (cfg.mono) cfg.enabled = true; this.push(); this.render(); } });
-    cx.append(h('div', { class: 'kv' }, h('span', { class: 'k' }, T('單聲道')), h('small', { class: 'muted', style: { flex: 1 } }, T('左右混成一個聲道，適合只戴一耳或單顆喇叭')), mono));
-    const inv = h('span', { class: 'switch' + (cfg.invert ? ' on' : ''), onclick: () => { cfg.invert = !cfg.invert; inv.classList.toggle('on', cfg.invert); this.push(); } });
-    cx.append(h('div', { class: 'kv' }, h('span', { class: 'k' }, T('極性反轉')), h('span', { style: { flex: 1 } }), inv));
-    body.append(cx);
+    const width = slide(T('立體聲寬度'), 0, 200, 5, cfg.width ?? 100, v => +v === 100 ? T('原始') : `${Math.round(v)}%`, v => { cfg.width = v; if (v !== 100) cfg.enabled = true; }, T('0% 是單聲道，100% 是原本的寬度，超過 100% 更寬'));
+    if (cfg.mono) { width.classList.add('dsp-dim'); width.title = T('單聲道開著時不作用'); }
+    const ms = v => `${(+v).toFixed(1)} ms`;
+    body.append(card(live, T('聲道'), null,
+      h('div', { class: 'dsp-row' }, h('span', { class: 'dsp-lbl' }, T('左右平衡')), bal, balV),
+      width,
+      opt(T('單聲道'), T('左右混成一個聲道，適合只戴一耳或單顆喇叭'), !!cfg.mono, c => { c.mono = !c.mono; }),
+      opt(T('左右互換'), T('左右聲道對調，耳機或喇叭線接反時用'), !!cfg.swap, c => { c.swap = !c.swap; }),
+      opt(T('極性反轉'), T('把波形上下翻轉。一般不需要，只有錄音極性相反時才用。'), !!cfg.invert, c => { c.invert = !c.invert; }),
+      h('div', { class: 'dsp-sub' }, T('聲道延遲'), h('small', { class: 'muted' }, T('離你比較近的那顆喇叭加一點延遲。1 ms 大約是 34 公分。'))),
+      slide(T('左聲道'), 0, 20, 0.1, cfg.delayL || 0, ms, v => { cfg.delayL = v; if (v) cfg.enabled = true; }),
+      slide(T('右聲道'), 0, 20, 0.1, cfg.delayR || 0, ms, v => { cfg.delayR = v; if (v) cfg.enabled = true; })));
 
+    /* ── crossfeed ── */
+    const cf = cfg.crossfeed;
+    const cfKids = [h('div', { class: 'dsp-hint', style: { marginTop: 0 } }, T('模擬喇叭聆聽，減輕耳機的極端左右分離'))];
+    if (cf.on) {
+      const pc = h('div', { class: 'chips', style: { margin: '8px 0 4px' } });
+      CROSSFEED_PRESETS.forEach(([n, fc, feed]) => pc.append(h('button', { class: 'chip' + (cf.fc === fc && cf.feed === feed ? ' on' : ''), onclick: () => this.set(c => { c.crossfeed.fc = fc; c.crossfeed.feed = feed; }, true) }, n)));
+      cfKids.push(pc);
+      const kv = (label, min, max, step, val, fmt, set) => {
+        const r = h('input', { class: 'range', type: 'range', min, max, step, value: val });
+        const v = h('span', { class: 'v num' }, fmt(val));
+        r.oninput = () => { set(+r.value); v.textContent = fmt(+r.value); this.push(); };
+        r.onchange = () => this.render();
+        return h('div', { class: 'dsp-row' }, h('span', { class: 'dsp-lbl' }, label), r, v);
+      };
+      cfKids.push(kv(T('截止頻率'), 300, 2000, 10, cf.fc, v => `${v} Hz`, v => cf.fc = v));
+      cfKids.push(kv(T('交叉量'), 1, 15, 0.5, cf.feed, v => `${(+v).toFixed(1)} dB`, v => cf.feed = v));
+    }
+    body.append(card(live && cf.on, 'Crossfeed', sw(!!cf.on, c => { c.crossfeed.on = !c.crossfeed.on; }), ...cfKids));
+
+    /* ── limiter ── */
+    body.append(card(live && cfg.limiter, T('限制器'), sw(!!cfg.limiter, c => { c.limiter = !c.limiter; }),
+      h('div', { class: 'dsp-hint', style: { marginTop: 0 } }, T('聲音快要超過最大音量時，柔和地壓下來，不會出現劈啪的爆音。平常聽不出差別。'))));
+
+    // the Bit-perfect switch lives with the output settings: say where, since it also turns DSP off
+    body.append(h('div', { class: 'dsp-foot' }, T('要完全原音輸出（Bit-perfect），到「設定 › 音訊」按「套用 Bit-perfect 設定」。'),
+      h('button', { class: 'btn small ghost', onclick: () => { Drawer.close(); location.hash = '#/settings/audio'; } }, T('前往'))));
+
+    this.markPreset();
+    body.scrollTop = top;
     requestAnimationFrame(() => this.drawGraph());
+  },
+
+  /** Lights the chosen preset's chip, or 自訂 when the bands were changed by hand. */
+  markPreset() {
+    if (!this.chips || !this.chips.isConnected) return;
+    const n = this.cfg.presetName || '';
+    let hit = false;
+    for (const c of this.chips.children) { const on = !!n && c.dataset.name === n; hit = hit || on; c.classList.toggle('on', on); }
+    this.chips.lastChild.classList.toggle('on', !hit);
+  },
+
+  /** The chosen band, with large controls: type, frequency, gain, Q, on, delete. */
+  bandEditor() {
+    const cfg = this.cfg;
+    this.sel = Math.min(Math.max(0, this.sel), cfg.bands.length - 1);
+    const b = cfg.bands[this.sel], i = this.sel;
+    const pick = h('div', { class: 'dsp-bandpick' });
+    cfg.bands.forEach((x, k) => pick.append(h('button', { class: 'dsp-bandno' + (k === i ? ' sel' : '') + (x.on ? '' : ' off'), title: `${BAND_TYPES.find(t => t[0] === normType(x.type))?.[1] || x.type} ${fmtHz(x.fc)}`, onclick: () => { this.sel = k; this.render(); } }, k + 1)));
+    const pass = ['LP', 'HP'].includes(normType(b.type));
+    const num = (val, step, set, unit) => {
+      const x = h('input', { class: 'inp num', type: 'number', step, value: val });
+      x.onchange = () => { set(parseFloat(x.value)); this.edited(); this.syncEditor(); };
+      return h('label', { class: 'dsp-num' }, x, h('span', null, unit));
+    };
+    const slider = (min, max, step, val, oninput) => { const r = h('input', { class: 'range', type: 'range', min, max, step, value: val }); r.oninput = () => { oninput(+r.value); this.edited(); this.syncEditor(r); }; return r; };
+    const fS = slider(0, 1000, 1, fToPos(b.fc), v => b.fc = posToF(v));
+    const gS = slider(-15, 15, 0.1, b.gain, v => b.gain = v);
+    const qS = slider(0, 1000, 1, Math.round(Math.log(b.q / 0.1) / Math.log(200) * 1000), v => b.q = Math.round(0.1 * Math.pow(200, v / 1000) * 100) / 100);
+    const fN = num(Math.round(b.fc), 1, v => b.fc = Math.min(F_MAX, Math.max(F_MIN, v || 1000)), 'Hz');
+    const gN = num(b.gain.toFixed(1), 0.1, v => b.gain = Math.min(24, Math.max(-24, v || 0)), 'dB');
+    const qN = num(b.q.toFixed(2), 0.01, v => b.q = Math.min(20, Math.max(0.1, v || 0.7)), 'Q');
+    this.ed = { b, fS, gS, qS, fN: fN.firstChild, gN: gN.firstChild, qN: qN.firstChild };
+    const typeSeg = seg(BAND_TYPES, normType(b.type), v => { b.type = v; this.edited(); this.render(); });
+    typeSeg.classList.add('dsp-types');
+    return h('div', { class: 'dsp-band' + (b.on ? '' : ' off') },
+      h('div', { class: 'dsp-row' }, pick, h('span', { class: 'grow' }),
+        h('span', { class: 'switch' + (b.on ? ' on' : ''), title: b.on ? T('關閉這個頻段') : T('啟用這個頻段'), onclick: () => this.set(() => { b.on = !b.on; cfg.presetName = ''; }) }),
+        h('button', { class: 'icon-btn', title: T('刪除'), html: icon('trash'), onclick: () => this.set(c => { c.bands.splice(i, 1); this.sel = Math.max(0, i - 1); c.presetName = ''; }) })),
+      h('div', { class: 'dsp-row' }, h('span', { class: 'dsp-lbl' }, T('類型', 'filter')), typeSeg),
+      h('div', { class: 'dsp-row' }, h('span', { class: 'dsp-lbl' }, T('頻率')), fS, fN),
+      pass ? null : h('div', { class: 'dsp-row' }, h('span', { class: 'dsp-lbl' }, T('增益')), gS, gN),
+      h('div', { class: 'dsp-row' }, h('span', { class: 'dsp-lbl', title: T('數值越大，影響的頻率範圍越窄') }, T('寬度 Q')), qS, qN));
+  },
+  /** Brings the editor's numbers and sliders to the band (after a drag on the curve, or the other control moved). */
+  syncEditor(from) {
+    const e = this.ed;
+    if (!e || !e.fS.isConnected || e.b !== this.cfg.bands[this.sel]) return;
+    const b = e.b;
+    if (from !== e.fS) e.fS.value = fToPos(b.fc);
+    if (from !== e.gS) e.gS.value = b.gain;
+    if (from !== e.qS) e.qS.value = Math.round(Math.log(b.q / 0.1) / Math.log(200) * 1000);
+    e.fN.value = Math.round(b.fc); e.gN.value = b.gain.toFixed(1); e.qN.value = b.q.toFixed(2);
+  },
+
+  /** Every band in rows, for setting many at once (e.g. copying an AutoEq list). */
+  bandTable() {
+    const cfg = this.cfg, tbl = h('table', { class: 'band-table' });
+    tbl.append(h('tr', { class: 'band-head' }, h('td'), h('td', null, T('類型', 'filter')), h('td', null, T('頻率 Hz')), h('td', null, T('增益 dB')), h('td', null, 'Q'), h('td'), h('td')));
+    cfg.bands.forEach((b, i) => {
+      const inp = (val, step, fn) => { const x = h('input', { class: 'inp num', type: 'number', step, value: val }); x.onchange = () => { fn(parseFloat(x.value)); this.edited(); }; return x; };
+      const type = h('select', { class: 'sel' }, ...BAND_TYPES.map(([v, l]) => h('option', { value: v, selected: normType(b.type) === v }, l)));
+      type.onchange = () => { b.type = type.value; this.edited(); };
+      const sw = h('span', { class: 'switch' + (b.on ? ' on' : ''), onclick: () => { b.on = !b.on; sw.classList.toggle('on', b.on); this.edited(); } });
+      tbl.append(h('tr', { class: i === this.sel ? 'sel' : '', onclick: () => { this.sel = i; $$('tr', tbl).forEach((r, k) => r.classList.toggle('sel', k === i + 1)); this.drawGraph(); } },
+        h('td', { class: 'n num' }, i + 1),
+        h('td', { style: { width: '84px' } }, type),
+        h('td', null, inp(Math.round(b.fc), 1, v => b.fc = Math.min(F_MAX, Math.max(F_MIN, v || 1000)))),
+        h('td', null, inp(b.gain.toFixed(1), 0.1, v => b.gain = Math.min(24, Math.max(-24, v || 0)))),
+        h('td', null, inp(b.q.toFixed(2), 0.01, v => b.q = Math.min(20, Math.max(0.1, v || 0.7)))),
+        h('td', { style: { width: '50px' } }, sw),
+        h('td', { style: { width: '40px' } }, h('button', { class: 'icon-btn', title: T('刪除'), html: icon('trash'), onclick: e => { e.stopPropagation(); this.set(c => { c.bands.splice(i, 1); this.sel = Math.max(0, this.sel - 1); c.presetName = ''; }); } }))));
+    });
+    return tbl;
   },
 
   savePreset() {
@@ -175,7 +360,7 @@ const Dsp = {
   importText() {
     const ta = h('textarea', { class: 'inp', spellcheck: 'false' });
     ta.value = toParametric(this.cfg);
-    const box = h('div', { style: { padding: '14px', width: '520px' } },
+    const box = h('div', { style: { padding: '14px', width: '520px', maxWidth: 'calc(100vw - 40px)' } },
       h('div', { style: { fontWeight: 600, marginBottom: '8px' } }, T('Equalizer APO / AutoEq 格式')),
       ta,
       h('div', { style: { display: 'flex', gap: '8px', marginTop: '10px', justifyContent: 'flex-end' } },
@@ -185,7 +370,7 @@ const Dsp = {
           if (!p.bands.length) { toast(T('沒有讀到任何 Filter 行'), { error: true }); return; }
           Object.assign(this.cfg, { bands: p.bands, presetName: '', enabled: true, eqOn: true });
           if (p.preamp != null) { this.cfg.preampDb = p.preamp; this.cfg.autoPreamp = false; }
-          Popover.close(); this.push(); this.render();
+          this.sel = 0; Popover.close(); this.push(); this.render();
         } }, T('套用'))));
     Popover.show(box, $('#dsp .drawer-head'), { align: 'right' });
     ta.focus();
@@ -202,9 +387,11 @@ const Dsp = {
     if (!g || !g.isConnected) return;
     const cv = g.querySelector('canvas'), dpr = devicePixelRatio || 1;
     const W = g.clientWidth, H = g.clientHeight;
-    cv.width = W * dpr; cv.height = H * dpr;
+    if (!W || !H) return;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
     const ctx = cv.getContext('2d');
-    ctx.scale(dpr, dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
     const fMin = 20, fMax = 20000, dbR = 15;
     const fx = f => Math.log(f / fMin) / Math.log(fMax / fMin) * W;
     const xf = x => fMin * Math.pow(fMax / fMin, x / W);
@@ -242,7 +429,7 @@ const Dsp = {
     pts.forEach(([x, y]) => ctx.lineTo(x, y));
     ctx.lineTo(W, dy(0)); ctx.closePath(); ctx.fillStyle = grad; ctx.fill();
     ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
-    ctx.strokeStyle = cfg.enabled ? cv_('--teal') : cv_('--text-3'); ctx.lineWidth = 2.2; ctx.stroke();
+    ctx.strokeStyle = cfg.enabled && cfg.eqOn ? cv_('--teal') : cv_('--text-3'); ctx.lineWidth = 2.2; ctx.stroke();
     // handles: reuse nodes so an in-progress drag keeps its pointer capture
     let handles = [...g.querySelectorAll('.eq-handle')];
     if (handles.length !== cfg.bands.length) {
@@ -251,22 +438,22 @@ const Dsp = {
         const hd = h('div', { class: 'eq-handle' }, i + 1);
         hd.onpointerdown = e => {
           e.preventDefault();
-          this.sel = i;
+          if (this.sel !== i) { this.sel = i; this.markBand(); }
           hd.setPointerCapture(e.pointerId);
           const r = g.getBoundingClientRect();
           const mv = ev => {
             const b = this.cfg.bands[i];
             const x2 = Math.max(0, Math.min(r.width, ev.clientX - r.left)), y2 = Math.max(0, Math.min(r.height, ev.clientY - r.top));
             b.fc = Math.round(xf(x2));
-            if (!['LP', 'HP'].includes(b.type)) b.gain = Math.max(-dbR, Math.min(dbR, Math.round(((r.height / 2 - y2) / (r.height / 2 - 14) * dbR) * 10) / 10));
-            this.cfg.presetName = '';
-            this.push(); this.graphSoon();
+            if (!['LP', 'HP'].includes(normType(b.type))) b.gain = Math.max(-dbR, Math.min(dbR, Math.round(((r.height / 2 - y2) / (r.height / 2 - 14) * dbR) * 10) / 10));
+            this.edited(); this.syncEditor();
           };
-          const up = () => { hd.removeEventListener('pointermove', mv); hd.removeEventListener('pointerup', up); this.render(); };
+          const up = () => { hd.removeEventListener('pointermove', mv); hd.removeEventListener('pointerup', up); hd.removeEventListener('pointercancel', up); this.render(); };
           hd.addEventListener('pointermove', mv);
           hd.addEventListener('pointerup', up);
+          hd.addEventListener('pointercancel', up);
         };
-        hd.onwheel = e => { e.preventDefault(); const b = this.cfg.bands[i]; b.q = Math.max(0.1, Math.min(20, Math.round(b.q * (e.deltaY < 0 ? 1.1 : 1 / 1.1) * 100) / 100)); this.push(); this.graphSoon(); };
+        hd.onwheel = e => { e.preventDefault(); const b = this.cfg.bands[i]; b.q = Math.max(0.1, Math.min(20, Math.round(b.q * (e.deltaY < 0 ? 1.1 : 1 / 1.1) * 100) / 100)); this.edited(); if (this.sel === i) this.syncEditor(); };
         g.append(hd);
         return hd;
       });
@@ -274,15 +461,23 @@ const Dsp = {
     cfg.bands.forEach((b, i) => {
       const hd = handles[i];
       const x = fx(Math.min(fMax, Math.max(fMin, b.fc)));
-      const yy = ['LP', 'HP'].includes(b.type) ? dy(0) : dy(Math.max(-dbR, Math.min(dbR, b.gain)));
+      const yy = ['LP', 'HP'].includes(normType(b.type)) ? dy(0) : dy(Math.max(-dbR, Math.min(dbR, b.gain)));
       hd.className = 'eq-handle' + (i === this.sel ? ' sel' : '') + (b.on ? '' : ' off');
       hd.style.left = x + 'px'; hd.style.top = yy + 'px';
       hd.title = T`${b.type} ${Math.round(b.fc)} Hz ${b.gain.toFixed(1)} dB Q ${b.q.toFixed(2)}（滾輪調整 Q）`;
     });
-    if (maxDb > 0.05 && !cfg.autoPreamp && (cfg.preampDb || 0) > -maxDb + 0.05) {
-      ctx.fillStyle = cv_('--pink-text'); ctx.font = '11.5px Segoe UI';
-      ctx.fillText(T`最大增益 +${maxDb.toFixed(1)} dB，建議前級 −${maxDb.toFixed(1)} dB 以免削波`, W - 330, 16);
+    // too much boost for the preamp: said under the curve, not drawn over it
+    const clip = maxDb > 0.05 && !cfg.autoPreamp && (cfg.preampDb || 0) > -maxDb + 0.05;
+    if (this.clip) {
+      setText(this.clip, clip ? T`最大增益 +${maxDb.toFixed(1)} dB，建議前級 −${maxDb.toFixed(1)} dB 以免削波` : '');
+      this.clip.hidden = !clip;
     }
+    if (this.preampVal && this.preampVal.isConnected && cfg.autoPreamp) setText(this.preampVal, autoPreampText(cfg));
+  },
+  /** Moves the selection mark on the handles and the band buttons without building the panel again. */
+  markBand() {
+    if (!this.graph) return;
+    [...this.graph.querySelectorAll('.eq-handle')].forEach((n, k) => n.classList.toggle('sel', k === this.sel));
   },
 };
 /** Highest boost of the EQ curve in dB. */

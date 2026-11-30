@@ -93,6 +93,18 @@ public sealed class DspConfig
     public bool Invert { get; set; }
     /// <summary>Mix left and right into one channel, (L+R)/2 on both sides: the sum never clips.</summary>
     public bool Mono { get; set; }
+    /// <summary>Stereo width in percent: 0 = mono, 100 = as recorded, 200 = twice as wide (mid/side).</summary>
+    public double Width { get; set; } = 100;
+    /// <summary>Left and right swapped.</summary>
+    public bool Swap { get; set; }
+    /// <summary>Loudness: a low and a high shelf for quiet listening, Loudness = strength 0–100 %.</summary>
+    public bool LoudnessOn { get; set; }
+    public double Loudness { get; set; } = 50;
+    /// <summary>Peak limiter just under full scale, instead of hard clipping.</summary>
+    public bool Limiter { get; set; }
+    /// <summary>Delay per channel in ms (0–20), for speakers at different distances.</summary>
+    public double DelayL { get; set; }
+    public double DelayR { get; set; }
 }
 
 public sealed class EqPreset
