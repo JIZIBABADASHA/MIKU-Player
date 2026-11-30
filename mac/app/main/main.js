@@ -477,6 +477,12 @@ function loadExtensions() {
       // a core that plays the live track reads the page's audio here (float32 stereo frames; live-relay.js)
       liveSocket,
       replayGainDb: t => require('./web-audio').WebAudioEngine.prototype.rgDb.call({ s: S }, t),
+      // an installed module's DSP stage as a native core runs it ({ id, name, lib, settings, takesEq, summary }; null when
+      // none): a core of its own (Daphne) loads the same library, after its channel tools and before its limiter
+      get dspStage() {
+        const D = require('./dsp-stage'), n = D.native();
+        return n && Object.assign(n, { name: D.provider.name || '', summary: D.summary() });
+      },
       // the media keys are MIKU's for the whole run (mediaKeys below): a core's own register / unregister of them is
       // ignored, so a core that stops after a pause no longer takes them away
       globalShortcut: mediaKeyShield,
