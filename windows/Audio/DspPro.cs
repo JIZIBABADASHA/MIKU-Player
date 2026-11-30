@@ -261,13 +261,13 @@ public static class ImpulseResponse
 
 /// <summary>Uniformly partitioned overlap-save convolution, both channels in one complex transform. Lives in the
 /// processor (outside the swapped graphs): a new kernel keeps the input history and is crossfaded in over one block;
-/// switching on waits for the first wet block and fades from the dry signal to the wet one, switching off fades back.</summary>
+/// switching on waits for the kernel's latency (until the wet output holds signal) and fades from the dry signal to the wet one, switching off fades back.</summary>
 public sealed class Convolver
 {
     ConvKernel _k, _prev;              // in use; the one being faded out (one block)
     bool _on;                          // the target: wet (true) or dry (false, then stops)
     double _mix, _step;                // wet share, per-frame change
-    int _warm;                         // frames until the first wet block is out
+    int _warm;                         // frames until the wet output holds signal (the kernel's latency)
     int _B, _cap;                      // block size; partitions the history holds
     double[] _xr, _xi, _yr, _yi;       // input history half spectra: L (x), R (y), [slot * (B + 1) + k]
     int _head;                         // newest slot
@@ -288,9 +288,10 @@ public sealed class Convolver
         if (k == _k) return;
         if (_k == null || k.B != _B)
         {
-            // a fresh start: empty history, dry until the first wet block, then a fade
+            // a fresh start: empty history, dry until the wet output holds signal (the kernel's latency: the block plus a
+            // linear-phase FIR's half length; earlier it would be the empty history, a gap), then a fade
             Alloc(k.B, Math.Max(k.P, k.B == _B ? _cap : 0), false);
-            _k = k; _prev = null; _mix = 0; _warm = k.B; _step = 1.0 / k.B;
+            _k = k; _prev = null; _mix = 0; _warm = k.Latency; _step = 1.0 / k.B;
             return;
         }
         if (k.P > _cap) Alloc(_B, k.P, true);

@@ -149,7 +149,7 @@
       if (!k) { this.on = false; return; }
       this.on = true;
       if (k === this.k) return;
-      if (!this.k || k.B !== this.B) { this.alloc(k.B, Math.max(k.P, k.B === this.B ? this.cap : 0), false); this.k = k; this.prev = null; this.mix = 0; this.warm = k.B; this.step = 1 / k.B; return; }
+      if (!this.k || k.B !== this.B) { this.alloc(k.B, Math.max(k.P, k.B === this.B ? this.cap : 0), false); this.k = k; this.prev = null; this.mix = 0; this.warm = k.latency; this.step = 1 / k.B; return; }
       if (k.P > this.cap) this.alloc(this.B, k.P, true);
       if (!this.prev) this.prev = this.k;
       this.k = k;

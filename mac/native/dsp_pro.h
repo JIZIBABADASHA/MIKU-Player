@@ -200,7 +200,7 @@ struct Convolver {
         if (!nk) { on = false; return; }
         on = true;
         if (nk == k) return;
-        if (!k || nk->B != B) { alloc(nk->B, std::max(nk->P, nk->B == B ? cap : 0), false); k = nk; prev = nullptr; mix = 0; warm = nk->B; step = 1.0 / nk->B; return; }
+        if (!k || nk->B != B) { alloc(nk->B, std::max(nk->P, nk->B == B ? cap : 0), false); k = nk; prev = nullptr; mix = 0; warm = nk->latency; step = 1.0 / nk->B; return; }
         if (nk->P > cap) alloc(B, nk->P, true);
         if (!prev) prev = k;
         k = nk;
