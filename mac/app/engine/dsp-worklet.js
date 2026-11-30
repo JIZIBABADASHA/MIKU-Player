@@ -129,7 +129,7 @@ class MikuDsp extends AudioWorkletProcessor {
     this.graph = buildGraph(null, sampleRate); this.old = null; this.fade = 0;
     this.cfg = null;
     // the module's stage: made from its WebAssembly module, configured with each cfg ({ settings, hostEq, takesEq })
-    this.st = null; this.stCfg = null; this.stErr = ''; this.stMax = 0; this.stIn = -1; this.stReset = false; this.stRep = '';
+    this.st = null; this.stCfg = null; this.stErr = ''; this.stMax = 0; this.stReset = false; this.stRep = '';
     this.sl = new Float64Array(512); this.sr = new Float64Array(512);
     this.gain = 1; this.target = 1;
     this.ramp = 1 - Math.exp(-1 / (0.025 * sampleRate));
@@ -153,7 +153,7 @@ class MikuDsp extends AudioWorkletProcessor {
   makeGraph() { return buildGraph(this.cfg, sampleRate, !!(this.st && this.stCfg && this.stCfg.takesEq), this.st ? this.stMax : 0); }
   makeStage(wasm) {
     if (this.st) { this.st.destroy(); this.st = null; }
-    try { this.st = new globalThis.ProDspWasm(wasm, sampleRate, 512, { builder: true }); this.stErr = ''; this.stIn = -1; }
+    try { this.st = new globalThis.ProDspWasm(wasm, sampleRate, 512, { builder: true }); this.stErr = ''; }
     catch (e) { this.stErr = String(e && e.message || e); }
     if (this.st && this.stCfg) { this.configureStage(); this.old = this.graph; this.graph = this.makeGraph(); this.fade = FADE; }
   }
@@ -181,7 +181,6 @@ class MikuDsp extends AudioWorkletProcessor {
     let srcL = iL, srcR = iR, act = active;
     if (st) {
       if (this.stReset) { this.stReset = false; st.reset(); }
-      if (this.stIn !== this.target) { this.stIn = this.target; st.inputGain(this.target); }
       const sl = this.sl, sr = this.sr;
       for (let i = 0; i < L.length; i++) {
         o.l = iL[i]; o.r = iR[i];

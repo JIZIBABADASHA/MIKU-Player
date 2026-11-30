@@ -323,7 +323,6 @@ public sealed class DspProcessor : IDisposable
             // clipping protection counts the stage's largest gain too (0 when it guards itself)
             double sg = g.AutoPreamp ? stage.MaxGainDb : 0;
             if (sg > 0) limit = Math.Pow(10, -(g.BoostDb + sg + 0.1) / 20);
-            stage.InputGain(Math.Min(target, limit));
         }
         if (limit < target) target = limit;
         bool active = g.Active || _old != null;

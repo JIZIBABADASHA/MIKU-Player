@@ -765,7 +765,7 @@ class Engine {
         int32_t chunk[512];
         // the extension's stage: on whole chunks between the graph and the volume
         void *st = stageLive.load(std::memory_order_acquire);
-        if (st) { if (stageReset.exchange(false)) stageLib.reset(st); stageLib.inputGain(st, goal); }
+        if (st && stageReset.exchange(false)) stageLib.reset(st);   // (the volume comes after the stage: its input gain stays 1)
         double sb[512];
         auto write = [&](size_t at, size_t n, double rg) {
             const bool exact = !st && !ov && !g->active && rg == 1 && gain == 1 && goal == 1;

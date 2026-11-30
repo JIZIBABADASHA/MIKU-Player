@@ -208,7 +208,8 @@ public interface IDspStage : IDisposable
     /// <summary>Hold-to-compare: the stage's input at the same delay.</summary>
     void Bypass(bool on);
 
-    /// <summary>The gain MIKU applies after the stage (its volume): a compressor measures the level before it.</summary>
+    /// <summary>The gain a host applied before the stage (a core whose volume comes first): a compressor divides it out.
+    /// MIKU's own cores apply the volume after the stage and leave it at 1, so the compressor never follows the volume.</summary>
     void InputGain(double gain);
 
     /// <summary>MIKU's EQ bands, while <see cref="IDspStageProvider.TakesHostEq"/>.</summary>
