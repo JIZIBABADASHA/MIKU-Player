@@ -729,9 +729,9 @@ class Engine {
                     double dl = double(l) / 2147483648.0 * rg, dr = double(r) / 2147483648.0 * rg;
                     g->run(dl, dr); dl *= gain; dr *= gain;
                     if (g->limiter) {   // −1 dBFS: down at once, back up with ~60 ms
+                        if (lim < 1) { lim += (1 - lim) * limRel; if (lim > 0.999999) lim = 1; }   // never past the ceiling below
                         const double pk = std::max(std::abs(dl), std::abs(dr));
                         if (pk * lim > 0.891) lim = 0.891 / pk;
-                        else if (lim < 1) { lim += (1 - lim) * limRel; if (lim > 0.999999) lim = 1; }
                         dl *= lim; dr *= lim;
                     }
                     if (ov) { const double v = ovNext(); dl = std::clamp(dl + v, -1.0, 0.9999999); dr = std::clamp(dr + v, -1.0, 0.9999999); }

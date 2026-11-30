@@ -277,9 +277,10 @@ public sealed class DspProcessor
             l *= _gain; r *= _gain;
             if (lim)
             {
+                // back up towards 1, but never past what keeps this sample at the ceiling
+                if (_lim < 1) { _lim += (1 - _lim) * _limRel; if (_lim > 0.999999) _lim = 1; }
                 double pk = Math.Max(Math.Abs(l), Math.Abs(r));
                 if (pk * _lim > LimitAt) _lim = LimitAt / pk;
-                else if (_lim < 1) { _lim += (1 - _lim) * _limRel; if (_lim > 0.999999) _lim = 1; }
                 l *= _lim; r *= _lim;
             }
             double al = Math.Abs(l), ar = Math.Abs(r);

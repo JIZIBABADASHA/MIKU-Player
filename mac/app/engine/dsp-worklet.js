@@ -156,9 +156,9 @@ class MikuDsp extends AudioWorkletProcessor {
       }
       let l = o.l * this.gain, r = o.r * this.gain;
       if (lim) {
+        if (this.lim < 1) { this.lim += (1 - this.lim) * this.limRel; if (this.lim > 0.999999) this.lim = 1; }   // never past the ceiling below
         const pk = Math.max(Math.abs(l), Math.abs(r));
         if (pk * this.lim > 0.891) this.lim = 0.891 / pk;
-        else if (this.lim < 1) { this.lim += (1 - this.lim) * this.limRel; if (this.lim > 0.999999) this.lim = 1; }
         l *= this.lim; r *= this.lim;
       }
       const al = Math.abs(l), ar = Math.abs(r);
