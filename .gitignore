@@ -6,8 +6,7 @@ dist/
 /MIKU-new/
 /MIKU-*/
 /MIKU-Setup/
-/Extensions/*
-!/Extensions/ProDsp/
+/Extensions/
 /artifacts/
 /.tools/
 mac/build/work/
