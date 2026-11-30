@@ -152,3 +152,74 @@ public interface ILoudnessProvider
 public sealed record ExtTrack(
     string Id, string Path, string Title, string Artist, string Album, string AlbumArtist, string Genre,
     double Duration, int SampleRate, int Bits, int Channels, string Codec, long Size, long Mtime);
+
+/// <summary>
+/// Optional, on an <see cref="IMikuExtension"/>: the module adds a stage to MIKU's DSP chain, after the EQ, crossfeed,
+/// channel matrix (width / mono / swap / balance / polarity) and channel delay, before the volume and the limiter: the
+/// same place in every playback core. Bit-perfect, DoP and DSD-native playback never pass through it.
+/// The module keeps its own settings and page; it reconfigures the stages it made when they change.
+/// </summary>
+public interface IDspStageProvider
+{
+    /// <summary>The module's name as the listener knows it (for the DSP panel and the signal path).</summary>
+    string DspName { get; }
+
+    /// <summary>What the stage does now, in a few words for the signal path ("IR · room.wav · 線性相位"); null when nothing.</summary>
+    string DspSummary { get; }
+
+    /// <summary>
+    /// Full path of a native library with the stage's C ABI (prodsp.h), for cores that are not .NET (they load it
+    /// themselves and pass it <see cref="NativeSettings"/>), or null.
+    /// </summary>
+    string NativeLibrary { get; }
+
+    /// <summary>The stage's settings as JSON, for such a core. Changes are announced by <see cref="SettingsChanged"/>.</summary>
+    string NativeSettings { get; }
+
+    /// <summary>The stage's settings changed (cores outside .NET re-read <see cref="NativeSettings"/>).</summary>
+    event Action SettingsChanged;
+
+    /// <summary>
+    /// True while the stage runs MIKU's parametric EQ itself (as a linear-phase FIR): MIKU then leaves its own EQ bands
+    /// out and hands them over with <see cref="IDspStage.SetHostEq"/>. MIKU's preamp, loudness and the rest stay.
+    /// </summary>
+    bool TakesHostEq { get; }
+
+    /// <summary>A stage for one stream: interleaved stereo doubles at <paramref name="rate"/>. Called off the audio thread.</summary>
+    IDspStage CreateStage(double rate, int maxFrames);
+}
+
+/// <summary>One of MIKU's EQ bands, as handed to a stage (Type: PK, LSC, HSC, LP, HP; Gain in dB).</summary>
+public sealed record DspBand(string Type, double Freq, double Gain, double Q);
+
+/// <summary>
+/// A DSP stage for one stream. <see cref="Process"/> and <see cref="Reset"/> run on the audio thread and must not
+/// allocate, lock or block; the rest may be called from any other thread.
+/// The output is the input <see cref="Latency"/> frames later (MIKU subtracts it from its playback clock).
+/// </summary>
+public interface IDspStage : IDisposable
+{
+    /// <summary>Stereo interleaved, in place.</summary>
+    void Process(Span<double> buffer, int frames);
+
+    /// <summary>A seek or a new stream: clears the history (<see cref="Latency"/> frames of silence follow).</summary>
+    void Reset();
+
+    /// <summary>Hold-to-compare: the stage's input at the same delay.</summary>
+    void Bypass(bool on);
+
+    /// <summary>The gain MIKU applies after the stage (its volume): a compressor measures the level before it.</summary>
+    void InputGain(double gain);
+
+    /// <summary>MIKU's EQ bands, while <see cref="IDspStageProvider.TakesHostEq"/>.</summary>
+    void SetHostEq(IReadOnlyList<DspBand> bands);
+
+    /// <summary>The output's delay in frames now.</summary>
+    int Latency { get; }
+
+    /// <summary>The largest gain the stage can apply in dB (for MIKU's clipping protection; 0 when it guards itself).</summary>
+    double MaxGainDb { get; }
+
+    /// <summary>Whether the stage changes samples beyond its delay (MIKU keeps calling <see cref="Process"/> regardless).</summary>
+    bool Active { get; }
+}

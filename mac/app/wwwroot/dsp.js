@@ -100,6 +100,8 @@ const Dsp = {
     if (c.invert) r.push(T('極性反轉'));
     if (c.eqOn && !c.autoPreamp && Math.abs(c.preampDb || 0) >= 0.05) r.push(T`前級 ${(c.preampDb).toFixed(1)} dB`);
     if (c.limiter) r.push(T('限制器'));
+    // a module's stage (MikuExt dspPanel)
+    for (const [id, m] of Object.entries(MikuExt.dsp)) if (m.active) try { r.push(...(m.active() || [])); } catch (e) { console.error('[ext] dsp', id, e); }
     return r;
   },
 
@@ -259,10 +261,32 @@ const Dsp = {
     }
     body.append(card(live && cf.on, 'Crossfeed', sw(!!cf.on, c => { c.crossfeed.on = !c.crossfeed.on; }), ...cfKids));
 
+    /* ── a module's stage: after the channel tools, before the volume and the limiter (MikuExt dspPanel) ── */
+    const mods = Object.entries(MikuExt.dsp);
+    if (mods.length) {
+      // a module's sliders call its own set (it sends its own settings); let go, the panel is drawn again
+      const mslide = (label, min, max, step, val, fmt, set, title) => {
+        const r = h('input', { class: 'range', type: 'range', min, max, step, value: val });
+        const v = h('span', { class: 'v num' }, fmt(val));
+        r.oninput = () => { set(+r.value); v.textContent = fmt(+r.value); };
+        r.onchange = () => this.render();
+        return h('div', { class: 'dsp-row' }, h('span', { class: 'dsp-lbl', title }, label), r, v);
+      };
+      const msw = (on, toggle, title) => h('span', { class: 'switch' + (on ? ' on' : ''), title, onclick: () => { toggle(!on); this.render(); } });
+      for (const [id, m] of mods) {
+        const box = h('div', { class: 'dsp-ext', 'data-ext': id });
+        try { m.draw(box, { card, sw: msw, slide: mslide, live, redraw: () => this.render() }); } catch (e) { console.error('[ext] dsp', id, e); }
+        body.append(box);
+      }
+    }
+
     /* ── limiter ── */
     body.append(card(live && cfg.limiter, T('限制器'), sw(!!cfg.limiter, c => { c.limiter = !c.limiter; }),
       h('div', { class: 'dsp-hint', style: { marginTop: 0 } }, T('聲音快要超過最大音量時，柔和地壓下來，不會出現劈啪的爆音。平常聽不出差別。'))));
 
+    // no module with a stage: where the heavier tools come from
+    if (!mods.length) body.append(h('div', { class: 'dsp-foot' }, T('線性相位 EQ、IR 摺積、分聲道 EQ 和多頻段壓縮在「MIKU 專業 DSP」擴充套件裡。'),
+      h('button', { class: 'btn small ghost', onclick: () => { Drawer.close(); location.hash = '#/settings/other'; } }, T('前往'))));
     // the Bit-perfect switch lives with the output settings: say where, since it also turns DSP off
     body.append(h('div', { class: 'dsp-foot' }, T('要完全原音輸出（Bit-perfect），到「設定 › 音訊」按「套用 Bit-perfect 設定」。'),
       h('button', { class: 'btn small ghost', onclick: () => { Drawer.close(); location.hash = '#/settings/audio'; } }, T('前往'))));

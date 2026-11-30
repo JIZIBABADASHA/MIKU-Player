@@ -638,7 +638,7 @@ const BarSwap = {
 };
 
 const MikuExt = {
-  defs: {}, settings: {}, slots: {}, paths: {}, labels: {}, menus: {}, queueHeads: {}, queueRows: {}, slotKey: null, slotDef: null, slotSeq: 0, slotDrawn: false,
+  defs: {}, settings: {}, slots: {}, paths: {}, labels: {}, menus: {}, queueHeads: {}, queueRows: {}, dsp: {}, slotKey: null, slotDef: null, slotSeq: 0, slotDrawn: false,
   /** MIKU swaps the bar's left part as a whole when a module's slot changes (BarSwap): modules leave their slot's own entrances and exits. */
   swapsBar: true,
   register(def) { if (def && def.id) this.defs[def.id] = def; },
@@ -795,6 +795,13 @@ const MikuExt = {
       queueRow: fn => { this.queueRows[id] = fn; },
       /** fn() → a node: this module's mark before 「… 已開啟」 under 佇列播完後 while its queue continuation is on. */
       continueMark: fn => { this.labels.continue = fn; },
+      /**
+       * The module's part of the DSP panel, for a module with a DSP stage (IDspStageProvider: after the channel tools,
+       * before the volume and the limiter). draw(box, ui) adds its cards to box, drawn each time the panel is; ui:
+       * { card(on, title, switch, ...kids), sw(on, toggle, title), slide(label, min, max, step, value, fmt, set, title),
+       * live (DSP on), redraw() }. active() → the names of what it does now, for the panel's status line.
+       */
+      dspPanel: ({ draw, active }) => { this.dsp[id] = { draw, active }; if (typeof Dsp !== 'undefined' && Drawer.open === 'dsp') Dsp.render(); },
     };
   },
 };

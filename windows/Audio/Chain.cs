@@ -74,7 +74,7 @@ public sealed class PlaybackChain : IWaveProvider
         WaveFormat = !asio ? Formats.Create(rate, outChannels, format)
             : format == SampleFormat.Float32 ? WaveFormat.CreateIeeeFloatWaveFormat(rate, outChannels)
             : new WaveFormat(rate, Formats.ContainerBits(format), outChannels);
-        Dsp = new DspProcessor(rate, dsp, gain) { ForceBypass = dop };
+        Dsp = new DspProcessor(rate, dsp, gain, dop);
     }
 
     public long FramesOut => Interlocked.Read(ref _framesOut);
@@ -91,6 +91,7 @@ public sealed class PlaybackChain : IWaveProvider
             if (_next != null) dead.Add(_next);
             _current = src; _next = null;
             Ended = false;
+            Dsp.ResetStage();   // a seek or another track: an extension stage's history is not this sound's
             _segments.Add(new Segment { StartFrame = _framesOut, Track = src.Track, Offset = src.StartOffset, FromSeek = fromSeek });
             Trim();
         }
@@ -290,5 +291,6 @@ public sealed class PlaybackChain : IWaveProvider
             _current?.Dispose(); _next?.Dispose();
             _current = null; _next = null;
         }
+        Dsp.Dispose();   // (the output has stopped: nothing calls Process any more)
     }
 }

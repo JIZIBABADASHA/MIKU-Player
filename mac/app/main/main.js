@@ -486,6 +486,15 @@ function loadExtensions() {
   if (S.audioCore && S.audioCore !== 'miku' && !exts.core(S.audioCore)) Log.info(`Playback core "${S.audioCore}" is not available: using MIKU's own`);
   // a module that chooses what plays when the queue runs out (「佇列播完後」, its own lists)
   player.continuation = exts.continuation();
+  // a module that adds a stage to the DSP chain (dsp-stage.js): MIKU's cores run it; a change to its settings reaches
+  // them, and what they report about it reaches its page
+  const ds = exts.dspStage();
+  if (ds) {
+    const DspStage = require('./dsp-stage');
+    DspStage.provider = ds;
+    DspStage.onStatus = st => post(`ext.${ds.id}.status`, [st]);
+    if (typeof ds.onChange === 'function') ds.onChange(() => engine.applyDsp());
+  }
   // a module that measures loudness: ReplayGain levels tracks without tags by it (web-audio.js rgDb)
   const lp = exts.loudness();
   if (lp) {

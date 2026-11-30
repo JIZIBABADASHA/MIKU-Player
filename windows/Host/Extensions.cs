@@ -42,6 +42,9 @@ sealed class ExtensionManager
         _loaded.Where(l => l.Ext is IQueueContinuation).Select(l => ((IQueueContinuation)l.Ext, l.Ext.Id))
                .Cast<(IQueueContinuation, string)?>().FirstOrDefault();
 
+    /// <summary>The first module that adds a stage to the DSP chain (after the channel delay, before the volume); null when none.</summary>
+    public IDspStageProvider DspStage => _loaded.Select(l => l.Ext).OfType<IDspStageProvider>().FirstOrDefault();
+
     /// <summary>The playback cores the modules provide (Audio/AudioCores.cs).</summary>
     public IEnumerable<Miku.Audio.IAudioCoreProvider> Cores => _loaded.Select(l => l.Ext).OfType<Miku.Audio.IAudioCoreProvider>();
 

@@ -15,6 +15,7 @@ const { WebAudioEngine } = require('./web-audio');
 const { isDsd } = require('./library');
 const { Log } = require('./common');
 const ff = require('./ffmpeg');
+const DspStage = require('./dsp-stage');
 
 const Protocol = 3;
 function helperPath() {
@@ -146,6 +147,7 @@ class NativeAudioEngine extends WebAudioEngine {
       // the helper can no longer run IO in its process and exits; a new one continues at the same place
       case 'restarting': this.restartReason = m.reason; Log.info('Core Audio helper restarting: ' + m.reason); return;
       case 'media': this.emit('media', m); return;
+      case 'stage': DspStage.report({ latency: m.latency || 0, maxGainDb: m.maxGainDb || 0, error: m.error || null }); return;
     }
   }
   /** A burst of device notifications (e.g. something keeps moving the system output) is worth a line in the log. */
@@ -211,7 +213,7 @@ class NativeAudioEngine extends WebAudioEngine {
   }
   options(t, prepared) {
     return { ...prepared, ...this.output(), id: t.id, path: t.path, duration: t.duration || 0, ffmpeg: ff.Ffmpeg.path,
-      dsp: this.s.dsp, gain: this.digitalGain(), rg: this.rgGain(t) };
+      dsp: this.s.dsp, stage: DspStage.native(), gain: this.digitalGain(), rg: this.rgGain(t) };
   }
   async load(t, pos, play) {
     const epoch = ++this.loadEpoch; ++this.preloadEpoch; ++this.seekEpoch; await this.ready; if (epoch !== this.loadEpoch) return;
@@ -343,7 +345,7 @@ class NativeAudioEngine extends WebAudioEngine {
   get holdsDevice() { return !!this.proc && (this.held === true || ((this.loaded || this.loading) && this.hardware.exclusive === true)); }
   // ReplayGain belongs to the decoder: reload at the same place (same device and rate, so no relock and no gap)
   applyReplayGain() { this.invalidateNext(); if (this.track && (this.loaded || this.loading)) this.load(this.track, this.wantedPos, this.wantedPlay); }
-  applyDsp() { this.send({ c: 'dsp', cfg: this.s.dsp }); this.refreshSignal(); this.emit('changed'); }
+  applyDsp() { this.send({ c: 'dsp', cfg: this.s.dsp, stage: DspStage.native() }); this.refreshSignal(); this.emit('changed'); }
   applyVolume() { super.applyVolume(); this.emit('changed'); }
   refreshSignal() { if (this.track && this.loaded) this.signal = this.buildSignal(this.track); }
   dspSummary() {

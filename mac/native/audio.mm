@@ -30,6 +30,7 @@
 #include <cstdarg>
 #include <cstring>
 #include <deque>
+#include <dlfcn.h>
 #include <functional>
 #include <map>
 #include <fcntl.h>
@@ -492,11 +493,15 @@ struct Graph {
     std::vector<Biquad> filters; double pre = 1, limit = 1, gl = 1, gr = 1, width = 1; bool invert = false, mono = false, swap = false, limiter = false, active = false, cf = false;
     std::vector<double> dlL, dlR; size_t iL = 0, iR = 0;   // per-channel delay lines (speaker distance)
     double b1lo=0, a0lo=0, b1hi=0, a0hi=0, a1hi=0, cfgain=1, loL=0, loR=0, hiL=0, hiR=0, inL=0, inR=0;
-    Graph(NSDictionary *cfg = nil, double rate = 48000) {
+    double boost = 0;   // what limit takes off (an extension stage's largest gain is added to it)
+    bool autoPreamp = false;
+    // eqToStage: an extension's stage runs the parametric EQ (as a linear-phase FIR): its bands are left out here
+    Graph(NSDictionary *cfg = nil, double rate = 48000, bool eqToStage = false) {
         if (!flag(cfg[@"enabled"]) || !(rate > 0)) return;
         bool eq = flag(cfg[@"eqOn"]);
         double preDb = eq ? num(cfg[@"preampDb"]) : 0;
-        if (eq) for (id item in listOf(cfg[@"bands"])) {
+        autoPreamp = flag(cfg[@"autoPreamp"]);
+        if (eq && !eqToStage) for (id item in listOf(cfg[@"bands"])) {
             NSDictionary *b = dictOf(item); if (!b) continue;
             NSString *type = bandType(b);
             bool cut = [@[@"LP", @"LPQ", @"HP", @"HPQ"] containsObject:type];
@@ -509,7 +514,7 @@ struct Graph {
             filters.push_back(biquad(@{@"type":@"HSC", @"fc":@10000, @"gain":@(4*ls), @"q":@0.7}, rate));
         }
         if ((eq || loud) && flag(cfg[@"autoPreamp"])) {
-            preDb = 0; double boost = 0;
+            preDb = 0;
             for (int i = 0; i <= 240; ++i) { double f = 20*pow(1000, i/240.0); if (f >= rate*0.49) break;
                 double m = 1; for (const auto &b : filters) m *= b.magnitude(f, rate); boost = std::max(boost, 20*log10(m)); }
             if (boost > 0) limit = pow(10, -(boost+0.1)/20);
@@ -541,6 +546,41 @@ struct Graph {
         if (!dlR.empty()) { const double d = dlR[iR]; dlR[iR] = r; r = d; if (++iR == dlR.size()) iR = 0; }
     }
 };
+
+// ── An extension's DSP stage (an IDspStageProvider module, Extensions/De-Asspy): its engine as a C library with the
+// prodsp.h ABI (version 1), loaded by path. It runs after the graph (EQ … channel delay), before the volume and the
+// limiter. The library stays loaded once opened. ──
+struct StageBand { int type, ch; double freq, gain_db, q; };
+struct StageConfig {   // prodsp_config, ABI 1: its size field lets a newer library read only what this side has
+    int size = sizeof(StageConfig), n_bands = 0; const StageBand *bands = nullptr; int n_linear = 0; const StageBand *linear = nullptr;
+    const char *ir_path = nullptr; double ir_gain_db = 0;
+    int comp = 0; double comp_lo = 200, comp_hi = 3000, comp_attack_ms = 10, comp_release_ms = 150;
+    double comp_thr_db[3] = {-24, -24, -24}, comp_ratio[3] = {2, 2, 2}, comp_makeup_db[3] = {0, 0, 0};
+    int auto_preamp = 1;
+};
+struct StageLib {
+    void *h = nullptr; std::string path;
+    int (*abi)() = nullptr; void *(*create)(double, int) = nullptr; void (*destroy)(void *) = nullptr;
+    int (*configure)(void *, const StageConfig *, char *, int) = nullptr; void (*bypass)(void *, int) = nullptr;
+    void (*inputGain)(void *, double) = nullptr; void (*process)(void *, double *, int) = nullptr; void (*reset)(void *) = nullptr;
+    int (*latency)(const void *) = nullptr; double (*maxGain)(const void *) = nullptr;
+    bool open(const std::string &p) {
+        if (h) return p == path;   // one library per run (a stage made by it may still be alive)
+        void *lib = dlopen(p.c_str(), RTLD_NOW | RTLD_LOCAL);
+        if (!lib) { trace("stage: %s", dlerror()); return false; }
+        auto sym = [&](auto &f, const char *name) { f = reinterpret_cast<std::remove_reference_t<decltype(f)>>(dlsym(lib, name)); return f != nullptr; };
+        const bool ok = sym(abi, "prodsp_abi") && sym(create, "prodsp_create") && sym(destroy, "prodsp_destroy") && sym(configure, "prodsp_configure") &&
+                        sym(bypass, "prodsp_bypass") && sym(inputGain, "prodsp_input_gain") && sym(process, "prodsp_process") &&
+                        sym(reset, "prodsp_reset") && sym(latency, "prodsp_latency") && sym(maxGain, "prodsp_max_gain_db");
+        if (!ok || abi() != 1) { trace("stage: %s is not a prodsp ABI 1 library", p.c_str()); dlclose(lib); return false; }
+        h = lib; path = p; return true;
+    }
+};
+static int stageType(NSString *t) {
+    t = [t uppercaseString] ?: @"PK";
+    if ([t hasPrefix:@"LS"]) return 1; if ([t hasPrefix:@"HS"]) return 2; if ([t hasPrefix:@"LP"]) return 3; if ([t hasPrefix:@"HP"]) return 4; return 0;
+}
+static int stageChannel(NSString *c) { return is(c, @"R") ? 1 : is(c, @"M") ? 2 : is(c, @"S") ? 3 : is(c, @"L") ? 0 : -1; }
 
 // Where one output channel lives in the IOProc's buffer list.
 struct Slot { UInt32 buffer = 0, offset = 0, stride = 0, stream = 0; int bytes = 4; AudioStreamBasicDescription format{}; };
@@ -618,6 +658,9 @@ class Engine {
     double lim = 1, limRel = 1 - exp(-1 / (0.06 * 48000));   // the limiter's gain (IOProc only)
     // ── processing: the graph is swapped atomically; gain and ramp belong to the IO thread while IO runs ──
     NSDictionary *dspCfg = nil; std::unique_ptr<Graph> graphOwned; std::atomic<Graph *> graph{nullptr};
+    // the extension's stage: made and configured here, run by the IO thread (stageLive); a load or a seek resets it there
+    NSDictionary *stageCfg = nil; StageLib stageLib; void *stage = nullptr; double stageRate = 0, stageMaxGain = 0;
+    std::atomic<void *> stageLive{nullptr}; std::atomic<bool> stageReset{false};
     double gain = 1, ramp = 0;
     std::atomic<double> target{1}; std::atomic<bool> instantGain{false}, gainUnity{true};
 
@@ -720,14 +763,27 @@ class Engine {
         const double goal = std::min(target.load(), g->limit);
         double pl = 0, pr = 0; bool missed = false;
         int32_t chunk[512];
+        // the extension's stage: on whole chunks between the graph and the volume
+        void *st = stageLive.load(std::memory_order_acquire);
+        if (st) { if (stageReset.exchange(false)) stageLib.reset(st); stageLib.inputGain(st, goal); }
+        double sb[512];
         auto write = [&](size_t at, size_t n, double rg) {
-            const bool exact = !ov && !g->active && rg == 1 && gain == 1 && goal == 1;
+            const bool exact = !st && !ov && !g->active && rg == 1 && gain == 1 && goal == 1;
+            if (st) {
+                for (size_t i = 0; i < n; ++i) {
+                    double dl = double(chunk[2 * i]) / 2147483648.0 * rg, dr = double(chunk[2 * i + 1]) / 2147483648.0 * rg;
+                    g->run(dl, dr); sb[2 * i] = dl; sb[2 * i + 1] = dr;
+                }
+                stageLib.process(st, sb, int(n));
+            }
             for (size_t i = 0; i < n; ++i) {
                 int32_t l = chunk[2 * i], r = chunk[2 * i + 1];
                 if (!exact) {
                     if (gain != goal) { gain += (goal - gain) * ramp; if (std::abs(gain - goal) < 1e-7) gain = goal; }
-                    double dl = double(l) / 2147483648.0 * rg, dr = double(r) / 2147483648.0 * rg;
-                    g->run(dl, dr); dl *= gain; dr *= gain;
+                    double dl, dr;
+                    if (st) { dl = sb[2 * i]; dr = sb[2 * i + 1]; }
+                    else { dl = double(l) / 2147483648.0 * rg; dr = double(r) / 2147483648.0 * rg; g->run(dl, dr); }
+                    dl *= gain; dr *= gain;
                     if (g->limiter) {   // −1 dBFS: down at once, back up with ~60 ms
                         if (lim < 1) { lim += (1 - lim) * limRel; if (lim > 0.999999) lim = 1; }   // never past the ceiling below
                         const double pk = std::max(std::abs(dl), std::abs(dr));
@@ -877,8 +933,60 @@ class Engine {
     Deck *adopt(std::unique_ptr<Deck> d) { Deck *p = d.get(); decks.push_back(std::move(d)); return p; }
     void dropDecks() { current.store(nullptr); queued.store(nullptr); collect(); ended = false; drained.store(false); }
     void setGraph() {
-        auto g = std::make_unique<Graph>(dspCfg, rate > 0 ? rate : 48000);
+        setStage();
+        const bool toStage = stage && flag(stageCfg[@"takesEq"]);
+        auto g = std::make_unique<Graph>(dspCfg, rate > 0 ? rate : 48000, toStage);
+        // clipping protection counts the stage's largest gain too (0 when it guards itself)
+        if (stage && g->autoPreamp && stageMaxGain > 0) g->limit = pow(10, -(g->boost + stageMaxGain + 0.1) / 20);
         graph.store(g.get()); quiesce(); graphOwned = std::move(g);
+    }
+    // the stage for the current settings and rate: made again for another rate, otherwise configured in place
+    void setStage() {
+        NSString *lib = text(stageCfg[@"lib"]);
+        const double r = rate > 0 ? rate : 48000;
+        const bool want = lib.length && stageLib.open(str(lib));
+        if (stage && (!want || !sameRate(stageRate, r))) { void *old = stage; stageLive.store(nullptr); quiesce(); stageLib.destroy(old); stage = nullptr; }
+        if (!want) { stageMaxGain = 0; return; }
+        if (!stage) { stage = stageLib.create(r, 512); stageRate = r; if (!stage) return; }
+        configureStage();
+        stageLive.store(stage, std::memory_order_release);
+    }
+    // the module's settings (stageCfg.settings, as its page keeps them) and MIKU's EQ for the linear-phase FIR
+    void configureStage() {
+        NSDictionary *s = dictOf(stageCfg[@"settings"]);
+        const bool on = s && !(s[@"on"] && !flag(s[@"on"])), dspOn = flag(dspCfg[@"enabled"]);
+        std::vector<StageBand> bands, linear;
+        if (on) {
+            for (id item in listOf(s[@"bands"])) {
+                NSDictionary *b = dictOf(item); if (!b || (b[@"on"] && !flag(b[@"on"]))) continue;
+                const int type = stageType(text(b[@"type"])), ch = stageChannel(text(b[@"ch"]));
+                if (ch >= 0 && (num(b[@"gain"]) != 0 || type >= 3)) bands.push_back({type, ch, num(b[@"fc"], 1000), num(b[@"gain"]), num(b[@"q"], 0.707)});
+            }
+            if (flag(s[@"linearPhase"]) && flag(stageCfg[@"takesEq"]) && dspOn && flag(dspCfg[@"eqOn"]))
+                for (id item in listOf(dspCfg[@"bands"])) {
+                    NSDictionary *b = dictOf(item); if (!b || !flag(b[@"on"])) continue;
+                    const int type = stageType(bandType(b));
+                    if (type >= 3 || std::abs(num(b[@"gain"])) >= 1e-6) linear.push_back({type, 0, num(b[@"fc"], 1000), num(b[@"gain"]), num(b[@"q"], 0.707)});
+                }
+        }
+        NSDictionary *ir = dictOf(s[@"ir"]), *comp = dictOf(s[@"comp"]);
+        const std::string irPath = on && flag(ir[@"on"]) ? str(text(ir[@"path"])) : std::string();
+        StageConfig c;
+        c.n_bands = int(bands.size()); c.bands = bands.data(); c.n_linear = int(linear.size()); c.linear = linear.data();
+        c.ir_path = irPath.empty() ? nullptr : irPath.c_str(); c.ir_gain_db = num(ir[@"gain"]);
+        c.comp = on && flag(comp[@"on"]);
+        c.comp_lo = num(comp[@"lo"], 200); c.comp_hi = num(comp[@"hi"], 3000); c.comp_attack_ms = num(comp[@"attack"], 10); c.comp_release_ms = num(comp[@"release"], 150);
+        NSArray *cb = listOf(comp[@"bands"]);
+        for (int i = 0; i < 3; ++i) {
+            NSDictionary *b = i < int(cb.count) ? dictOf(cb[i]) : nil;
+            c.comp_thr_db[i] = num(b[@"threshold"], -24); c.comp_ratio[i] = num(b[@"ratio"], 2); c.comp_makeup_db[i] = num(b[@"makeup"]);
+        }
+        c.auto_preamp = s[@"autoPreamp"] && !flag(s[@"autoPreamp"]) ? 0 : 1;
+        char err[256] = {0};
+        const int r = stageLib.configure(stage, &c, err, sizeof err);
+        stageLib.bypass(stage, dspOn ? 0 : 1);   // DSP off or held for the original: the stage's input at the same delay
+        stageMaxGain = stageLib.maxGain(stage);
+        emit(@{@"e":@"stage", @"error":r == 0 ? @"" : ns(err), @"latency":@(stageLib.latency(stage)), @"maxGainDb":@(stageMaxGain)});
     }
     // The output rate changed: the current deck is reopened at its place at the new rate. The preloaded one is dropped
     // (the app preloads again). Called with the IO silent (not armed) or stopped.
@@ -1254,7 +1362,13 @@ class Engine {
         AudioDeviceID def = defaultOutput();
         return def && def != device ? nameOf(def, kAudioObjectPropertyName) : @"";
     }
-    double position() { Deck *d = current.load(); return d ? d->now() : 0; }
+    double position() { Deck *d = current.load(); return d ? heard(d) : 0; }
+    // where the sound heard now is: the stage delays it (never before where the deck started)
+    double heard(Deck *d) {
+        void *st = stageLive.load(std::memory_order_acquire);
+        const double lat = st && rate > 0 ? stageLib.latency(st) / rate : 0;
+        return std::max(d->position, d->now() - lat);
+    }
 
     // Moves the open output to `target` (or reopens it in another mode), keeping the decks and the play state.
     // The previous device is put back only after the new one is playing. Throws with the output closed.
@@ -1369,7 +1483,8 @@ class Engine {
         takeConfig(m);
         const double pos = std::max(0.0, num(m[@"pos"])), source = num(m[@"rate"]); const bool play = flag(m[@"play"]);
         const int bits = bitsNeeded(m);
-        dspCfg = dictOf(m[@"dsp"]); target.store(num(m[@"gain"], 1));
+        dspCfg = dictOf(m[@"dsp"]); stageCfg = dictOf(m[@"stage"]); target.store(num(m[@"gain"], 1));
+        stageReset.store(true);   // another track: the stage's history is not this sound's
         bool fb = false; AudioDeviceID dev = chooseDevice(fb);
         const bool keep = device && dev == device && openedExclusive == wantExclusive;
         const bool fast = keep && sameRate(targetRate(source), rate) && ioReady.load() &&
@@ -1416,6 +1531,7 @@ class Engine {
         const bool play = m[@"play"] ? flag(m[@"play"]) : playingNow();
         auto fresh = std::make_unique<Deck>(d->params, rate > 0 ? rate : d->rate, pos);
         fresh->warm();   // nothing at the very end: it drains at once and the song ends
+        stageReset.store(true);
         Deck *p = adopt(std::move(fresh));
         current.store(p); announced = p;
         collect();
@@ -1524,7 +1640,7 @@ public:
                 else if (flag(m[@"instant"])) instantGain.store(true);
                 tick(true);
             }
-            else if (is(cmd, @"dsp")) { dspCfg = dictOf(m[@"cfg"]); setGraph(); tick(true); }
+            else if (is(cmd, @"dsp")) { dspCfg = dictOf(m[@"cfg"]); stageCfg = dictOf(m[@"stage"]); setGraph(); tick(true); }
             else emit(@{@"e":@"error", @"seq":seq, @"msg":[NSString stringWithFormat:@"未知的指令 %@", cmd]});
         } catch (const std::exception &e) {
             trace("%s failed: %s", cmd.UTF8String, e.what());
@@ -1572,7 +1688,7 @@ public:
         if (running && softPaused.load() && since(softPausedAt) > 30) { trace("paused for 30 s: stopping the device"); pauseIO(); }
         if (ended || (!playingNow() && !force)) return;
         NSMutableDictionary *m = [hardware() mutableCopy];
-        [m addEntriesFromDictionary:@{@"e":@"status", @"id":ns(d->id), @"pos":@(d->now()), @"dur":@(d->duration),
+        [m addEntriesFromDictionary:@{@"e":@"status", @"id":ns(d->id), @"pos":@(heard(d)), @"dur":@(d->duration),
             @"playing":@(playingNow()), @"l":@(peakL.exchange(0)), @"r":@(peakR.exchange(0)), @"clips":@(clips.load()), @"underruns":@(underruns.load())}];
         emit(m);
     }

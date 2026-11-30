@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using Miku.Extensibility;
 
 namespace Miku.Audio;
 
@@ -126,6 +127,8 @@ sealed class DspGraph
     public Crossfeed Crossfeed;
     public double PreGain = 1;
     public double GainLimit = 1;
+    public double BoostDb;          // what GainLimit takes off (an extension stage's largest gain is added to it)
+    public bool AutoPreamp;
     public double GainL = 1, GainR = 1;
     public bool Invert;
     public bool Mono;
@@ -146,11 +149,16 @@ sealed class DspGraph
         yield return new EqBand { On = true, Type = "HSC", Fc = 10000, Gain = 4 * s, Q = 0.7 };
     }
 
-    public static DspGraph Build(DspConfig cfg, int rate)
+    /// <summary>The parametric EQ's bands that play (a stage that runs the EQ itself gets these).</summary>
+    public static List<EqBand> EqBands(DspConfig cfg) =>
+        cfg != null && cfg.Enabled && cfg.EqOn ? cfg.Bands.Where(b => b.On && !Biquad.IsIdentity(b)).ToList() : new List<EqBand>();
+
+    /// <summary>eqToStage: an extension stage runs the parametric EQ (as a linear-phase FIR): its bands are left out here.</summary>
+    public static DspGraph Build(DspConfig cfg, int rate, bool eqToStage = false)
     {
         var g = new DspGraph { Filters = Array.Empty<Biquad>() };
         if (cfg == null || !cfg.Enabled) return g;
-        var bands = cfg.EqOn ? cfg.Bands.Where(b => b.On && !Biquad.IsIdentity(b)).ToList() : new List<EqBand>();
+        var bands = eqToStage ? new List<EqBand>() : EqBands(cfg);
         if (cfg.LoudnessOn) bands.AddRange(LoudnessBands(cfg.Loudness));
         g.Filters = bands.Select(b => Biquad.Create(b, rate)).ToArray();
         double pre = cfg.EqOn ? cfg.PreampDb : 0;
@@ -159,9 +167,10 @@ sealed class DspGraph
             // Automatic clipping protection works together with the volume: EQ boosts stay audible while the
             // digital volume leaves enough headroom, and the overall gain is only capped when it would clip.
             pre = 0;
-            double boost = Math.Max(0, Biquad.MaxBoostDb(g.Filters, rate));
-            g.GainLimit = boost > 0 ? Math.Pow(10, -(boost + 0.1) / 20) : 1;
+            g.BoostDb = Math.Max(0, Biquad.MaxBoostDb(g.Filters, rate));
+            g.GainLimit = g.BoostDb > 0 ? Math.Pow(10, -(g.BoostDb + 0.1) / 20) : 1;
         }
+        g.AutoPreamp = cfg.AutoPreamp;
         g.PreGain = Math.Pow(10, pre / 20);
         if (cfg.Crossfeed != null && cfg.Crossfeed.On) g.Crossfeed = new Crossfeed(cfg.Crossfeed.Fc, cfg.Crossfeed.Feed, rate);
         double bal = Math.Clamp(cfg.Balance, -1, 1);
@@ -197,9 +206,17 @@ sealed class DspGraph
     }
 }
 
-/// <summary>Real-time DSP: EQ, loudness, crossfeed, mono / width, swap, balance, delay, smooth volume ramp, limiter, metering.</summary>
-public sealed class DspProcessor
+/// <summary>
+/// Real-time DSP: EQ, loudness, crossfeed, mono / width, swap, balance, delay, then an extension's stage (if one is
+/// installed: IDspStageProvider), then the smooth volume ramp, limiter and metering.
+/// </summary>
+public sealed class DspProcessor : IDisposable
 {
+    /// <summary>The installed module that adds a stage to the chain (Miku.Extensibility.IDspStageProvider), or null; set by the host.</summary>
+    public static volatile IDspStageProvider StageProvider;
+    /// <summary>The largest block handed to the stage at once (longer buffers go in pieces).</summary>
+    public const int StageBlock = 4096;
+
     readonly int _rate;
     DspGraph _graph, _old;
     DspGraph _pending;
@@ -212,25 +229,73 @@ public sealed class DspProcessor
     readonly double _limRel;
     const double LimitAt = 0.891; // −1 dBFS
     public volatile bool ForceBypass; // DoP
+    // the extension's stage: after the channel delay, before the volume. Once made it runs for the whole stream (in
+    // bypass when the DSP is off or held for the original), so its delay never jumps
+    readonly IDspStageProvider _prov;
+    IDspStage _stage;
+    volatile bool _resetStage;
+    DspConfig _cfg;
+    readonly object _cfgLock = new();
 
     public double PeakL, PeakR;
     public long Clips;
 
-    public DspProcessor(int rate, DspConfig cfg, double gain)
+    public DspProcessor(int rate, DspConfig cfg, double gain, bool dop = false)
     {
         _rate = rate;
-        _graph = DspGraph.Build(cfg, rate);
+        ForceBypass = dop;
+        _cfg = cfg;
+        if (!dop && StageProvider is { } prov)
+        {
+            try { _stage = prov.CreateStage(rate, StageBlock); } catch (Exception e) { Log.Error("[dsp] the extension's stage", e); }
+            if (_stage != null) { _prov = prov; prov.SettingsChanged += OnStageSettings; }
+        }
+        _graph = Build(cfg);
         _gain = _target = gain;
         _ramp = 1 - Math.Exp(-1.0 / (0.025 * rate)); // ~25 ms time constant
         _limRel = 1 - Math.Exp(-1.0 / (0.06 * rate));
     }
 
-    public void SetConfig(DspConfig cfg) => Interlocked.Exchange(ref _pending, DspGraph.Build(cfg, _rate));
+    // the graph for cfg; with a stage that runs the EQ itself, MIKU's EQ bands go to it instead (off the audio thread)
+    DspGraph Build(DspConfig cfg)
+    {
+        bool toStage = _stage != null && _prov.TakesHostEq;
+        if (_stage != null)
+        {
+            try
+            {
+                _stage.SetHostEq(toStage ? DspGraph.EqBands(cfg).Select(b => new DspBand(
+                    (b.Type ?? "PK").ToUpperInvariant() switch { "LS" => "LSC", "HS" => "HSC", var t => t }, b.Fc, b.Gain, b.Q)).ToList() : Array.Empty<DspBand>());
+                _stage.Bypass(cfg == null || !cfg.Enabled);
+            }
+            catch (Exception e) { Log.Error("[dsp] the extension's stage", e); }
+        }
+        return DspGraph.Build(cfg, _rate, toStage);
+    }
+
+    void OnStageSettings() { DspConfig c; lock (_cfgLock) c = _cfg; SetConfig(c); }
+
+    public void SetConfig(DspConfig cfg)
+    {
+        lock (_cfgLock) { _cfg = cfg; Interlocked.Exchange(ref _pending, Build(cfg)); }
+    }
     public void SetGain(double linear) => Volatile.Write(ref _target, Math.Max(0, linear));
-    public bool IsActive => _graph.Active;
+    public bool IsActive => _graph.Active || (_stage?.Active ?? false);
+    /// <summary>The extension stage's delay in frames (the playback clock subtracts it).</summary>
+    public int Latency => _stage?.Latency ?? 0;
+    public bool HasStage => _stage != null;
+    /// <summary>A seek or a new track: the stage forgets the history (on the audio thread, at the next buffer).</summary>
+    public void ResetStage() { if (_stage != null) _resetStage = true; }
 
     /// <summary>True when the stage is mathematically transparent for this buffer.</summary>
-    public bool Bypassed => ForceBypass || (!_graph.Active && _old == null && _pending == null && _gain == 1.0 && Volatile.Read(ref _target) == 1.0);
+    public bool Bypassed => ForceBypass || (_stage == null && !_graph.Active && _old == null && _pending == null && _gain == 1.0 && Volatile.Read(ref _target) == 1.0);
+
+    public void Dispose()
+    {
+        if (_prov != null) _prov.SettingsChanged -= OnStageSettings;
+        var s = Interlocked.Exchange(ref _stage, null);
+        try { s?.Dispose(); } catch (Exception e) { Log.Error("[dsp] the extension's stage", e); }
+    }
 
     public void Process(double[] buf, int frames)
     {
@@ -250,25 +315,30 @@ public sealed class DspProcessor
             return;
         }
         var g = _graph;
-        if (g.GainLimit < target) target = g.GainLimit;
+        var stage = _stage;
+        double limit = g.GainLimit;
+        if (stage != null)
+        {
+            if (_resetStage) { _resetStage = false; stage.Reset(); }
+            // clipping protection counts the stage's largest gain too (0 when it guards itself)
+            double sg = g.AutoPreamp ? stage.MaxGainDb : 0;
+            if (sg > 0) limit = Math.Pow(10, -(g.BoostDb + sg + 0.1) / 20);
+            stage.InputGain(Math.Min(target, limit));
+        }
+        if (limit < target) target = limit;
         bool active = g.Active || _old != null;
         bool lim = g.Limiter;
+        if (stage != null)
+        {
+            // the graph, the stage on the whole buffer, then the volume and the limiter
+            if (active) for (int i = 0; i < frames * 2; i += 2) Graph(g, ref buf[i], ref buf[i + 1]);
+            for (int at = 0; at < frames; at += StageBlock) stage.Process(buf.AsSpan(2 * at), Math.Min(StageBlock, frames - at));
+            active = false;
+        }
         for (int i = 0; i < frames * 2; i += 2)
         {
             double l = buf[i], r = buf[i + 1];
-            if (active)
-            {
-                double l2 = l, r2 = r;
-                g.Process(ref l, ref r);
-                if (_old != null)
-                {
-                    _old.Process(ref l2, ref r2);
-                    double m = (double)_fade / FadeLength;
-                    l = l * (1 - m) + l2 * m;
-                    r = r * (1 - m) + r2 * m;
-                    if (--_fade <= 0) _old = null;
-                }
-            }
+            if (active) Graph(g, ref l, ref r);
             if (_gain != target)
             {
                 _gain += (target - _gain) * _ramp;
@@ -291,5 +361,20 @@ public sealed class DspProcessor
             buf[i] = l; buf[i + 1] = r;
         }
         PeakL = pl; PeakR = pr;
+    }
+
+    // the graph on one frame, crossfading from the previous one after a change
+    void Graph(DspGraph g, ref double l, ref double r)
+    {
+        double l2 = l, r2 = r;
+        g.Process(ref l, ref r);
+        if (_old != null)
+        {
+            _old.Process(ref l2, ref r2);
+            double m = (double)_fade / FadeLength;
+            l = l * (1 - m) + l2 * m;
+            r = r * (1 - m) + r2 * m;
+            if (--_fade <= 0) _old = null;
+        }
     }
 }

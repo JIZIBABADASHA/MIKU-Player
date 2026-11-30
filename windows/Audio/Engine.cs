@@ -1071,6 +1071,7 @@ public sealed class AudioEngine : IAudioEngine
         if (d.Swap) parts.Add("左右互換");
         if (d.DelayL > 0.01 || d.DelayR > 0.01) parts.Add("聲道延遲");
         if (d.Invert) parts.Add("反相");
+        if (DspProcessor.StageProvider is { } sp && _chain is { Dop: false } && sp.DspSummary is { Length: > 0 } ss) parts.Add(ss);
         return parts.Count == 0 ? null : string.Join(" · ", parts);
     }
 
@@ -1099,7 +1100,8 @@ public sealed class AudioEngine : IAudioEngine
             if (_paused && _pausedAt.HasValue) return _pausedAt.Value;
             var c = _chain;
             if (c == null) return _pausedAt ?? _s.ResumePosition;
-            long played = PlayedFrames();
+            // an extension stage delays the sound (Dsp.Latency frames): what is heard now left the source that much earlier
+            long played = Math.Max(0, PlayedFrames() - c.Dsp.Latency);
             var (aud, latest) = c.SegmentAt(played);
             if (latest != null && latest.FromSeek && latest.StartFrame > played && latest.Track != null) return latest.Offset;
             if (aud == null || aud.Track == null) return aud == null ? 0 : (Track?.Duration ?? 0);
@@ -1338,6 +1340,12 @@ public sealed class AudioEngine : IAudioEngine
             if (d.Enabled && d.Swap) dsp.Add("左右互換", "左右聲道對調", true);
             if (d.Enabled && (d.DelayL > 0.01 || d.DelayR > 0.01))
                 dsp.Add("聲道延遲", $"左 {d.DelayL.ToString("0.0", CultureInfo.InvariantCulture)} ms · 右 {d.DelayR.ToString("0.0", CultureInfo.InvariantCulture)} ms", true);
+            // an extension's stage (after the channel delay, before the volume and the limiter)
+            if (d.Enabled && DspProcessor.StageProvider is { } sp && sp.DspSummary is { Length: > 0 } ss)
+            {
+                int lat = _chain?.Dsp.Latency ?? 0;
+                dsp.Add(sp.DspName, ss, true, lat > 0 ? $"延遲 {Math.Round(1000.0 * lat / plan.Rate)} ms（播放時間與歌詞已扣除）" : null);
+            }
             if (d.Enabled && d.Limiter) dsp.Add("限制器", "−1 dBFS", true, "峰值超過 −1 dBFS 時柔和壓下，不硬削波");
             if (gain != 1)
                 dsp.Add("音量", _s.Muted ? "靜音" : "數位音量 " + Db(_s.VolumeDb), true, "64-bit 浮點運算");

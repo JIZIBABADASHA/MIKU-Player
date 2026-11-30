@@ -946,6 +946,13 @@ public sealed class MainForm : Form
             // a loose folder of singles is no album: each track its own
             Settings.MeasuredAlbum = t => _lib.GetAlbum(t?.AlbumId) is { Loose: false } a ? Settings.AlbumLoudness(a.Tracks.ToArray()) : Settings.Measured(t);
         }
+        // a module that adds a stage to the DSP chain: every stream of MIKU's core runs one (Audio/Dsp.cs); a change to its
+        // settings rebuilds the signal path (the stages reconfigure themselves)
+        if (_ext.DspStage is { } ds)
+        {
+            Miku.Audio.DspProcessor.StageProvider = ds;
+            ds.SettingsChanged += () => OnUi(() => { _engine.ApplyDsp(); return Task.CompletedTask; });
+        }
         // what played, for the modules (TrackPlayed); a module that chooses what plays when the queue runs out
         _player.Played += (t, seconds, skipped, stopped, source, back) =>
         {

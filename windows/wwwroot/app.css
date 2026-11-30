@@ -1786,6 +1786,7 @@ select.sel option { background: var(--surface-2); color: var(--text); }
 /* DSP */
 .dsp-card { background: rgba(var(--ink), .03); border: 1px solid var(--line); border-radius: 14px; margin: 0 10px 12px; padding: 14px 16px; transition: opacity .3s; }
 .dsp-card.off { opacity: .5; }
+.dsp-ext { display: contents; }   /* a module's cards (MikuExt dspPanel) sit among MIKU's own */
 .dsp-card h3 { margin: 0 0 10px; font-size: 14px; display: flex; align-items: center; gap: 10px; }
 .dsp-card h3 .grow { flex: 1; }
 .eq-graph { position: relative; height: 210px; margin: 0 -4px; border-radius: 10px; background: rgba(var(--shadow-rgb), calc(.18 * var(--sh))); overflow: hidden; }

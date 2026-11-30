@@ -45,7 +45,11 @@ async function ensure() {
     await ctx.suspend();
     await ctx.audioWorklet.addModule('dsp-worklet.js');
     dsp = new AudioWorkletNode(ctx, 'miku-dsp', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
-    dsp.port.onmessage = e => { meter.l = e.data.l; meter.r = e.data.r; meter.clips = e.data.clips; };
+    dsp.port.onmessage = e => {
+      const m = e.data;
+      if (m.stage) { send(Object.assign({ e: 'stage' }, m.stage)); return; }
+      meter.l = m.l; meter.r = m.r; meter.clips = m.clips; stage.lat = m.lat || 0;
+    };
     dsp.connect(ctx.destination);
     for (const d of decks) {
       d.node = ctx.createMediaElementSource(d.el);
@@ -57,6 +61,60 @@ async function ensure() {
   })();
   return ready;
 }
+
+// ── An installed module's DSP stage (De-Asspy's engine as WebAssembly, prodsp-wasm.js): it runs in the worklet after
+// the channel delay, before the volume. Its kernels (linear-phase EQ, impulse response) take up to ~1 s to build, so a
+// worker builds them and the worklet takes them in over its callbacks. main sends the module's code once per page and
+// an IR file's bytes when it changes. ──
+const stage = { on: false, worker: null, built: '', seq: 0, irId: '', irBytes: null, workerIr: '', lat: 0, task: Promise.resolve() };
+function loadScript(text) {
+  return new Promise((resolve, reject) => {
+    const el = document.createElement('script');
+    el.src = URL.createObjectURL(new Blob([text], { type: 'text/javascript' }));
+    el.onload = () => { URL.revokeObjectURL(el.src); resolve(); };
+    el.onerror = () => { URL.revokeObjectURL(el.src); reject(new Error('stage script failed to load')); };
+    document.head.appendChild(el);
+  });
+}
+async function stageCode(code) {
+  if (stage.worker) { stage.worker.terminate(); stage.worker = null; }
+  stage.built = ''; stage.workerIr = '';
+  const mod = await WebAssembly.compile(code.wasm);
+  await loadScript(code.script);   // kernelKey here
+  const url = URL.createObjectURL(new Blob([code.script], { type: 'text/javascript' }));
+  try { await ctx.audioWorklet.addModule(url); } finally { URL.revokeObjectURL(url); }
+  const w = new Worker(URL.createObjectURL(new Blob([code.script, '\n', code.builder], { type: 'text/javascript' })));
+  w.onmessage = e => {
+    const r = e.data;
+    if (r.id !== stage.seq) return;   // overtaken by a newer request
+    dsp.port.postMessage({ kernel: r }, r.blob ? [r.blob] : []);
+  };
+  w.onerror = e => send({ e: 'stage', latency: stage.lat, maxGainDb: 0, error: 'kernel builder: ' + (e.message || 'failed') });
+  w.postMessage({ wasm: mod });
+  stage.worker = w;
+  dsp.port.postMessage({ wasm: mod });
+}
+async function applyDsp(m) {
+  const st = m.stage;
+  try {
+    if (st && st.code) await stageCode(st.code);
+  } catch (e) {
+    send({ e: 'stage', latency: 0, maxGainDb: 0, error: String(e && e.message || e) });
+    dsp.port.postMessage({ cfg: m.cfg, stage: null }); stage.on = false; return;
+  }
+  stage.on = !!(st && stage.worker);
+  if (!stage.on) { dsp.port.postMessage({ cfg: m.cfg, stage: null }); stage.lat = 0; return; }
+  if (st.irBytes) { stage.irId = st.irId; stage.irBytes = st.irBytes; }
+  dsp.port.postMessage({ cfg: m.cfg, stage: { settings: st.settings, hostEq: st.hostEq, takesEq: st.takesEq, irError: st.irError || '' } });
+  // a new kernel only when what it depends on changed (settings that turn it off keep the last one for coming back)
+  const key = globalThis.kernelKey(ctx.sampleRate, st.settings, st.hostEq, st.irId);
+  if (!key || key === stage.built) return;
+  stage.built = key;
+  const send1 = st.irId && st.irId !== stage.workerIr && st.irId === stage.irId ? stage.irBytes : undefined;
+  if (send1) stage.workerIr = st.irId;
+  stage.worker.postMessage({ id: ++stage.seq, rate: ctx.sampleRate, settings: st.settings, hostEq: st.hostEq, irId: st.irId, irBytes: send1 });
+}
+function resetStage() { if (stage.on) dsp.port.postMessage({ stageReset: true }); }
 
 function wire(d) {
   d.el.addEventListener('ended', () => { if (d === A()) onEnded(); });
@@ -113,7 +171,8 @@ async function load(m) {
   const n = B(); if (n.src) { n.el.pause(); n.el.removeAttribute('src'); n.el.load(); n.src = null; n.id = null; } nextReady = false;
   const d = A();
   d.el.pause();
-  d.id = m.id; d.src = m.url; d.meta = m.meta; d.loading = true;
+  d.id = m.id; d.src = m.url; d.meta = m.meta; d.loading = true; d.from = m.pos > 0 ? m.pos : 0;
+  resetStage();   // another track: the stage's history is not this sound's
   await setContextRunning(false);
   if (seq !== loadSeq) return;
   d.gain.gain.value = m.rg ?? 1;
@@ -203,11 +262,11 @@ ipc.on(async m => {
         await setContextRunning(true);
         if (wantPlay) await A().el.play();
         reportStatus(); break;
-      case 'seek': { const d = A(); if (d.src) { try { d.el.currentTime = Math.max(0, m.pos); } catch { } } if (B().src) clearNextIfStale(); break; }
+      case 'seek': { const d = A(); if (d.src) { try { d.el.currentTime = Math.max(0, m.pos); d.from = Math.max(0, m.pos); } catch { } resetStage(); } if (B().src) clearNextIfStale(); break; }
       case 'stop': ++loadSeq; wantPlay = false; for (const d of decks) { d.el.pause(); d.el.removeAttribute('src'); d.el.load(); d.src = null; d.id = null; } nextReady = false; await setContextRunning(false); reportStatus(); break;
       case 'gain': await ensure(); dsp.port.postMessage({ gain: m.v, instant: !!m.instant }); break;
       case 'rg': await ensure(); A().gain.gain.setTargetAtTime(m.v, ctx.currentTime, 0.02); break;
-      case 'dsp': await ensure(); dsp.port.postMessage({ cfg: m.cfg }); break;
+      case 'dsp': await ensure(); stage.task = stage.task.catch(() => { }).then(() => applyDsp(m)); await stage.task; break;
       case 'sink': await ensure(); await applySink(m.id); send({ e: 'sinkDone', seq: m.seq }); break;
       case 'devices': send({ e: 'devices', seq: m.seq, list: await devices() }); break;
       case 'init': await ensure(); send({ e: 'rate', rate: ctx.sampleRate }); break;
@@ -221,6 +280,11 @@ function clearNextIfStale() { /* seeking keeps the preloaded next track */ }
 
 navigator.mediaDevices && navigator.mediaDevices.addEventListener('devicechange', () => send({ e: 'devicechange' }));
 
+// where the sound heard now is: the stage delays it (never before where the deck started)
+function heard(d) {
+  const t = d.el.currentTime;
+  return stage.on && stage.lat > 0 && ctx ? Math.max(Math.min(d.from || 0, t), t - stage.lat / ctx.sampleRate) : t;
+}
 let statusTimer = null;
 function reportStatus() {
   clearTimeout(statusTimer);
@@ -228,7 +292,7 @@ function reportStatus() {
   const active = !!d.src && !d.el.paused && !d.el.ended;
   if (!active) { meter.l = 0; meter.r = 0; }
   send({
-    e: 'status', id: d.id, pos: d.src ? d.el.currentTime : 0, dur: d.src ? d.el.duration : 0,
+    e: 'status', id: d.id, pos: d.src ? heard(d) : 0, dur: d.src ? d.el.duration : 0,
     playing: active, l: meter.l, r: meter.r, clips: meter.clips, underruns,
     rate: ctx ? ctx.sampleRate : 0, out: ctx ? Math.round(((ctx.outputLatency || 0) + (ctx.baseLatency || 0)) * 1000) : 0,
   });

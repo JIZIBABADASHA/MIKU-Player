@@ -1,7 +1,9 @@
 'use strict';
 /* MIKU DSP stage (AudioWorklet): parametric EQ, loudness, crossfeed, mono / width, swap, balance, invert, delay,
    smooth digital volume, limiter, metering.
-   A straight port of the Windows build's Dsp.cs, processed in 64-bit floating point. */
+   A straight port of the Windows build's Dsp.cs, processed in 64-bit floating point.
+   An installed module's stage (De-Asspy's engine as WebAssembly, prodsp-wasm.js, loaded into this scope by engine.js)
+   runs after the channel delay and before the volume, as on Windows and in the native core. */
 
 function biquad(band, rate) {
   const f = Math.min(Math.max(band.fc, 5), rate * 0.49);
@@ -56,20 +58,23 @@ function crossfeed(fcut, feedDb, rate) {
   Object.assign(cf, { b1Hi: x, a0Hi: 1 - gHi * (1 - x), a1Hi: -x, gain: 1 / (1 - gHi + gLo), loL: 0, loR: 0, hiL: 0, hiR: 0, inL: 0, inR: 0 });
   return cf;
 }
-function buildGraph(cfg, rate) {
-  const g = { filters: [], cf: null, pre: 1, limit: 1, gl: 1, gr: 1, inv: false, mono: false, width: 1, swap: false, limiter: false, dl: null, dr: null, il: 0, ir: 0, active: false };
+// eqToStage: the module's stage runs the parametric EQ (a linear-phase FIR), so its bands are left out here
+function buildGraph(cfg, rate, eqToStage, stageGainDb) {
+  const g = { filters: [], cf: null, pre: 1, limit: 1, boost: 0, autoPreamp: false, gl: 1, gr: 1, inv: false, mono: false, width: 1, swap: false, limiter: false, dl: null, dr: null, il: 0, ir: 0, active: false };
   if (!cfg || !cfg.enabled) return g;
-  const bands = cfg.eqOn ? (cfg.bands || []).filter(b => b.on && !isIdentity(b)) : [];
+  const bands = cfg.eqOn && !eqToStage ? (cfg.bands || []).filter(b => b.on && !isIdentity(b)) : [];
   // loudness: a low and a high shelf, up to +8 dB at 100 Hz and +4 dB at 10 kHz (same as Dsp.cs LoudnessBands)
   const ls = Math.min(100, Math.max(0, cfg.loudness ?? 50)) / 100;
   if (cfg.loudnessOn && ls > 0) bands.push({ type: 'LSC', fc: 100, gain: 8 * ls, q: 0.7 }, { type: 'HSC', fc: 10000, gain: 4 * ls, q: 0.7 });
   g.filters = bands.map(b => biquad(b, rate));
   let pre = cfg.eqOn ? (cfg.preampDb || 0) : 0;
+  g.autoPreamp = !!cfg.autoPreamp;
   if ((cfg.eqOn || cfg.loudnessOn) && cfg.autoPreamp) {
     pre = 0;
-    const boost = Math.max(0, maxBoostDb(g.filters, rate));
-    g.limit = boost > 0 ? Math.pow(10, -(boost + 0.1) / 20) : 1;
+    g.boost = Math.max(0, maxBoostDb(g.filters, rate));
+    g.limit = g.boost > 0 ? Math.pow(10, -(g.boost + 0.1) / 20) : 1;
   }
+  stageLimit(g, stageGainDb);
   g.pre = Math.pow(10, pre / 20);
   if (cfg.crossfeed && cfg.crossfeed.on) g.cf = crossfeed(cfg.crossfeed.fc, cfg.crossfeed.feed, rate);
   const bal = Math.min(1, Math.max(-1, cfg.balance || 0));
@@ -84,6 +89,12 @@ function buildGraph(cfg, rate) {
   // the limiter alone changes nothing below full scale, so it does not make the stage active (bit-perfect stays)
   g.active = g.filters.length > 0 || !!g.cf || Math.abs(pre) > 1e-9 || bal !== 0 || g.inv || g.mono || Math.abs(g.width - 1) > 1e-9 || g.swap || nl > 0 || nr > 0;
   return g;
+}
+// clipping protection counts the stage's largest gain too (0 when it guards itself), as the native core does
+function stageLimit(g, db) {
+  if (!g.autoPreamp) return;
+  const total = g.boost + (db > 0 ? db : 0);
+  g.limit = total > 0 ? Math.pow(10, -(total + 0.1) / 20) : 1;
 }
 function run(g, o) {
   let l = o.l * g.pre, r = o.r * g.pre;
@@ -116,6 +127,10 @@ class MikuDsp extends AudioWorkletProcessor {
   constructor() {
     super();
     this.graph = buildGraph(null, sampleRate); this.old = null; this.fade = 0;
+    this.cfg = null;
+    // the module's stage: made from its WebAssembly module, configured with each cfg ({ settings, hostEq, takesEq })
+    this.st = null; this.stCfg = null; this.stErr = ''; this.stMax = 0; this.stIn = -1; this.stReset = false; this.stRep = '';
+    this.sl = new Float64Array(512); this.sr = new Float64Array(512);
     this.gain = 1; this.target = 1;
     this.ramp = 1 - Math.exp(-1 / (0.025 * sampleRate));
     this.lim = 1; this.limRel = 1 - Math.exp(-1 / (0.06 * sampleRate));   // limiter: down at once, back up with ~60 ms
@@ -123,9 +138,32 @@ class MikuDsp extends AudioWorkletProcessor {
     this.o = { l: 0, r: 0 }; this.o2 = { l: 0, r: 0 };
     this.port.onmessage = e => {
       const m = e.data;
-      if (m.cfg !== undefined) { this.old = this.graph; this.graph = buildGraph(m.cfg, sampleRate); this.fade = FADE; }
+      if (m.wasm) this.makeStage(m.wasm);
+      if (m.cfg !== undefined) {
+        this.cfg = m.cfg; this.stCfg = m.stage || null;
+        if (!this.stCfg && this.st) { this.st.destroy(); this.st = null; this.stMax = 0; }
+        this.configureStage();
+        this.old = this.graph; this.graph = this.makeGraph(); this.fade = FADE;
+      }
+      if (m.kernel && this.st) this.st.setKernel(m.kernel.id, m.kernel.blob, m.kernel.error);
+      if (m.stageReset) this.stReset = true;
       if (m.gain !== undefined) { this.target = Math.max(0, m.gain); if (m.instant) this.gain = this.target; }
     };
+  }
+  makeGraph() { return buildGraph(this.cfg, sampleRate, !!(this.st && this.stCfg && this.stCfg.takesEq), this.st ? this.stMax : 0); }
+  makeStage(wasm) {
+    if (this.st) { this.st.destroy(); this.st = null; }
+    try { this.st = new globalThis.ProDspWasm(wasm, sampleRate, 512, { builder: true }); this.stErr = ''; this.stIn = -1; }
+    catch (e) { this.stErr = String(e && e.message || e); }
+    if (this.st && this.stCfg) { this.configureStage(); this.old = this.graph; this.graph = this.makeGraph(); this.fade = FADE; }
+  }
+  configureStage() {
+    const st = this.st;
+    if (!st || !this.stCfg) return;
+    const err = st.configure(this.stCfg.settings, this.stCfg.hostEq || []);
+    this.stErr = err && err !== st.kernelError ? err : '';   // (the builder's error is read as it changes)
+    st.bypass(!(this.cfg && this.cfg.enabled));   // DSP off or held for the original: the stage's input at the same delay
+    this.stMax = st.maxGainDb;
   }
   process(inputs, outputs) {
     const inp = inputs[0], out = outputs[0];
@@ -138,9 +176,33 @@ class MikuDsp extends AudioWorkletProcessor {
     const active = g.active || this.old, lim = g.limiter;
     let pl = this.pl, pr = this.pr;
     const o = this.o, o2 = this.o2;
+    // the module's stage: the graph first into a 64-bit buffer, the stage on it in place, then the volume and limiter
+    const st = L.length <= 512 ? this.st : null;
+    let srcL = iL, srcR = iR, act = active;
+    if (st) {
+      if (this.stReset) { this.stReset = false; st.reset(); }
+      if (this.stIn !== this.target) { this.stIn = this.target; st.inputGain(this.target); }
+      const sl = this.sl, sr = this.sr;
+      for (let i = 0; i < L.length; i++) {
+        o.l = iL[i]; o.r = iR[i];
+        if (active) {
+          o2.l = o.l; o2.r = o.r;
+          run(g, o);
+          if (this.old) {
+            run(this.old, o2);
+            const m = this.fade / FADE;
+            o.l = o.l * (1 - m) + o2.l * m; o.r = o.r * (1 - m) + o2.r * m;
+            if (--this.fade <= 0) this.old = null;
+          }
+        }
+        sl[i] = o.l; sr[i] = o.r;
+      }
+      st.process(sl, sr, L.length);
+      srcL = sl; srcR = sr; act = false;
+    }
     for (let i = 0; i < L.length; i++) {
-      o.l = iL[i]; o.r = iR[i];
-      if (active) {
+      o.l = srcL[i]; o.r = srcR[i];
+      if (act) {
         o2.l = o.l; o2.r = o.r;
         run(g, o);
         if (this.old) {
@@ -171,10 +233,21 @@ class MikuDsp extends AudioWorkletProcessor {
     this.pl = pl; this.pr = pr;
     this.meterFrames += L.length;
     if (this.meterFrames >= sampleRate / 10) { // 10 reports/s, including high-rate DACs
-      this.port.postMessage({ l: this.pl, r: this.pr, clips: this.clips });
+      const lat = this.st ? this.st.latency : 0;
+      this.port.postMessage({ l: this.pl, r: this.pr, clips: this.clips, lat });
+      if (this.st || this.stErr) this.reportStage(lat);
       this.pl = 0; this.pr = 0; this.meterFrames = 0;
     }
     return true;
   }
 }
+// the stage's state for its module's page (only when it changes): its delay, largest gain and why it failed
+MikuDsp.prototype.reportStage = function (lat) {
+  const st = this.st, mg = st ? st.maxGainDb : 0, error = this.stErr || (this.stCfg && this.stCfg.irError) || (st && st.kernelError) || '';
+  if (st && mg !== this.stMax) { this.stMax = mg; stageLimit(this.graph, mg); }   // a kernel came in: its gain counts
+  const rep = lat + '|' + mg + '|' + error;
+  if (rep === this.stRep) return;
+  this.stRep = rep;
+  this.port.postMessage({ stage: { latency: lat, maxGainDb: mg, error } });
+};
 registerProcessor('miku-dsp', MikuDsp);

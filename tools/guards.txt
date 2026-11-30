@@ -77,3 +77,10 @@ dsp-fx-M           | mac/native/audio.mm               | if \(g->limiter\)
 dsp-fx-M2          | mac/native/audio.mm               | std::swap\(l, r\)
 dsp-fx-M3          | mac/app/engine/dsp-worklet.js     | g\.width
 dsp-fx-M4          | mac/app/engine/dsp-worklet.js     | this\.limRel
+dsp-stage-W        | windows/Audio/Dsp.cs              | StageProvider
+dsp-stage-W2       | windows/Audio/Engine.cs           | c\.Dsp\.Latency
+dsp-stage-M        | mac/native/audio.mm               | configureStage\(\)
+dsp-stage-M2       | mac/app/engine/dsp-worklet.js     | st\.process\(sl, sr
+dsp-stage-M3       | mac/app/engine/engine.js          | function heard\(d\)
+dsp-stage-ui-W     | windows/wwwroot/dsp.js            | dsp-ext
+dsp-stage-ui-M     | mac/app/wwwroot/dsp.js            | dsp-ext

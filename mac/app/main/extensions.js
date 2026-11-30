@@ -94,6 +94,17 @@ class ExtensionManager {
     }
     return null;
   }
+  /**
+   * The first module that adds a stage to the DSP chain (its `dsp`: { name, library, wasm, wasmScript, builderScript,
+   * settings(), takesHostEq(), summary(), onChange(fn) }), with its id; null when none.
+   */
+  dspStage() {
+    for (const l of this.loaded) {
+      try { const d = l.ext.dsp; if (d && (d.library || d.wasm)) return Object.assign(Object.create(d), { id: l.ext.id }); }
+      catch (e) { Log.error('[ext] dsp ' + l.ext.id, e); }
+    }
+    return null;
+  }
   /** The first module that chooses what plays when the queue runs out: { id, name, ask(played, source, chosen) }, or null. */
   continuation() {
     for (const l of this.loaded) {
