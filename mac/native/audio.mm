@@ -489,7 +489,7 @@ static Biquad biquad(NSDictionary *b, double rate) {
     Biquad out; out.b0=b0/a0; out.b1=b1/a0; out.b2=b2/a0; out.a1=a1/a0; out.a2=a2/a0; return out;
 }
 struct Graph {
-    std::vector<Biquad> filters; double pre = 1, limit = 1, gl = 1, gr = 1; bool invert = false, active = false, cf = false;
+    std::vector<Biquad> filters; double pre = 1, limit = 1, gl = 1, gr = 1; bool invert = false, mono = false, active = false, cf = false;
     double b1lo=0, a0lo=0, b1hi=0, a0hi=0, a1hi=0, cfgain=1, loL=0, loR=0, hiL=0, hiR=0, inL=0, inR=0;
     Graph(NSDictionary *cfg = nil, double rate = 48000) {
         if (!flag(cfg[@"enabled"]) || !(rate > 0)) return;
@@ -508,7 +508,7 @@ struct Graph {
             if (boost > 0) limit = pow(10, -(boost+0.1)/20);
         }
         pre = pow(10, preDb/20); double bal = std::clamp(num(cfg[@"balance"]), -1.0, 1.0);
-        gl = bal > 0 ? 1-bal : 1; gr = bal < 0 ? 1+bal : 1; invert = flag(cfg[@"invert"]);
+        gl = bal > 0 ? 1-bal : 1; gr = bal < 0 ? 1+bal : 1; invert = flag(cfg[@"invert"]); mono = flag(cfg[@"mono"]);
         NSDictionary *cross = dictOf(cfg[@"crossfeed"]); cf = flag(cross[@"on"]);
         if (cf) {
             double fc = num(cross[@"fc"], 700), feed = num(cross[@"feed"], 4.5), gbLo = feed*-5/6-3, gbHi = feed/6-3;
@@ -516,12 +516,13 @@ struct Graph {
             b1lo = exp(-2*M_PI*fc/rate); a0lo = gLo*(1-b1lo); b1hi = exp(-2*M_PI*fcHi/rate);
             a0hi = 1-gHi*(1-b1hi); a1hi = -b1hi; cfgain = 1/(1-gHi+gLo);
         }
-        active = !filters.empty() || cf || preDb != 0 || bal != 0 || invert;
+        active = !filters.empty() || cf || preDb != 0 || bal != 0 || invert || mono;
     }
     void run(double &l, double &r) {
         l *= pre; r *= pre; for (auto &b : filters) b.run(l, r);
         if (cf) { loL=a0lo*l+b1lo*loL; loR=a0lo*r+b1lo*loR; hiL=a0hi*l+a1hi*inL+b1hi*hiL; hiR=a0hi*r+a1hi*inR+b1hi*hiR;
             inL=l; inR=r; l=(hiL+loR)*cfgain; r=(hiR+loL)*cfgain; }
+        if (mono) { l = r = (l+r)*0.5; }
         l *= gl; r *= gr; if (invert) { l=-l; r=-r; }
     }
 };

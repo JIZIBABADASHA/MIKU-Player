@@ -91,6 +91,8 @@ public sealed class DspConfig
     public CrossfeedConfig Crossfeed { get; set; } = new();
     public double Balance { get; set; }
     public bool Invert { get; set; }
+    /// <summary>Mix left and right into one channel, (L+R)/2 on both sides: the sum never clips.</summary>
+    public bool Mono { get; set; }
 }
 
 public sealed class EqPreset

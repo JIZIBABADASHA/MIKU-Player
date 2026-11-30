@@ -128,6 +128,7 @@ sealed class DspGraph
     public double GainLimit = 1;
     public double GainL = 1, GainR = 1;
     public bool Invert;
+    public bool Mono;
     public bool Active;
 
     public static DspGraph Build(DspConfig cfg, int rate)
@@ -151,7 +152,8 @@ sealed class DspGraph
         g.GainL = bal > 0 ? 1 - bal : 1;
         g.GainR = bal < 0 ? 1 + bal : 1;
         g.Invert = cfg.Invert;
-        g.Active = g.Filters.Length > 0 || g.Crossfeed != null || Math.Abs(pre) > 1e-9 || bal != 0 || g.Invert;
+        g.Mono = cfg.Mono;
+        g.Active = g.Filters.Length > 0 || g.Crossfeed != null || Math.Abs(pre) > 1e-9 || bal != 0 || g.Invert || g.Mono;
         return g;
     }
 
@@ -161,12 +163,13 @@ sealed class DspGraph
         var f = Filters;
         for (int i = 0; i < f.Length; i++) f[i].Process(ref l, ref r);
         Crossfeed?.Process(ref l, ref r);
+        if (Mono) { l = r = (l + r) * 0.5; }
         l *= GainL; r *= GainR;
         if (Invert) { l = -l; r = -r; }
     }
 }
 
-/// <summary>Real-time DSP: EQ, crossfeed, balance, smooth volume ramp, metering.</summary>
+/// <summary>Real-time DSP: EQ, crossfeed, mono, balance, smooth volume ramp, metering.</summary>
 public sealed class DspProcessor
 {
     readonly int _rate;

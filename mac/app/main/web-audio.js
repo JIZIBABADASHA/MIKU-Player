@@ -219,6 +219,7 @@ class WebAudioEngine extends EventEmitter {
     if (n > 0) parts.push(d.presetName ? `EQ · ${d.presetName}` : `參數 EQ · ${n} 段`);
     if (d.crossfeed && d.crossfeed.on) parts.push('Crossfeed');
     if (Math.abs(d.balance || 0) > 0.001) parts.push('平衡');
+    if (d.mono) parts.push('單聲道');
     if (d.invert) parts.push('反相');
     return parts.length ? parts.join(' · ') : null;
   }

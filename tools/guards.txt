@@ -61,3 +61,8 @@ art-ph-late-W   | windows/wwwroot/app.css           | animation: ph-late
 art-ph-late-M   | mac/app/wwwroot/app.css           | animation: ph-late
 art-ph-size-W   | windows/wwwroot/core.js           | --ph-size
 art-ph-size-M   | mac/app/wwwroot/core.js           | --ph-size
+dsp-mono-W      | windows/Audio/Dsp.cs              | if \(Mono\)
+dsp-mono-M      | mac/native/audio.mm               | if \(mono\)
+dsp-mono-M2     | mac/app/engine/dsp-worklet.js     | if \(g\.mono\)
+dsp-mono-ui-W   | windows/wwwroot/dsp.js            | cfg\.mono
+dsp-mono-ui-M   | mac/app/wwwroot/dsp.js            | cfg\.mono

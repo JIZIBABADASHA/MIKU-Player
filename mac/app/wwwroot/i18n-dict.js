@@ -1731,6 +1731,29 @@ Object.assign(I18N_DICT["ja"], {
   "電腦和手機都裝 Tailscale（免費），在外面也能聽。": "パソコンとスマホに Tailscale（無料）を入れると、外でも聴けます。"
 });
 
+/* DSP: mono downmix. */
+Object.assign(I18N_DICT["zh-Hans"], {
+  "單聲道": "单声道",
+  "左右混成一個聲道，適合只戴一耳或單顆喇叭": "左右混成一个声道，适合只戴一耳或单个音箱",
+  "把左右聲道混成單聲道，兩耳聽到相同的聲音": "把左右声道混成单声道，两耳听到相同的声音",
+  "左右聲道混成單聲道": "左右声道混成单声道",
+  "(L + R) / 2，送到左右兩邊": "(L + R) / 2，送到左右两边"
+});
+Object.assign(I18N_DICT["en"], {
+  "單聲道": "Mono",
+  "左右混成一個聲道，適合只戴一耳或單顆喇叭": "Mixes left and right into one channel, for one earbud or a single speaker",
+  "把左右聲道混成單聲道，兩耳聽到相同的聲音": "Mix left and right to mono so both ears hear the same sound",
+  "左右聲道混成單聲道": "Left and right mixed to mono",
+  "(L + R) / 2，送到左右兩邊": "(L + R) / 2 to both sides"
+});
+Object.assign(I18N_DICT["ja"], {
+  "單聲道": "モノラル",
+  "左右混成一個聲道，適合只戴一耳或單顆喇叭": "左右を1チャンネルにまとめます。片耳イヤホンや1台のスピーカー向け",
+  "把左右聲道混成單聲道，兩耳聽到相同的聲音": "左右のチャンネルをモノラルにまとめ、両耳で同じ音を聴けるようにします",
+  "左右聲道混成單聲道": "左右チャンネルをモノラルにミックス",
+  "(L + R) / 2，送到左右兩邊": "(L + R) / 2 を左右両方へ"
+});
+
 // Mac-native audio additions survive Windows UI synchronization.
 Object.assign(I18N_DICT.en, {
   '輸出模式': 'Output mode', 'Core Audio（共享）': 'Core Audio (shared)', 'Core Audio 獨佔': 'Core Audio exclusive',

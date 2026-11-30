@@ -151,6 +151,7 @@
 | AU-4 | 長時間播放不變卡（記憶體 / CPU 平穩） | W+M | manual（soak） | e1a92d6 (11-19) |
 | AU-5 | 緩衝大小可到 200 ms | W+M | manual | cb51b58 |
 | AU-6 | **鍵盤的播放 / 暫停、下一首、上一首鍵控制 MIKU**：剛開 App 還沒播、暫停很久、換播放核心（Daphne）後都要有效；MIKU 在背景也有效。Mac 第一次會要求「輔助使用」權限 | W+M | auto:guard `media-keys-*` + manual（按三個鍵） | 11-26 使用者回報無效 |
+| AU-7 | **DSP 面板的「單聲道」開關**（Crossfeed 卡片內，預設關）：開啟後左右聲道混成 (L+R)/2 送到兩邊，不會削波；平衡仍可把它偏到一邊；DSP 總開關關閉或按「套用 Bit-perfect 設定」時不作用，訊號標籤變成「已處理」、訊號路徑的 DSP 列出「單聲道」。三份 DSP 都要有：Windows `Dsp.cs`、Mac `audio.mm`（原生）與 `dsp-worklet.js`（Web Audio） | W+M | auto:guard `dsp-mono-*` + manual（只開單聲道，聽一首左右分很開的歌） | 11-30 |
 
 ## 9. 流程規則（每次改動都要）
 

@@ -1,5 +1,5 @@
 'use strict';
-/* MIKU DSP stage (AudioWorklet): parametric EQ, crossfeed, balance, invert, smooth digital volume, metering.
+/* MIKU DSP stage (AudioWorklet): parametric EQ, crossfeed, mono, balance, invert, smooth digital volume, metering.
    A straight port of the Windows build's Dsp.cs, processed in 64-bit floating point. */
 
 function biquad(band, rate) {
@@ -56,7 +56,7 @@ function crossfeed(fcut, feedDb, rate) {
   return cf;
 }
 function buildGraph(cfg, rate) {
-  const g = { filters: [], cf: null, pre: 1, limit: 1, gl: 1, gr: 1, inv: false, active: false };
+  const g = { filters: [], cf: null, pre: 1, limit: 1, gl: 1, gr: 1, inv: false, mono: false, active: false };
   if (!cfg || !cfg.enabled) return g;
   const bands = cfg.eqOn ? (cfg.bands || []).filter(b => b.on && !isIdentity(b)) : [];
   g.filters = bands.map(b => biquad(b, rate));
@@ -71,7 +71,8 @@ function buildGraph(cfg, rate) {
   const bal = Math.min(1, Math.max(-1, cfg.balance || 0));
   g.gl = bal > 0 ? 1 - bal : 1; g.gr = bal < 0 ? 1 + bal : 1;
   g.inv = !!cfg.invert;
-  g.active = g.filters.length > 0 || !!g.cf || Math.abs(pre) > 1e-9 || bal !== 0 || g.inv;
+  g.mono = !!cfg.mono;
+  g.active = g.filters.length > 0 || !!g.cf || Math.abs(pre) > 1e-9 || bal !== 0 || g.inv || g.mono;
   return g;
 }
 function run(g, o) {
@@ -90,6 +91,7 @@ function run(g, o) {
     c.inL = l; c.inR = r;
     l = (c.hiL + c.loR) * c.gain; r = (c.hiR + c.loL) * c.gain;
   }
+  if (g.mono) { l = r = (l + r) * 0.5; }
   l *= g.gl; r *= g.gr;
   if (g.inv) { l = -l; r = -r; }
   o.l = l; o.r = r;

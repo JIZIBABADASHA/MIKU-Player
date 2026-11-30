@@ -149,6 +149,10 @@ const Dsp = {
     cx.append(kv(T('截止頻率'), 300, 2000, 10, cf.fc, v => `${v} Hz`, v => cf.fc = v));
     cx.append(kv(T('交叉量'), 1, 15, 0.5, cf.feed, v => `${(+v).toFixed(1)} dB`, v => cf.feed = v));
     cx.append(kv(T('左右平衡'), -1, 1, 0.01, cfg.balance || 0, v => Math.abs(v) < 0.005 ? T('置中') : (v < 0 ? T`左 ${Math.round(-v * 100)}` : T`右 ${Math.round(v * 100)}`), v => cfg.balance = Math.abs(v) < 0.02 ? 0 : v));
+    // mono downmix: (L+R)/2 on both sides, so the sum never clips. A DSP effect like the others: the master switch and
+    // Bit-perfect (which turns DSP off) turn it off too.
+    const mono = h('span', { class: 'switch' + (cfg.mono ? ' on' : ''), title: T('把左右聲道混成單聲道，兩耳聽到相同的聲音'), onclick: () => { cfg.mono = !cfg.mono; if (cfg.mono) cfg.enabled = true; this.push(); this.render(); } });
+    cx.append(h('div', { class: 'kv' }, h('span', { class: 'k' }, T('單聲道')), h('small', { class: 'muted', style: { flex: 1 } }, T('左右混成一個聲道，適合只戴一耳或單顆喇叭')), mono));
     const inv = h('span', { class: 'switch' + (cfg.invert ? ' on' : ''), onclick: () => { cfg.invert = !cfg.invert; inv.classList.toggle('on', cfg.invert); this.push(); } });
     cx.append(h('div', { class: 'kv' }, h('span', { class: 'k' }, T('極性反轉')), h('span', { style: { flex: 1 } }), inv));
     body.append(cx);

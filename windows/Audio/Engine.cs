@@ -1065,6 +1065,7 @@ public sealed class AudioEngine : IAudioEngine
         if (n > 0) parts.Add(string.IsNullOrEmpty(d.PresetName) ? $"參數 EQ · {n} 段" : $"EQ · {d.PresetName}");
         if (d.Crossfeed.On) parts.Add("Crossfeed");
         if (Math.Abs(d.Balance) > 0.001) parts.Add("平衡");
+        if (d.Mono) parts.Add("單聲道");
         if (d.Invert) parts.Add("反相");
         return parts.Count == 0 ? null : string.Join(" · ", parts);
     }
@@ -1325,12 +1326,13 @@ public sealed class AudioEngine : IAudioEngine
                     "bs2b（Bauer）", $"截止頻率：{Hz(d.Crossfeed.Fc)}", $"交叉量：{d.Crossfeed.Feed.ToString("0.0", CultureInfo.InvariantCulture)} dB");
             if (d.Enabled && Math.Abs(d.Balance) > 0.001)
                 dsp.Add("平衡", (d.Balance > 0 ? "偏右 " : "偏左 ") + Math.Round(Math.Abs(d.Balance) * 100) + "%", true);
+            if (d.Enabled && d.Mono) dsp.Add("單聲道", "左右聲道混成單聲道", true, "(L + R) / 2，送到左右兩邊");
             if (d.Enabled && d.Invert) dsp.Add("反相", "左右聲道極性反轉", true);
             if (gain != 1)
                 dsp.Add("音量", _s.Muted ? "靜音" : "數位音量 " + Db(_s.VolumeDb), true, "64-bit 浮點運算");
 
             // the conversion to the device format: TPDF dither when the samples were changed (the DSP did not pass them through)
-            bool changed = gain != 1 || (d.Enabled && (eq || d.Crossfeed.On || Math.Abs(d.Balance) > 0.001 || d.Invert
+            bool changed = gain != 1 || (d.Enabled && (eq || d.Crossfeed.On || Math.Abs(d.Balance) > 0.001 || d.Invert || d.Mono
                                                        || (!d.AutoPreamp && Math.Abs(d.PreampDb) > 1e-9)));
             if (plan.Format is SampleFormat.Int16 or SampleFormat.Int24 or SampleFormat.Int32Valid24 && changed)
                 dsp.Add("量化", $"TPDF 抖動 → {outBits}-bit", true, $"從 64-bit 浮點量化到裝置的 {outBits}-bit，加 TPDF 抖動");
