@@ -1,4 +1,4 @@
-# Builds every extension module under Extensions/ (git submodules: Daphne, MoodWave, De-Asspy) for Windows x64, Mac arm64 and
+# Builds every extension module under Extensions/ (git submodules: Daphne, MoodWave; De-Asspy is part of MIKU now, in De-Asspy/, and ships inside MIKU) for Windows x64, Mac arm64 and
 # Mac x64, one zip per module and platform, so a listener can add a module to an installed MIKU without building it:
 #   MIKU-ext-<id>-<MIKU version>-<win-x64|mac-arm64|mac-x64>.zip     holds <id>/ as MIKU's loader reads it from ext/<id>/
 # A module is built against the MIKU it ships with (Daphne's playback core uses MIKU's own types), hence MIKU's version

@@ -928,6 +928,19 @@ public sealed class MainForm : Form
     readonly Updater _update;
     readonly List<ExtensionHost> _extHosts = new();
 
+    /// <summary>
+    /// The module that adds a stage to the DSP chain, or none (進階 DSP off): every stream of MIKU's core runs one
+    /// (Audio/Dsp.cs), Daphne reads it too; a change to its settings rebuilds the signal path. Again when 進階 DSP is switched.
+    /// </summary>
+    readonly HashSet<Miku.Extensibility.IDspStageProvider> _stageWired = new();
+    void WireDspStage()
+    {
+        var ds = _ext.DspStage;
+        Miku.Audio.DspProcessor.StageProvider = ds;
+        if (ds != null && _stageWired.Add(ds))
+            ds.SettingsChanged += () => OnUi(() => { if (_ext.DspStage != null) _engine.ApplyDsp(); return Task.CompletedTask; });
+    }
+
     /// <summary>Starts the optional modules in ext\ (Host/Extensions.cs) once the library is loaded, before the page asks for them.</summary>
     void StartExtensions(CoreWebView2 core)
     {
@@ -935,6 +948,11 @@ public sealed class MainForm : Form
         try { Updater.ApplyPending(Application.ProductVersion); } catch (Exception ex) { Log.Error("[ext] pending", ex); }
         if (!Directory.Exists(ExtensionManager.Root)) return;
         core.SetVirtualHostNameToFolderMapping(ExtensionManager.WebHost, ExtensionManager.Root, CoreWebView2HostResourceAccessKind.Allow);
+        // 進階 DSP (De-Asspy) is off unless chosen; someone who had it switched on before the choice existed keeps it
+        if (_s.AdvancedDsp == null)
+            _s.AdvancedDsp = _s.Ext.TryGetValue("prodsp", out var pd) && pd.TryGetValue("settings", out var ps) && ps.ValueKind == JsonValueKind.Object
+                && ps.TryGetProperty("on", out var pon) && pon.ValueKind == JsonValueKind.True;
+        _ext.Advanced = _s.AdvancedDsp == true;
         _ext.LoadAll((id, dir) =>
         {
             var host = new ExtensionHost(id, dir,
@@ -980,11 +998,7 @@ public sealed class MainForm : Form
         }
         // a module that adds a stage to the DSP chain: every stream of MIKU's core runs one (Audio/Dsp.cs); a change to its
         // settings rebuilds the signal path (the stages reconfigure themselves)
-        if (_ext.DspStage is { } ds)
-        {
-            Miku.Audio.DspProcessor.StageProvider = ds;
-            ds.SettingsChanged += () => OnUi(() => { _engine.ApplyDsp(); return Task.CompletedTask; });
-        }
+        WireDspStage();
         // what played, for the modules (TrackPlayed); a module that chooses what plays when the queue runs out
         _player.Played += (t, seconds, skipped, stopped, source, back) =>
         {
@@ -2508,6 +2522,14 @@ public sealed class MainForm : Form
             if (pi.Name == nameof(Settings.WatchFolders)) _lib.Watch();   // start / stop watching the library folders
             if (pi.Name == nameof(Settings.AutoContinue) && _engine.IsPlaying) _player.EnsureAutoNext();
             if (pi.Name == nameof(Settings.YtOutputMode)) yt = true;
+            // 進階 DSP: De-Asspy is loaded (once) or left out of the chain, and the stream is made again with or without it
+            if (pi.Name == nameof(Settings.AdvancedDsp))
+            {
+                _ext.Advanced = _s.AdvancedDsp == true;
+                if (_ext.Advanced) _ext.LoadAdvanced();
+                WireDspStage();
+                reconfigure = true;
+            }
             // the output mode picked by hand (also while YouTube plays in its own): that is the library's from now on
             if (pi.Name == nameof(Settings.OutputMode)) _s.YtRestoreMode = null;
         }

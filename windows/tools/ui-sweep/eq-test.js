@@ -78,11 +78,18 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   const b1 = await badge(), sc1 = await page.evaluate(() => window.__sc ? window.__sc.scrollTop : null), g3 = (await st()).gains[3];
   check(b0 === '沒有作用' && b1 === '作用中' && g3 < -6, 'the badge follows the sliders: 全部歸零 → 沒有作用, one pulled down → 作用中', b0 + ' → ' + b1 + ' (100 Hz ' + g3 + ')');
   check(sc != null && sc > 0 && sc === sc1, 'dragging a slider does not scroll the panel', sc + ' → ' + sc1);
-  // 進階 without an extension: MIKU's own curve and band editor
+  // 進階 comes with 設定 → 進階 DSP: off, the button is locked and the card stays on the sliders
+  await page.evaluate(() => [...document.querySelectorAll('.dsp-eqview .seg button')].find(x => x.textContent === '進階').click());
+  await page.waitForTimeout(300);
+  const locked = await page.evaluate(() => ({ tracks: document.querySelectorAll('.geq-track').length, locked: !!document.querySelector('.dsp-eqview .seg button.locked'), view: localStorage.getItem('miku.dsp.eqView') }));
+  check(locked.tracks === 15 && locked.locked && locked.view === 'basic', '進階 DSP off: 進階 is locked, the sliders stay', JSON.stringify(locked));
+  // 進階 DSP on, without De-Asspy loaded: MIKU's own curve and band editor
+  await page.evaluate(() => { App.settings.advancedDsp = true; Dsp.render(); });
+  await page.waitForTimeout(200);
   await page.evaluate(() => [...document.querySelectorAll('.dsp-eqview .seg button')].find(x => x.textContent === '進階').click());
   await page.waitForTimeout(300);
   const adv = await page.evaluate(() => ({ graph: !!document.querySelector('.dsp-card[data-key="eq"] .eq-graph'), handles: document.querySelectorAll('.eq-handle').length, view: localStorage.getItem('miku.dsp.eqView') }));
-  check(adv.graph && adv.handles === 15 && adv.view === 'adv', '進階 without an extension: MIKU\'s own curve, the same 15 bands', JSON.stringify(adv));
+  check(adv.graph && adv.handles === 15 && adv.view === 'adv', '進階 DSP on, De-Asspy not loaded: MIKU\'s own curve, the same 15 bands', JSON.stringify(adv));
   if (errs.length) { bad++; console.log('FAIL page errors:\n  ' + [...new Set(errs)].join('\n  ')); }
   await b.close();
   console.log(bad ? `FAIL ${bad}` : 'PASS');

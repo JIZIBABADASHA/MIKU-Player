@@ -245,6 +245,7 @@ html.fullscreen #fullscreen-exit.is-visible:active {
 .seg button { height: 30px; padding: 0 13px; border-radius: 8px; color: var(--text-2); font-size: 13px; white-space: nowrap; }
 .seg button:hover { color: var(--text); }
 .seg button.on { background: rgba(var(--teal-rgb), .2); color: var(--text); font-weight: 600; box-shadow: inset 0 0 0 1px rgba(var(--teal-rgb), .5); }   /* the chosen one must read at a glance */
+.seg button.locked { opacity: .45; }   /* 進階 EQ before 進階 DSP is on: a click says where to turn it on */
 /* sort direction beside a sort selector (views.js sortDir) */
 .sortdir .i { transition: transform .25s var(--ease); }
 .sortdir.rev .i { transform: rotate(180deg); }

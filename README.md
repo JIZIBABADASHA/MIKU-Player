@@ -46,6 +46,10 @@ MIKU.Extensibility/  Windows 版的擴充模組介面
 功能模組可以放在獨立的 repo，checkout 到 `Extensions/<名稱>/`（例如當作 git submodule）。編譯時會一起建置，
 沒有的話照常編譯。寫法見 [MIKU.Extensibility/README.md](MIKU.Extensibility/README.md)。
 
+進階 DSP（De-Asspy：分聲道 EQ、線性相位、IR 摺積、虛擬喇叭、多頻段壓縮）是 MIKU 的一部分，程式在 [`De-Asspy/`](De-Asspy/README.md)，
+跟 MIKU 一起建置、一起安裝（Windows `ext\prodsp\`、Mac `ext/prodsp/`）；只有在 設定 → 音訊 打開「進階 DSP」時才載入。
+它仍透過擴充介面（`IDspStageProvider` 與 `prodsp.h` 的 C ABI）接上，之後要拆出去（例如做成系統層級的 APO）也可以。
+
 [Daphne](https://github.com/cychang-ykc/Daphne) 播放內核以 git submodule 放在 `Extensions/Daphne`，clone 時一起取得：
 
 ```

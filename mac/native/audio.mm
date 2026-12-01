@@ -555,7 +555,7 @@ struct Graph {
     }
 };
 
-// ── An extension's DSP stage (an IDspStageProvider module, Extensions/De-Asspy): its engine as a C library with the
+// ── An extension's DSP stage (an IDspStageProvider module, De-Asspy): its engine as a C library with the
 // prodsp.h ABI (version 1), loaded by path. It runs after the graph (EQ … channel delay), before the volume and the
 // limiter. The library stays loaded once opened. ──
 struct StageBand { int type, ch; double freq, gain_db, q; };

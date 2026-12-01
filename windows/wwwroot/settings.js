@@ -232,6 +232,11 @@ const Settings = {
       if (byModule && MikuExt.labels.continue) try { mark = MikuExt.labels.continue(); } catch (e) { console.error('[ext] continueMark', e); }
       play.append(field(T('佇列播完後'), byModule ? h('span', { class: 'ext-cont' }, mark, T`${App.continuation} 已開啟`) : T('播完後要停下，還是隨機接著播。'),
         contSel));
+      /* 進階 DSP: De-Asspy, part of MIKU. Off (the default): not loaded at all, nothing of it runs. Switching loads it or
+       * leaves it out of the chain, and the page is loaded again so its cards come or go. */
+      const dspSect = section('DSP');
+      dspSect.append(field(T('進階 DSP'), T('分聲道 EQ、線性相位、IR 摺積、虛擬喇叭、多頻段壓縮，還有 EQ 的「進階」模式。關閉時完全不載入，不佔任何資源。'),
+        sw(!!s.advancedDsp, async v => { await this.set({ advancedDsp: v }); location.reload(); })));
     }
 
     if (tab === 'library') {

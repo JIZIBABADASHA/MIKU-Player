@@ -49,9 +49,9 @@ run_sweep() {
   fi
 }
 
-echo "== 2b. De-Asspy panel behaviour (Extensions/De-Asspy/tools/ui-test.js)"
-if [ -f Extensions/De-Asspy/tools/ui-test.js ]; then
-  if node Extensions/De-Asspy/tools/ui-test.js "$ROOT/windows/wwwroot" webkit >"$OUT/deasspy.log" 2>&1; then echo "  pass"
+echo "== 2b. De-Asspy panel behaviour (De-Asspy/tools/ui-test.js)"
+if [ -f De-Asspy/tools/ui-test.js ]; then
+  if node De-Asspy/tools/ui-test.js "$ROOT/windows/wwwroot" webkit >"$OUT/deasspy.log" 2>&1; then echo "  pass"
   else echo "  FAIL: see $OUT/deasspy.log"; tail -8 "$OUT/deasspy.log"; fail=1; fi
 else echo "  (no De-Asspy checkout)"; fi
 

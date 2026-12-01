@@ -53,13 +53,15 @@ const defaults = () => ({
   dsp: { enabled: false, eqOn: true, preampDb: 0, autoPreamp: true, bands: [], presetName: '', crossfeed: { on: false, fc: 700, feed: 4.5 }, balance: 0, invert: false, mono: false, width: 100, swap: false, loudnessOn: false, loudness: 50, limiter: false, delayL: 0, delayR: 0 },
   presets: [], onlineArt: true, onlineLyrics: true, artistImages: true, lyricsTranslation: true,
   repeat: 'off', autoContinue: 'off', shuffle: false, queue: [], queueIndex: -1, resumePosition: 0, favorites: [], playlists: [], recent: [], searchHistory: [], artConfirmed: [],
-  lyricOffsets: {}, ui: {}, acoustIdKey: null, remoteEnabled: true, remotePort: 8765, window: null, maximized: false, autoUpdate: true,
+  lyricOffsets: {}, ui: {}, acoustIdKey: null, advancedDsp: null, remoteEnabled: true, remotePort: 8765, window: null, maximized: false, autoUpdate: true,
 });
 const S = Object.assign(defaults(), Json.load(AppPaths.Settings, {}));
 S.dsp = Object.assign(defaults().dsp, S.dsp || {});
 if (!S.dsp.bands || !S.dsp.bands.length) S.dsp.bands = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000].map((f, i) => ({ on: true, type: i === 0 ? 'LSC' : i === 9 ? 'HSC' : 'PK', fc: f, gain: 0, q: 1 }));
 if (S.volumeMode === 'hardware') S.volumeMode = 'digital';
 if (!['coreaudio', 'coreaudio-exclusive'].includes(S.outputMode)) S.outputMode = 'coreaudio';
+// 進階 DSP (De-Asspy) is off unless chosen; someone who had it switched on before the choice existed keeps it
+if (typeof S.advancedDsp !== 'boolean') S.advancedDsp = !!(S.ext && S.ext.prodsp && S.ext.prodsp.settings && S.ext.prodsp.settings.on);
 if (!S.ext || typeof S.ext !== 'object' || Array.isArray(S.ext)) S.ext = {};
 const favs = () => new Set(S.favorites);
 const setFav = (id, on) => { const f = favs(); if (on) f.add(id); else f.delete(id); S.favorites = [...f]; };
@@ -448,8 +450,21 @@ app.on('browser-window-focus', () => clearTimeout(letGoTimer));
 if (process.platform === 'darwin') app.on('did-resign-active', () => considerLettingGo());
 
 // ───────────── extension modules ─────────────
+/** The module that adds a stage to the DSP chain (dsp-stage.js), or none (進階 DSP off): MIKU's cores run it; a change to
+ *  its settings reaches them, and what they report about it reaches its page. Again whenever 進階 DSP is switched. */
+const stageWired = new Set();
+function wireDspStage() {
+  const DspStage = require('./dsp-stage'), ds = exts.dspStage();
+  DspStage.provider = ds;
+  DspStage.onStatus = ds ? st => post(`ext.${ds.id}.status`, [st]) : null;
+  if (ds && !stageWired.has(ds.id) && typeof ds.onChange === 'function') {
+    stageWired.add(ds.id);
+    ds.onChange(() => { if (exts.dspStage()) engine.applyDsp(); });
+  }
+}
 /** What one module gets from MIKU (the Mac side of IExtensionHost). */
 function loadExtensions() {
+  exts.advanced = !!S.advancedDsp;   // De-Asspy: loaded only while 進階 DSP is on (extensions.js)
   exts.loadAll((id, dir) => {
     const dataDir = path.join(AppPaths.Root, 'ext', id);
     try { fs.mkdirSync(dataDir, { recursive: true }); } catch { }
@@ -496,13 +511,7 @@ function loadExtensions() {
   player.continuation = exts.continuation();
   // a module that adds a stage to the DSP chain (dsp-stage.js): MIKU's cores run it; a change to its settings reaches
   // them, and what they report about it reaches its page
-  const ds = exts.dspStage();
-  if (ds) {
-    const DspStage = require('./dsp-stage');
-    DspStage.provider = ds;
-    DspStage.onStatus = st => post(`ext.${ds.id}.status`, [st]);
-    if (typeof ds.onChange === 'function') ds.onChange(() => engine.applyDsp());
-  }
+  wireDspStage();
   // a module that measures loudness: ReplayGain levels tracks without tags by it (web-audio.js rgDb)
   const lp = exts.loudness();
   if (lp) {
@@ -973,6 +982,8 @@ async function applySettings(patch) {
     if (k === 'autoContinue' && engine.isPlaying) player.ensureAutoNext();
     if (k === 'gapless' && !v) engine.invalidateNext();
     if (k === 'dsdPcmRate' && engine.track) { engine.invalidateNext(); dsdRate = isDsd(engine.track); }
+    // 進階 DSP: De-Asspy is loaded (once) or left out of the chain, and the stream is made again with or without it
+    if (k === 'advancedDsp') { exts.advanced = !!v; if (v) exts.loadAdvanced(); wireDspStage(); engine.invalidateNext(); output = true; }
   }
   if (S.volumeMode === 'hardware') S.volumeMode = 'digital';
   saveSoon();

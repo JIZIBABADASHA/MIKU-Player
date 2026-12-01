@@ -4,6 +4,3 @@
 [submodule "Extensions/MoodWave"]
 	path = Extensions/MoodWave
 	url = https://github.com/cychang-ykc/MoodWave.git
-[submodule "Extensions/De-Asspy"]
-	path = Extensions/De-Asspy
-	url = https://github.com/JIZIBABADASHA/De-Asspy.git

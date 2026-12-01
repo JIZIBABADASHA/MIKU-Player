@@ -312,7 +312,8 @@ const Dsp = {
 
     /* ── EQ: one card, two views of the same bands. 基礎: 15 sliders. 進階: every band, in a module's editor when one
      * offers it (De-Asspy: channels, more filter types, solo, A/B, linear phase), else MIKU's own curve. ── */
-    const view = this.eqView();
+    // 進階 comes with 設定 → 音訊 → 進階 DSP (De-Asspy); off, the card is the 15 sliders
+    const advOk = !!App.settings.advancedDsp, view = advOk ? this.eqView() : 'basic';
     const eqMod = Object.entries(MikuExt.dsp).find(([, m]) => typeof m.eq === 'function');
     const allPresets = [...BUILTIN_PRESETS.map(p => ({ name: p.name, builtin: true, preampDb: 0, bands: p.bands.map(([type, fc, gain, q]) => ({ on: true, type, fc, gain, q })) })), ...(App.settings.presets || [])];
     const chips = h('div', { class: 'chips dsp-presets' });
@@ -331,7 +332,12 @@ const Dsp = {
     this.clip = h('div', { class: 'dsp-clip' });
     this.graph = null;
 
-    const eqKids = [h('div', { class: 'dsp-row dsp-eqview' }, seg([['basic', T('基礎')], ['adv', T('進階')]], view, v => { this.setEqView(v); this.render(); }),
+    const viewSeg = seg([['basic', T('基礎')], ['adv', T('進階')]], view, v => {
+      if (v === 'adv' && !advOk) { toast(T('先到「設定 → 音訊」打開「進階 DSP」，就能用進階 EQ')); return this.render(); }
+      this.setEqView(v); this.render();
+    });
+    if (!advOk) { const b = viewSeg.lastChild; b.classList.add('locked'); b.setAttribute('aria-disabled', 'true'); b.title = T('先到「設定 → 音訊」打開「進階 DSP」，就能用進階 EQ'); }
+    const eqKids = [h('div', { class: 'dsp-row dsp-eqview' }, viewSeg,
       h('span', { class: 'muted dsp-eqview-t' }, view === 'basic' ? T('15 段推桿，上下推就好') : eqMod ? T('每一段都能細調：類型、聲道、斜率、單獨聽、A/B') : T('每一段的類型、頻率、增益、Q'))), chips];
     const actions = (...extra) => h('div', { class: 'dsp-row dsp-actions' },
       h('button', { class: 'btn small', html: icon('check') + T('儲存預設'), onclick: () => this.savePreset() }), ...extra,

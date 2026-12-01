@@ -266,6 +266,11 @@ public sealed class Settings
     public Dictionary<string, Dictionary<string, JsonElement>> Ext { get; set; } = new();
     /// <summary>Check GitHub for a new MIKU and download it in the background (Host/Updater.cs; 設定 → 其他).</summary>
     public bool AutoUpdate { get; set; } = true;
+    /// <summary>
+    /// 設定 → 音訊 → 進階 DSP: De-Asspy (per-channel EQ, linear phase, IR, virtual speakers, compressor) and the EQ card's
+    /// 進階 view. Off: De-Asspy is not loaded at all. Null until chosen (then: on if De-Asspy was switched on before).
+    /// </summary>
+    public bool? AdvancedDsp { get; set; }
     // Phone remote (LAN web server)
     public bool RemoteEnabled { get; set; } = true;
     public int RemotePort { get; set; } = 8765;
