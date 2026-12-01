@@ -92,6 +92,9 @@ public sealed class PlaybackChain : IWaveProvider
             _current = src; _next = null;
             Ended = false;
             Dsp.ResetStage();   // a seek or another track: an extension stage's history is not this sound's
+            // an end marker not heard yet belongs to what is replaced: left in, it would still raise Ended (a seek
+            // or a load while an extension stage's tail plays out after the last track)
+            _segments.RemoveAll(s => s.Track == null);
             _segments.Add(new Segment { StartFrame = _framesOut, Track = src.Track, Offset = src.StartOffset, FromSeek = fromSeek });
             Trim();
         }
