@@ -91,3 +91,6 @@ dsp-stage-tail-M2  | mac/app/engine/engine.js          | drain: drain\.id
 dsp-stage-tail-M3  | mac/app/engine/dsp-worklet.js     | prototype\.drainStep
 dsp-stage-tail-M4  | mac/app/engine/engine.js          | async function load\(m\) \{\n  const seq = \+\+loadSeq;\n  cancelDrain\(\)
 dsp-stage-kexp-M   | mac/app/engine/engine.js          | kernelExpect: build
+dsp-fx-warm-W      | windows/Audio/Dsp.cs              | _warmup = pending\.DelayFrames
+dsp-fx-warm-M      | mac/native/audio.mm               | class DspTransition
+dsp-fx-warm-M2     | mac/app/engine/dsp-worklet.js     | this\.warmup = Math\.max

@@ -86,7 +86,6 @@ function buildGraph(cfg, rate, eqToStage, stageGainDb) {
   const nl = Math.round(Math.min(20, Math.max(0, cfg.delayL || 0)) * rate / 1000), nr = Math.round(Math.min(20, Math.max(0, cfg.delayR || 0)) * rate / 1000);
   if (nl) g.dl = new Float64Array(nl);
   if (nr) g.dr = new Float64Array(nr);
-  // the limiter alone changes nothing below full scale, so it does not make the stage active (bit-perfect stays)
   g.active = g.filters.length > 0 || !!g.cf || Math.abs(pre) > 1e-9 || bal !== 0 || g.inv || g.mono || Math.abs(g.width - 1) > 1e-9 || g.swap || nl > 0 || nr > 0;
   return g;
 }
@@ -123,6 +122,7 @@ function run(g, o) {
 }
 
 const FADE = 2048;
+const LIMIT_AT = 0.8912509381337456; // −1 dBFS
 class MikuDsp extends AudioWorkletProcessor {
   constructor() {
     super();
@@ -134,6 +134,8 @@ class MikuDsp extends AudioWorkletProcessor {
     // the last track's tail (engine.js onEnded): the frames rendered since its end are counted here, against the stage's
     // own delay at that moment, and 'drained' goes back once it is out (a suspended context renders nothing, so a pause holds it)
     this.drainId = 0; this.drainFrames = 0; this.zero = new Float32Array(512);
+    // a new setting waits for the running crossfade, then its delay lines fill with real audio before it fades in
+    this.pending = null; this.next = null; this.warmup = 0;
     this.gain = 1; this.target = 1;
     this.ramp = 1 - Math.exp(-1 / (0.025 * sampleRate));
     this.lim = 1; this.limRel = 1 - Math.exp(-1 / (0.06 * sampleRate));   // limiter: down at once, back up with ~60 ms
@@ -147,7 +149,7 @@ class MikuDsp extends AudioWorkletProcessor {
         this.cfg = m.cfg; this.stCfg = m.stage || null;
         if (!this.stCfg && this.st) { this.st.destroy(); this.st = null; this.stMax = 0; }
         this.configureStage();
-        this.old = this.graph; this.graph = this.makeGraph(); this.fade = FADE;
+        this.pending = this.makeGraph();
       }
       if (m.kernel && this.st) this.st.setKernel(m.kernel.id, m.kernel.blob, m.kernel.error);
       if (m.stageReset) this.stReset = true;
@@ -160,7 +162,7 @@ class MikuDsp extends AudioWorkletProcessor {
     if (this.st) { this.st.destroy(); this.st = null; }
     try { this.st = new globalThis.ProDspWasm(wasm, sampleRate, 512, { builder: true }); this.stErr = ''; }
     catch (e) { this.stErr = String(e && e.message || e); }
-    if (this.st && this.stCfg) { this.configureStage(); this.old = this.graph; this.graph = this.makeGraph(); this.fade = FADE; }
+    if (this.st && this.stCfg) { this.configureStage(); this.pending = this.makeGraph(); }
   }
   configureStage() {
     const st = this.st;
@@ -175,6 +177,14 @@ class MikuDsp extends AudioWorkletProcessor {
     const L = out[0], R = out[1] || out[0];
     const none = !inp || inp.length === 0;
     if (none && !this.st) { L.fill(0); if (R !== L) R.fill(0); if (this.drainId) this.drainStep(L.length); return true; }
+    // Finish the live mix before switching to the most recent setting.
+    if (!this.old && this.pending) {
+      this.next = this.pending; this.pending = null;
+      this.warmup = Math.max(this.next.dl?.length || 0, this.next.dr?.length || 0);
+    }
+    if (this.next && this.warmup === 0) {
+      this.old = this.graph; this.graph = this.next; this.next = null; this.fade = FADE;
+    }
     const iL = none ? this.zero : inp[0], iR = none ? this.zero : inp[1] || inp[0];   // (an ended source: silence into the stage)
     const g = this.graph;
     let target = this.target;
@@ -182,6 +192,13 @@ class MikuDsp extends AudioWorkletProcessor {
     const active = g.active || this.old, lim = g.limiter;
     let pl = this.pl, pr = this.pr;
     const o = this.o, o2 = this.o2;
+    // Fill a new delay line with real audio before fading it in.
+    if (this.next) {
+      for (let i = 0; i < L.length; i++) {
+        o2.l = iL[i]; o2.r = iR[i]; run(this.next, o2);
+      }
+      this.warmup = Math.max(0, this.warmup - L.length);
+    }
     // the module's stage: the graph first into a 64-bit buffer, the stage on it in place, then the volume and limiter
     const st = L.length <= 512 ? this.st : null;
     let srcL = iL, srcR = iR, act = active;
@@ -222,12 +239,15 @@ class MikuDsp extends AudioWorkletProcessor {
         if (Math.abs(this.gain - target) < 1e-7) this.gain = target;
       }
       let l = o.l * this.gain, r = o.r * this.gain;
-      if (lim) {
-        if (this.lim < 1) { this.lim += (1 - this.lim) * this.limRel; if (this.lim > 0.999999) this.lim = 1; }   // never past the ceiling below
-        const pk = Math.max(Math.abs(l), Math.abs(r));
-        if (pk * this.lim > 0.891) this.lim = 0.891 / pk;
-        l *= this.lim; r *= this.lim;
+      if (this.lim < 1) {
+        this.lim += (1 - this.lim) * this.limRel;
+        if (this.lim > 0.999999) this.lim = 1;
       }
+      if (lim) {
+        const pk = Math.max(Math.abs(l), Math.abs(r));
+        if (pk * this.lim > LIMIT_AT) this.lim = LIMIT_AT / pk;
+      }
+      l *= this.lim; r *= this.lim;
       const al = Math.abs(l), ar = Math.abs(r);
       if (al > pl) pl = al;
       if (ar > pr) pr = ar;
@@ -257,7 +277,10 @@ MikuDsp.prototype.drainStep = function (frames) {
 // the stage's state for its module's page (only when it changes): its delay, largest gain and why it failed
 MikuDsp.prototype.reportStage = function (lat) {
   const st = this.st, mg = st ? st.maxGainDb : 0, error = this.stErr || (this.stCfg && this.stCfg.irError) || (st && st.kernelError) || '';
-  if (st && mg !== this.stMax) { this.stMax = mg; stageLimit(this.graph, mg); }   // a kernel came in: its gain counts
+  if (st && mg !== this.stMax) {   // a kernel came in: its gain counts (in the settings still waiting too)
+    this.stMax = mg;
+    for (const g of [this.graph, this.next, this.pending]) if (g) stageLimit(g, mg);
+  }
   const rep = lat + '|' + mg + '|' + error;
   if (rep === this.stRep) return;
   this.stRep = rep;

@@ -492,7 +492,10 @@ static Biquad biquad(NSDictionary *b, double rate) {
 }
 struct Graph {
     std::vector<Biquad> filters; double pre = 1, limit = 1, gl = 1, gr = 1, width = 1; bool invert = false, mono = false, swap = false, limiter = false, active = false, cf = false;
+    uint64_t epoch = 0;
+    Graph *retiredNext = nullptr;
     std::vector<double> dlL, dlR; size_t iL = 0, iR = 0;   // per-channel delay lines (speaker distance)
+    size_t delayFrames() const { return std::max(dlL.size(), dlR.size()); }
     double b1lo=0, a0lo=0, b1hi=0, a0hi=0, a1hi=0, cfgain=1, loL=0, loR=0, hiL=0, hiR=0, inL=0, inR=0;
     double boost = 0;   // what limit takes off (an extension stage's largest gain is added to it)
     bool autoPreamp = false;
@@ -532,7 +535,6 @@ struct Graph {
         width = std::clamp(num(cfg[@"width"], 100), 0.0, 200.0) / 100; swap = flag(cfg[@"swap"]); limiter = flag(cfg[@"limiter"]);
         const size_t nl = size_t(llround(std::clamp(num(cfg[@"delayL"]), 0.0, 20.0) * rate / 1000)), nr = size_t(llround(std::clamp(num(cfg[@"delayR"]), 0.0, 20.0) * rate / 1000));
         dlL.assign(nl, 0.0); dlR.assign(nr, 0.0);
-        // the limiter alone changes nothing below full scale, so it does not make the stage active (bit-perfect stays)
         active = !filters.empty() || cf || preDb != 0 || bal != 0 || invert || mono || std::abs(width - 1) > 1e-9 || swap || nl || nr;
     }
     void run(double &l, double &r) {
@@ -582,6 +584,78 @@ static int stageType(NSString *t) {
     if ([t hasPrefix:@"LS"]) return 1; if ([t hasPrefix:@"HS"]) return 2; if ([t hasPrefix:@"LP"]) return 3; if ([t hasPrefix:@"HP"]) return 4; return 0;
 }
 static int stageChannel(NSString *c) { return is(c, @"R") ? 1 : is(c, @"M") ? 2 : is(c, @"S") ? 3 : is(c, @"L") ? 0 : -1; }
+
+// The command thread publishes the latest graph and frees retired ones. Only the render callback
+// owns the graphs in use, so it can finish a fade without blocking or freeing memory.
+class DspTransition {
+    static constexpr int FadeFrames = 2048;
+    std::atomic<Graph *> pending{nullptr}, retired{nullptr};
+    Graph *current = nullptr, *previous = nullptr, *waiting = nullptr;
+    int fade = 0;
+    size_t warmup = 0;
+
+    void retire(Graph *g) {
+        if (!g) return;
+        Graph *head = retired.load(std::memory_order_relaxed);
+        do { g->retiredNext = head; }
+        while (!retired.compare_exchange_weak(head, g, std::memory_order_release, std::memory_order_relaxed));
+    }
+
+public:
+    ~DspTransition() {
+        delete pending.load(); delete current; delete previous; delete waiting;
+        collect();
+    }
+    void collect() {
+        Graph *g = retired.exchange(nullptr, std::memory_order_acquire);
+        while (g) {
+            Graph *next = g->retiredNext;
+            delete g;
+            g = next;
+        }
+    }
+    void publish(std::unique_ptr<Graph> g) {
+        delete pending.exchange(g.release(), std::memory_order_acq_rel);
+        collect();
+    }
+    Graph *begin(bool &reset) {
+        if (Graph *g = pending.exchange(nullptr, std::memory_order_acq_rel)) {
+            retire(waiting);
+            waiting = g;
+            warmup = g->delayFrames();
+        }
+        reset = waiting && (!current || waiting->epoch != current->epoch);
+        if (waiting && (reset || (!previous && warmup == 0))) {
+            if (reset) {
+                retire(previous); retire(current);
+                previous = nullptr;
+            } else previous = current;
+            current = waiting;
+            waiting = nullptr;
+            fade = previous ? FadeFrames : 0;
+        }
+        return current;
+    }
+    bool fading() const { return previous != nullptr; }
+    bool warming() const { return waiting != nullptr && !previous; }
+    void run(double &l, double &r) {
+        double oldL = l, oldR = r;
+        // Wait until the new delay line contains real audio before mixing it in.
+        if (warming()) {
+            double nextL = l, nextR = r;
+            waiting->run(nextL, nextR);
+            if (warmup > 0) --warmup;
+        }
+        current->run(l, r);
+        if (previous) {
+            previous->run(oldL, oldR);
+            const double mix = double(fade) / FadeFrames;
+            l = l * (1 - mix) + oldL * mix;
+            r = r * (1 - mix) + oldR * mix;
+            if (--fade == 0) { retire(previous); previous = nullptr; }
+        }
+    }
+};
 
 // Where one output channel lives in the IOProc's buffer list.
 struct Slot { UInt32 buffer = 0, offset = 0, stride = 0, stream = 0; int bytes = 4; AudioStreamBasicDescription format{}; };
@@ -657,8 +731,11 @@ class Engine {
     std::atomic<bool> ioReady{false}, drained{false}, shapeChanged{false}, deviceDirty{false}, defaultMoved{false}, listChanged{false};
     std::atomic<uint64_t> underruns{0}, clips{0}; std::atomic<double> peakL{0}, peakR{0};
     double lim = 1, limRel = 1 - exp(-1 / (0.06 * 48000));   // the limiter's gain (IOProc only)
-    // ── processing: the graph is swapped atomically; gain and ramp belong to the IO thread while IO runs ──
-    NSDictionary *dspCfg = nil; std::unique_ptr<Graph> graphOwned; std::atomic<Graph *> graph{nullptr};
+    // ── processing: settings are published by the command thread and applied by the IO callback ──
+    NSDictionary *dspCfg = nil; DspTransition dsp;
+    uint64_t dspEpoch = 0;
+    double dspGainLimit = 1;
+    bool dspActive = false;
     // the extension's stage: made and configured here, run by the IO thread (stageLive); a load or a seek resets it there
     NSDictionary *stageCfg = nil; StageLib stageLib; void *stage = nullptr; double stageRate = 0, stageMaxGain = 0;
     std::atomic<void *> stageLive{nullptr}; std::atomic<bool> stageReset{false};
@@ -759,7 +836,9 @@ class Engine {
             if (ov) ov->pos.store(ovPos, std::memory_order_relaxed);
             return noErr;
         }
-        Graph *g = graph.load(std::memory_order_acquire);
+        bool resetGraph = false;
+        Graph *g = dsp.begin(resetGraph);
+        if (resetGraph) lim = 1;
         if (instantGain.exchange(false)) gain = std::min(target.load(), g->limit);
         const double goal = std::min(target.load(), g->limit);
         double pl = 0, pr = 0; bool missed = false;
@@ -769,11 +848,12 @@ class Engine {
         if (st && stageReset.exchange(false)) stageLib.reset(st);   // (the volume comes after the stage: its input gain stays 1)
         double sb[512];
         auto write = [&](size_t at, size_t n, double rg) {
-            const bool exact = !st && !ov && !g->active && rg == 1 && gain == 1 && goal == 1;
+            const bool exact = !st && !ov && !g->active && !g->limiter && !dsp.fading() && !dsp.warming()
+                               && lim == 1 && rg == 1 && gain == 1 && goal == 1;
             if (st) {
                 for (size_t i = 0; i < n; ++i) {
                     double dl = double(chunk[2 * i]) / 2147483648.0 * rg, dr = double(chunk[2 * i + 1]) / 2147483648.0 * rg;
-                    g->run(dl, dr); sb[2 * i] = dl; sb[2 * i + 1] = dr;
+                    dsp.run(dl, dr); sb[2 * i] = dl; sb[2 * i + 1] = dr;
                 }
                 stageLib.process(st, sb, int(n));
             }
@@ -783,14 +863,18 @@ class Engine {
                     if (gain != goal) { gain += (goal - gain) * ramp; if (std::abs(gain - goal) < 1e-7) gain = goal; }
                     double dl, dr;
                     if (st) { dl = sb[2 * i]; dr = sb[2 * i + 1]; }
-                    else { dl = double(l) / 2147483648.0 * rg; dr = double(r) / 2147483648.0 * rg; g->run(dl, dr); }
+                    else { dl = double(l) / 2147483648.0 * rg; dr = double(r) / 2147483648.0 * rg; dsp.run(dl, dr); }
                     dl *= gain; dr *= gain;
-                    if (g->limiter) {   // −1 dBFS: down at once, back up with ~60 ms
-                        if (lim < 1) { lim += (1 - lim) * limRel; if (lim > 0.999999) lim = 1; }   // never past the ceiling below
-                        const double pk = std::max(std::abs(dl), std::abs(dr));
-                        if (pk * lim > 0.891) lim = 0.891 / pk;
-                        dl *= lim; dr *= lim;
+                    if (lim < 1) {
+                        lim += (1 - lim) * limRel;
+                        if (lim > 0.999999) lim = 1;
                     }
+                    if (g->limiter) {   // −1 dBFS: down at once, back up with ~60 ms
+                        const double pk = std::max(std::abs(dl), std::abs(dr));
+                        constexpr double ceiling = 0.8912509381337456;
+                        if (pk * lim > ceiling) lim = ceiling / pk;
+                    }
+                    dl *= lim; dr *= lim;
                     if (ov) { const double v = ovNext(); dl = std::clamp(dl + v, -1.0, 0.9999999); dr = std::clamp(dr + v, -1.0, 0.9999999); }
                     if (!std::isfinite(dl)) dl = 0;
                     if (!std::isfinite(dr)) dr = 0;
@@ -943,13 +1027,17 @@ class Engine {
     }
     Deck *adopt(std::unique_ptr<Deck> d) { Deck *p = d.get(); decks.push_back(std::move(d)); return p; }
     void dropDecks() { current.store(nullptr); queued.store(nullptr); collect(); ended = false; drained.store(false); }
-    void setGraph() {
+    void setGraph(bool reset = false) {
         setStage();
         const bool toStage = stage && flag(stageCfg[@"takesEq"]);
         auto g = std::make_unique<Graph>(dspCfg, rate > 0 ? rate : 48000, toStage);
         // clipping protection counts the stage's largest gain too (0 when it guards itself)
         if (stage && g->autoPreamp && stageMaxGain > 0) g->limit = pow(10, -(g->boost + stageMaxGain + 0.1) / 20);
-        graph.store(g.get()); quiesce(); graphOwned = std::move(g);
+        if (reset) ++dspEpoch;
+        g->epoch = dspEpoch;
+        dspGainLimit = g->limit;
+        dspActive = g->active || g->limiter;
+        dsp.publish(std::move(g));
     }
     // the stage for the current settings and rate: made again for another rate, otherwise configured in place
     void setStage() {
@@ -1012,7 +1100,7 @@ class Engine {
             current.store(p);
         }
         collect();
-        setGraph(); ramp = 1 - exp(-1 / (0.025 * rate)); limRel = 1 - exp(-1 / (0.06 * rate)); gain = std::min(target.load(), graph.load()->limit);
+        setGraph(true); ramp = 1 - exp(-1 / (0.025 * rate)); limRel = 1 - exp(-1 / (0.06 * rate)); gain = std::min(target.load(), dspGainLimit);
     }
 
     // ───────────── the output ─────────────
@@ -1354,7 +1442,7 @@ class Engine {
         return std::min({precision(left.format), precision(right.format), physicalPrecision()});
     }
     NSDictionary *hardware() {
-        Deck *d = current.load(); Graph *g = graph.load(); double rg = d ? d->rg : 1;
+        Deck *d = current.load(); double rg = d ? d->rg : 1;
         std::string note = modeNote.empty() ? rateNote : rateNote.empty() ? modeNote : modeNote + "；" + rateNote;
         if (exclusive && !exactPath() && (transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE)) note += note.empty() ? "藍牙裝置會重新編碼" : "；藍牙裝置會重新編碼";
         AudioStreamBasicDescription v = virt.empty() ? AudioStreamBasicDescription{} : left.format;
@@ -1364,7 +1452,7 @@ class Engine {
             @"exclusive": @(exclusive && (ownsHog || !running)), @"hogHeld": @(ownsHog), @"requestedExclusive": @(wantExclusive), @"shareMode": exclusive ? @"exclusive" : @"shared",
             @"exactPath": @(exactPath()), @"directPCM": @(exactPath()), @"mono": @(mono), @"transport": transportName(transport),
             @"deviceName": deviceName ?: @"", @"deviceUID": ns(deviceUID), @"fallbackDevice": @(fellBack), @"followsDefault": @(openedFollowing),
-            @"note": ns(note), @"dspActive": @(g && g->active), @"gainUnity": @(gainUnity.load() && target.load() == 1),
+            @"note": ns(note), @"dspActive": @(dspActive), @"gainUnity": @(gainUnity.load() && target.load() == 1),
             @"replayGainUnity": @(rg == 1), @"appliedReplayGainDb": @(rg > 0 ? 20 * log10(rg) : -100), @"systemOutputName": systemOutputName() };
     }
     // Exclusive: where macOS now sends the other apps' sound (it moves the system output off the hogged device).
@@ -1505,7 +1593,7 @@ class Engine {
             fellBack = fb; openedFollowing = follows && !fb;
             auto fresh = std::make_unique<Deck>(m, rate, pos);
             if (!fresh->warm() && !(pos > 0)) throw std::runtime_error("FFmpeg 無法解碼這首歌的 PCM 資料");
-            setGraph(); instantGain.store(true);
+            setGraph(true); instantGain.store(true);
             Deck *p = adopt(std::move(fresh));
             queued.store(nullptr); current.store(p); announced = p;
             collect();   // after this no IO callback can still be draining the old deck
@@ -1525,7 +1613,7 @@ class Engine {
                 configureRate(want, bits, play);
                 if (!sameRate(fresh->rate, rate)) fresh = std::make_unique<Deck>(m, rate, pos);
                 if (!fresh->warm() && !(pos > 0)) throw std::runtime_error("FFmpeg 無法解碼這首歌的 PCM 資料");
-                setGraph(); ramp = 1 - exp(-1 / (0.025 * rate)); limRel = 1 - exp(-1 / (0.06 * rate)); gain = std::min(target.load(), graph.load()->limit);
+                setGraph(true); ramp = 1 - exp(-1 / (0.025 * rate)); limRel = 1 - exp(-1 / (0.06 * rate)); gain = std::min(target.load(), dspGainLimit);
                 Deck *p = adopt(std::move(fresh));
                 current.store(p); announced = p; ended = false; drained.store(false); underruns.store(0); clips.store(0);
                 armIO();
@@ -1600,7 +1688,7 @@ class Engine {
         else emit(@{@"e":@"error", @"seq":seq, @"msg":msg});
     }
 public:
-    Engine() { graphOwned = std::make_unique<Graph>(); graph.store(graphOwned.get()); watchSystem(true); }
+    Engine() { setGraph(true); watchSystem(true); }
     ~Engine() { stop(); watchSystem(false); }
     void stop() { putBack(detach()); dropDecks(); underruns.store(0); clips.store(0); }
     bool playing() const { return playingNow(); }
@@ -1647,7 +1735,7 @@ public:
             }
             else if (is(cmd, @"gain")) {
                 target.store(num(m[@"v"], 1));
-                if (!running) { gain = std::min(target.load(), graph.load()->limit); gainUnity.store(gain == 1 && target.load() == 1); }
+                if (!running) { gain = std::min(target.load(), dspGainLimit); gainUnity.store(gain == 1 && target.load() == 1); }
                 else if (flag(m[@"instant"])) instantGain.store(true);
                 tick(true);
             }
@@ -1663,6 +1751,7 @@ public:
         }
     }
     void tick(bool force = false) {
+        dsp.collect();
         try {
             Busy busy("device events");
             bool list = listChanged.exchange(false);

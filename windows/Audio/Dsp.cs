@@ -138,6 +138,7 @@ sealed class DspGraph
     // per-channel delay lines (speaker distance); empty when not delayed
     double[] _dl = Array.Empty<double>(), _dr = Array.Empty<double>();
     int _il, _ir;
+    public int DelayFrames => Math.Max(_dl.Length, _dr.Length);
     public bool Active;
 
     /// <summary>The two loudness shelves for a strength of 0–100 %: up to +8 dB at 100 Hz and +4 dB at 10 kHz.</summary>
@@ -184,9 +185,8 @@ sealed class DspGraph
         int nl = (int)Math.Round(Math.Clamp(cfg.DelayL, 0, 20) * rate / 1000), nr = (int)Math.Round(Math.Clamp(cfg.DelayR, 0, 20) * rate / 1000);
         if (nl > 0) g._dl = new double[nl];
         if (nr > 0) g._dr = new double[nr];
-        // the limiter alone changes nothing below full scale, so it does not make the stage active (bit-perfect stays)
         g.Active = g.Filters.Length > 0 || g.Crossfeed != null || Math.Abs(pre) > 1e-9 || bal != 0 || g.Invert || g.Mono
-                   || Math.Abs(g.Width - 1) > 1e-9 || g.Swap || nl > 0 || nr > 0;
+                   || Math.Abs(g.Width - 1) > 1e-9 || g.Swap || g.Limiter || nl > 0 || nr > 0;
         return g;
     }
 
@@ -218,16 +218,16 @@ public sealed class DspProcessor : IDisposable
     public const int StageBlock = 4096;
 
     readonly int _rate;
-    DspGraph _graph, _old;
+    DspGraph _graph, _old, _next;
     DspGraph _pending;
-    int _fade;
+    int _fade, _warmup;
     const int FadeLength = 2048;
     double _gain = 1, _target = 1;
     readonly double _ramp;
     // limiter: gain envelope, down at once, back up with ~60 ms
     double _lim = 1;
     readonly double _limRel;
-    const double LimitAt = 0.891; // −1 dBFS
+    const double LimitAt = 0.8912509381337456; // −1 dBFS
     public volatile bool ForceBypass; // DoP
     // the extension's stage: after the channel delay, before the volume. Once made it runs for the whole stream (in
     // bypass when the DSP is off or held for the original), so its delay never jumps
@@ -287,8 +287,8 @@ public sealed class DspProcessor : IDisposable
     /// <summary>A seek or a new track: the stage forgets the history (on the audio thread, at the next buffer).</summary>
     public void ResetStage() { if (_stage != null) _resetStage = true; }
 
-    /// <summary>True when the stage is mathematically transparent for this buffer.</summary>
-    public bool Bypassed => ForceBypass || (_stage == null && !_graph.Active && _old == null && _pending == null && _gain == 1.0 && Volatile.Read(ref _target) == 1.0);
+    /// <summary>True when the last output buffer passed through the DSP unchanged.</summary>
+    public bool Bypassed { get; private set; } = true;
 
     public void Dispose()
     {
@@ -299,10 +299,35 @@ public sealed class DspProcessor : IDisposable
 
     public void Process(double[] buf, int frames)
     {
-        var pending = Interlocked.Exchange(ref _pending, null);
-        if (pending != null) { _old = _graph; _graph = pending; _fade = FadeLength; }
+        // Keep the live mix intact and take the latest pending setting after this fade.
+        if (_old == null && Interlocked.Exchange(ref _pending, null) is { } pending)
+        {
+            _next = pending;
+            _warmup = pending.DelayFrames;
+        }
+        if (!ForceBypass && _next != null)
+        {
+            if (_warmup == 0)
+            {
+                _old = _graph;
+                _graph = _next;
+                _next = null;
+                _fade = FadeLength;
+            }
+            else
+            {
+                // Fill the new delay line with real audio before fading it in.
+                for (int i = 0; i < frames * 2; i += 2)
+                {
+                    double l = buf[i], r = buf[i + 1];
+                    _next.Process(ref l, ref r);
+                }
+                _warmup = Math.Max(0, _warmup - frames);
+            }
+        }
         double target = Volatile.Read(ref _target);
         double pl = 0, pr = 0;
+        Bypassed = ForceBypass || (_stage == null && !_graph.Active && _old == null && _gain == 1.0 && target == 1.0 && _lim == 1.0);
         if (Bypassed)
         {
             for (int i = 0; i < frames * 2; i += 2)
@@ -344,14 +369,18 @@ public sealed class DspProcessor : IDisposable
                 if (Math.Abs(_gain - target) < 1e-7) _gain = target;
             }
             l *= _gain; r *= _gain;
+            if (_lim < 1)
+            {
+                _lim += (1 - _lim) * _limRel;
+                if (_lim > 0.999999) _lim = 1;
+            }
             if (lim)
             {
-                // back up towards 1, but never past what keeps this sample at the ceiling
-                if (_lim < 1) { _lim += (1 - _lim) * _limRel; if (_lim > 0.999999) _lim = 1; }
+                // Apply the current sample's ceiling after the release step.
                 double pk = Math.Max(Math.Abs(l), Math.Abs(r));
                 if (pk * _lim > LimitAt) _lim = LimitAt / pk;
-                l *= _lim; r *= _lim;
             }
+            l *= _lim; r *= _lim;
             double al = Math.Abs(l), ar = Math.Abs(r);
             if (al > pl) pl = al;
             if (ar > pr) pr = ar;
