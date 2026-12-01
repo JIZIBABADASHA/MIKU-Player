@@ -72,6 +72,7 @@ dsp-panel-badge-W  | windows/wwwroot/dsp.js            | dsp-badge
 dsp-panel-why-W    | windows/wwwroot/dsp.js            | dsp-why
 dsp-panel-group-W  | windows/wwwroot/dsp.js            | MIKU 基本 DSP
 dsp-panel-still-W  | windows/wwwroot/dsp.js            | miku\.dsp\.still
+dsp-panel-offfold-W | windows/wwwroot/dsp.js | if \(sw && swOn === true\) el\.addEventListener\('click', e => \{ if \(e\.target === sw\) this\.setOpen\(key, false\)
 dsp-panel-v2-ext   | Extensions/De-Asspy/web/prodsp.js | ui\.v >= 2
 dsp-panel-list-W   | windows/wwwroot/dsp.js            | bandTable\(\)
 dsp-panel-ab-W     | windows/wwwroot/dsp.js            | compare: true \}\)

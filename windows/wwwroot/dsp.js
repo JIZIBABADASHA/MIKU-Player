@@ -249,8 +249,10 @@ const Dsp = {
       const el = h('section', { class: `dsp-card s-${state}` + (swOn === false || state === 'paused' ? ' off' : '') + (isOpen ? ' open' : '') + mv + (this.lit === key ? ' lit' : ''),
         'data-key': key }, head);
       vi(el, ci++);
-      // switched on: unfolded, to set it, and lit up once (capture: before the switch's own handler draws the panel again)
+      // switched on: unfolded, to set it, and lit up once; switched off: folded away (capture: before the switch's own
+      // handler draws the panel again)
       if (sw && swOn === false) el.addEventListener('click', e => { if (e.target === sw) { this.setOpen(key, true); this.lit = key; } }, true);
+      if (sw && swOn === true) el.addEventListener('click', e => { if (e.target === sw) this.setOpen(key, false); }, true);
       if (state === 'idle') el.append(h('div', { class: 'dsp-why' }, o.idle));
       if (isOpen) el.append(...kids);
       else if (state !== 'off') el.append(h('button', { class: 'dsp-sum', onclick: () => this.toggleOpen(key) }, o.summary ? o.summary + ' ' : '', h('span', { class: 'dsp-more' }, T('（展開編輯 ▾）'))));
