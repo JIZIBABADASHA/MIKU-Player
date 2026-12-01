@@ -174,6 +174,18 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   await page.waitForTimeout(300);
   const adv = await page.evaluate(() => ({ graph: !!document.querySelector('.dsp-card[data-key="eq"] .eq-graph'), handles: document.querySelectorAll('.eq-handle').length, view: localStorage.getItem('miku.dsp.eqView') }));
   check(adv.graph && adv.handles === 15 && adv.view === 'adv', '進階 DSP on, De-Asspy not loaded: MIKU\'s own curve, the same 15 bands', JSON.stringify(adv));
+  // a playback core that does not play an effect: its card says 不支援 and the processing order leaves it out; a core
+  // that lists it (AudioCoreInfo.Dsp) plays it as usual
+  const core = list => page.evaluate(list => {
+    App.cores = [{ id: 'miku', name: 'FFmpeg' }, { id: 'daphne', name: 'Daphne', ...(list ? { dsp: list } : {}) }];
+    App.settings.audioCore = 'daphne'; Dsp.cfg.enabled = true; Dsp.cfg.loudnessOn = true; Dsp.cfg.limiter = true; Dsp.cfg.crossfeed.on = true; Dsp.render();
+    const st = k => { const c = document.querySelector(`.dsp-card[data-key="${k}"]`); return c && c.className.match(/s-(\w+)/)[1]; };
+    return { loud: st('loud'), lim: st('lim'), cf: st('cf'), chain: Dsp.chain().map(x => x.key).join(',') };
+  }, list);
+  const old = await core(null), neu = await core(['eq', 'preamp', 'loud', 'cf', 'ch', 'lim', 'stage']);
+  check(old.loud === 'unsup' && old.lim === 'unsup' && old.cf === 'on' && !/loud|lim/.test(old.chain) && /cf/.test(old.chain), 'a core without loudness / limiter: 不支援, not in the order', JSON.stringify(old));
+  check(neu.loud === 'on' && neu.lim === 'on' && /loud/.test(neu.chain) && /lim/.test(neu.chain), 'a core that lists them: 作用中 as usual', JSON.stringify(neu));
+  await page.evaluate(() => { App.settings.audioCore = 'miku'; Dsp.cfg.loudnessOn = false; Dsp.cfg.limiter = false; Dsp.cfg.crossfeed.on = false; Dsp.render(); });
   if (errs.length) { bad++; console.log('FAIL page errors:\n  ' + [...new Set(errs)].join('\n  ')); }
   await b.close();
   console.log(bad ? `FAIL ${bad}` : 'PASS');

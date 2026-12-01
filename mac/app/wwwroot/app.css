@@ -1878,7 +1878,8 @@ span.dsp-step { border-color: var(--line-2); background: transparent; color: var
 .dsp-card.open h3 { margin-bottom: 10px; }
 .dsp-badge { flex: none; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 11.5px; font-weight: 600; display: inline-flex; align-items: center; background: rgba(var(--ink), .08); color: var(--text-3); }
 .s-on .dsp-badge { background: rgba(var(--teal-rgb), .16); color: var(--teal-2); }
-.s-idle .dsp-badge { background: color-mix(in srgb, var(--amber) 18%, transparent); color: var(--amber); }
+.s-idle .dsp-badge, .s-unsup .dsp-badge { background: color-mix(in srgb, var(--amber) 18%, transparent); color: var(--amber); }
+#dsp .dsp-card.s-unsup > .dsp-why { opacity: 1; }   /* (the card dimmed, the reason not) */
 :root[data-mode="day"] .s-on .dsp-badge { color: color-mix(in srgb, var(--teal) 60%, #000); }
 :root[data-mode="day"] .s-idle .dsp-badge, :root[data-mode="day"] .dsp-why { color: color-mix(in srgb, var(--amber) 55%, #000); }
 .dsp-why { margin: 6px 0 0; font-size: 12.5px; color: var(--amber); }

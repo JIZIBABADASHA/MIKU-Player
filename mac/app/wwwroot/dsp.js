@@ -254,6 +254,15 @@ const Dsp = {
   },
   /** What changes the sound now, in the order the engine runs it (Dsp.cs DspGraph.Process, then a module's stage, the
    * volume with the clipping protection, the limiter): [{ text, key }], key = the card a step opens. */
+  /** The playback core's name when it does not play this effect (a card's key; 'stage': a module's DSP stage), else ''.
+   * A core lists what it plays (AudioCoreInfo.Dsp); one that does not say plays EQ, preamp and Crossfeed only. */
+  lacks(key) {
+    const id = App.settings.audioCore || 'miku';
+    if (id === 'miku') return '';
+    const c = (App.cores || []).find(x => x.id === id);
+    const has = c && Array.isArray(c.dsp) ? c.dsp : ['eq', 'preamp', 'cf'];
+    return has.includes(key) ? '' : (c && c.name) || id;
+  },
   chain() {
     const c = this.cfg, r = [], daphne = (App.settings.audioCore || 'miku') === 'daphne';
     const bands = c.eqOn ? c.bands.filter(b => b.on && !isIdentity(b)) : [];
@@ -266,14 +275,15 @@ const Dsp = {
     if (c.crossfeed && c.crossfeed.on) r.push({ key: 'cf', text: 'Crossfeed' });
     for (const t of this.chItems()) r.push({ key: 'ch', text: t });
     // a module's stage (MikuExt dspPanel): names, or (Dsp.v 2) { text, key }
-    for (const [id, m] of Object.entries(MikuExt.dsp)) if (m.active) try { for (const x of m.active() || []) r.push(typeof x === 'string' ? { text: x } : x); } catch (e) { console.error('[ext] dsp', id, e); }
+    if (!this.lacks('stage')) for (const [id, m] of Object.entries(MikuExt.dsp)) if (m.active) try { for (const x of m.active() || []) r.push(typeof x === 'string' ? { text: x } : x); } catch (e) { console.error('[ext] dsp', id, e); }
     // the clipping protection works on the volume: only when the volume leaves too little room (autoPreampText)
     const st = App.state, vol = st.volumeMode === 'digital' && !st.muted ? (st.volumeDb ?? 0) : 0;
     const cut = forced ? boost : c.autoPreamp && (c.eqOn || c.loudnessOn) && boost >= 0.05 ? boost + 0.1 + vol : 0;
     if (cut >= 0.05) r.push({ key: 'preamp', text: T`防削波 −${cut.toFixed(1)} dB` });
     if (vol <= -0.05) r.push({ text: T`音量 ${vol.toFixed(1)} dB` });
     if (c.limiter) r.push({ key: 'lim', text: T('限制器') });
-    return r;
+    // what the playback core does not play is not in the order (its card says so)
+    return r.filter(x => !x.key || !this.lacks(x.key));
   },
 
   /** enter: the drawer was just opened (the cards come up from below, the processing order lights up step by step). */
@@ -340,20 +350,23 @@ const Dsp = {
      * it does; a click on its head unfolds the controls (remembered). The last of `kids` may be { key, summary, idle }
      * (Dsp.v ≥ 2): idle = why an effect that is on changes nothing.
      */
+    let inMod = false;   // a module's group being drawn (its cards play in its stage)
     const card = (on, title, sw, ...kids) => {
       let o = {};
       kids = kids.filter(k => { if (k && typeof k === 'object' && !(k instanceof Node)) { o = k; return false; } return k != null && k !== false; });
       const swOn = sw ? sw.classList.contains('on') : null;
       const key = o.key || (typeof title === 'string' ? title : title.textContent.trim());
-      const state = swOn === false ? 'off' : !live ? 'paused' : o.idle ? 'idle' : on ? 'on' : 'none';
+      // a module's card (drawn in its group): the core has to play the module's stage
+      const lack = this.lacks(inMod ? 'stage' : key);
+      const state = swOn === false ? 'off' : !live ? 'paused' : lack ? 'unsup' : o.idle ? 'idle' : on ? 'on' : 'none';
       const isOpen = this.open.has(key);
-      const badge = h('span', { class: 'dsp-badge' }, { off: T('關閉', 'off'), paused: T('總開關已關'), idle: T('沒有作用'), on: T('作用中'), none: T('沒有改變') }[state]);
+      const badge = h('span', { class: 'dsp-badge' }, { off: T('關閉', 'off'), paused: T('總開關已關'), idle: T('沒有作用'), on: T('作用中'), none: T('沒有改變'), unsup: T('不支援') }[state]);
       const head = h('h3', null, title, badge, h('span', { class: 'grow' }), h('span', { class: 'dsp-chev', 'aria-hidden': 'true' }), sw);
       head.onclick = e => { if (!e.target.closest('.switch, button, a, select, input, label')) this.toggleOpen(key); };
       // turned on: unfolded, to set it
       // a card unfolded or folded just now, or switched on just now, plays it (once)
       const mv = this.moved && this.moved.key === key ? (this.moved.on ? ' unfold' : ' fold') : '';
-      const el = h('section', { class: `dsp-card s-${state}` + (swOn === false || state === 'paused' ? ' off' : '') + (isOpen ? ' open' : '') + mv + (this.lit === key ? ' lit' : ''),
+      const el = h('section', { class: `dsp-card s-${state}` + (swOn === false || state === 'paused' || state === 'unsup' ? ' off' : '') + (isOpen ? ' open' : '') + mv + (this.lit === key ? ' lit' : ''),
         'data-key': key }, head);
       vi(el, ci++);
       // switched on: unfolded, to set it, and lit up once; switched off: folded away (capture: before the switch's own
@@ -361,6 +374,7 @@ const Dsp = {
       if (sw && swOn === false) el.addEventListener('click', e => { if (e.target === sw) { this.setOpen(key, true); this.lit = key; } }, true);
       if (sw && swOn === true) el.addEventListener('click', e => { if (e.target === sw) this.setOpen(key, false); }, true);
       if (state === 'idle') el.append(h('div', { class: 'dsp-why' }, o.idle));
+      if (state === 'unsup') el.append(h('div', { class: 'dsp-why' }, T`目前的播放方案「${lack}」不支援這項，開著也不會作用。要用它請到「設定 › 音訊」換成 FFmpeg 播放方案。`));
       if (isOpen) el.append(...kids);
       else if (state !== 'off') el.append(h('button', { class: 'dsp-sum', onclick: () => this.toggleOpen(key) }, o.summary ? o.summary + ' ' : '', h('span', { class: 'dsp-more' }, T('（展開編輯 ▾）'))));
       return el;
@@ -544,7 +558,9 @@ const Dsp = {
       const ghead = (label, note, swEl) => vi(h('div', { class: 'dsp-group-h' }, h('span', { class: 'dsp-group-n' }, label), note ? h('small', { class: 'muted' }, note) : null, h('span', { class: 'grow' }), swEl || null), ci++);
       for (const [id, m] of mods) {
         const box = vi(h('div', { class: 'dsp-ext dsp-group', 'data-ext': id }), ci);
+        inMod = true;
         try { m.draw(box, { v: this.v, card, sw: msw, slide: mslide, head: ghead, live, redraw: () => this.render() }); } catch (e) { console.error('[ext] dsp', id, e); }
+        inMod = false;
         body.append(box);
       }
     }

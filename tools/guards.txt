@@ -172,3 +172,7 @@ dsp-easy-full-M    | mac/app/wwwroot/index.html | id="dsp-full"
 dsp-easy-full-esc  | windows/wwwroot/core.js | Drawer\.open === 'dsp' && Dsp\.full\) return Dsp\.setFull\(false\)
 dsp-easy-full-css  | windows/wwwroot/app.css | #dsp\.full \.geq-plot \{ --geq-h: 300px; \}
 dsp-easy-freq      | De-Asspy/web/prodsp-eq.js | \{ typed: f => Math\.log
+dsp-core-lacks     | windows/wwwroot/dsp.js | const has = c && Array\.isArray\(c\.dsp\) \? c\.dsp : \['eq', 'preamp', 'cf'\];
+dsp-core-chain     | windows/wwwroot/dsp.js | return r\.filter\(x => !x\.key \|\| !this\.lacks\(x\.key\)\);
+dsp-core-info-W    | windows/Audio/AudioCores.cs | public string\[\] Dsp \{ get; set; \}
+dsp-core-info-M    | mac/app/main/main.js | \.\.\.\(c\.info \|\| \{\}\)

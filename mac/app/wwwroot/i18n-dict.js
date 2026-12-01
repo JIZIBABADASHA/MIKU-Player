@@ -1775,6 +1775,9 @@ Object.assign(I18N_DICT["ja"], {"先到「設定 → 音訊」打開「進階 DS
 Object.assign(I18N_DICT["zh-Hans"], {"點一下輸入數值": "点一下输入数值", "放大": "放大", "縮小（Esc）": "缩小（Esc）"});
 Object.assign(I18N_DICT["en"], {"點一下輸入數值": "Click to type a value", "放大": "Full size", "縮小（Esc）": "Back to the side panel (Esc)"});
 Object.assign(I18N_DICT["ja"], {"點一下輸入數值": "クリックして数値を入力", "放大": "拡大", "縮小（Esc）": "元のサイズに戻す（Esc）"});
+Object.assign(I18N_DICT["zh-Hans"], {"不支援": "不支持", "目前的播放方案「{0}」不支援這項，開著也不會作用。要用它請到「設定 › 音訊」換成 FFmpeg 播放方案。": "当前的播放方案「{0}」不支持这项，开着也不会起作用。要用它请到「设置 › 音频」换成 FFmpeg 播放方案。"});
+Object.assign(I18N_DICT["en"], {"不支援": "Not supported", "目前的播放方案「{0}」不支援這項，開著也不會作用。要用它請到「設定 › 音訊」換成 FFmpeg 播放方案。": "The playback core “{0}” doesn’t support this, so it has no effect even when on. To use it, switch the playback core to FFmpeg in Settings › Audio."});
+Object.assign(I18N_DICT["ja"], {"不支援": "非対応", "目前的播放方案「{0}」不支援這項，開著也不會作用。要用它請到「設定 › 音訊」換成 FFmpeg 播放方案。": "現在の再生方式「{0}」はこの機能に対応していないため、オンでも効果はありません。使うには「設定 › オーディオ」で再生方式を FFmpeg に切り替えてください。"});
 
 // Mac-native audio additions survive Windows UI synchronization.
 Object.assign(I18N_DICT.en, {
