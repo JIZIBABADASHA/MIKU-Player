@@ -327,6 +327,59 @@ const Dsp = {
     if (el) { el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 900); }
   },
 
+  /** The stages in the engine's order (Dsp.cs DspGraph.Process, a module's stage, the volume, the limiter): the small
+   * cards on top and the numbers on the cards. */
+  stages() {
+    const r = [{ key: 'preamp', name: T('前級') }, { key: 'eq', name: 'EQ' }, { key: 'loud', name: T('響度') }, { key: 'cf', name: 'Crossfeed' }, { key: 'ch', name: T('聲道') }];
+    for (const id of Object.keys(MikuExt.dsp)) r.push({ key: 'mod:' + id, mod: id, name: id === 'prodsp' ? 'De-Asspy' : id });
+    r.push({ key: 'vol', name: T('音量') }, { key: 'lim', name: T('限制器') });
+    this.stepNo = {};
+    r.forEach((x, i) => { x.no = i + 1; this.stepNo[x.key] = x.no; });
+    return r;
+  },
+  /** The processing order as small cards linked one to the next: every stage, its number, what it does now (lit) or
+   * why not; a click opens its card. */
+  chainStrip(chain, live) {
+    const c = this.cfg, strip = h('div', { class: 'dsp-chain', role: 'list' });
+    const off = { eq: !c.eqOn, loud: !c.loudnessOn, cf: !(c.crossfeed && c.crossfeed.on), lim: !c.limiter };
+    this.stages().forEach((x, i) => {
+      const mine = chain.filter(y => x.mod ? y.mod === x.mod : x.key === 'vol' ? y.vol : !y.mod && !y.vol && y.key === x.key);
+      const lack = x.key === 'vol' ? '' : this.lacks(x.mod ? 'stage' : x.key);
+      const on = live && mine.length > 0;
+      const strip1 = t => t.replace(new RegExp('^(' + x.name + '|De-Asspy)[：:\\s]*'), '');
+      const now = x.key === 'loud' ? `${Math.round(c.loudness ?? 50)}%` : mine.map(y => strip1(y.text)).filter(Boolean).join('、') || T('作用中');
+      const what = on ? now : !live ? T('關閉', 'off') : lack ? T('不支援') : off[x.key] ? T('關閉', 'off') : T('沒有改變');
+      // a click: its card (a module: its group; the volume: the clipping guard's card when it works)
+      const go = x.mod ? () => this.jumpGroup(x.mod) : x.key === 'vol' ? (mine.some(y => y.key) ? () => this.jump('preamp') : null) : () => this.jump(x.key);
+      const node = h(go ? 'button' : 'div', { class: 'dsp-node' + (on ? ' on' : '') + (lack ? ' unsup' : ''), role: 'listitem', title: x.name + '：' + what },
+        h('span', { class: 'dsp-node-h' }, h('i', null, x.no), h('b', null, x.name)), h('small', null, what));
+      if (go) node.onclick = go;
+      const at = el => { el.style.setProperty('--i', i); return el; };   // its place in the entrance
+      if (i) strip.append(at(h('span', { class: 'dsp-link' + (on ? ' on' : ''), 'aria-hidden': 'true' })));
+      strip.append(at(node));
+    });
+    return strip;
+  },
+  /** A module's group, shown (its stage has no card of MIKU's). */
+  jumpGroup(id) {
+    const el = $('#dsp-body').querySelector(`.dsp-ext[data-ext="${id}"] .dsp-group-h`);
+    if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  },
+  /** 放大: each group's cards in fixed columns, dealt in order (1 2 3 / 4 5 6), so a card that opens or closes moves only
+   * the ones under it, never from one column to another. The EQ, a group's head and its loose rows stay across. */
+  columns(body) {
+    // from the window (the panel is the window less 10 px a side, its content up to 1480 px): no layout read mid-build
+    const n = Math.max(1, Math.min(3, Math.floor((Math.min(window.innerWidth - 60, 1480) - 40) / 360)));
+    for (const g of body.querySelectorAll('.dsp-group')) {
+      const cards = [...g.querySelectorAll(':scope > .dsp-card')].filter(c => c.dataset.key !== 'eq');
+      if (cards.length < 2) continue;
+      const cols = Array.from({ length: Math.min(n, cards.length) }, () => h('div', { class: 'dsp-col' }));
+      const box = h('div', { class: 'dsp-cols' }, ...cols);
+      cards[0].before(box);
+      cards.forEach((c, i) => cols[i % cols.length].append(c));
+    }
+  },
+
   /** The channel tools that change the sound now, by name. */
   chItems() {
     const c = this.cfg, r = [];
@@ -361,12 +414,12 @@ const Dsp = {
     if (c.crossfeed && c.crossfeed.on) r.push({ key: 'cf', text: 'Crossfeed' });
     for (const t of this.chItems()) r.push({ key: 'ch', text: t });
     // a module's stage (MikuExt dspPanel): names, or (Dsp.v 2) { text, key }
-    if (!this.lacks('stage')) for (const [id, m] of Object.entries(MikuExt.dsp)) if (m.active) try { for (const x of m.active() || []) r.push(typeof x === 'string' ? { text: x } : x); } catch (e) { console.error('[ext] dsp', id, e); }
+    if (!this.lacks('stage')) for (const [id, m] of Object.entries(MikuExt.dsp)) if (m.active) try { for (const x of m.active() || []) r.push({ ...(typeof x === 'string' ? { text: x } : x), mod: id }); } catch (e) { console.error('[ext] dsp', id, e); }
     // the clipping protection works on the volume: only when the volume leaves too little room (autoPreampText)
     const st = App.state, vol = st.volumeMode === 'digital' && !st.muted ? (st.volumeDb ?? 0) : 0;
     const cut = forced ? dCut : c.autoPreamp && (c.eqOn || c.loudnessOn) && boost >= 0.05 ? boost + 0.1 + vol : 0;
-    if (cut >= 0.05) r.push({ key: 'preamp', text: T`防削波 −${cut.toFixed(1)} dB` });
-    if (vol <= -0.05) r.push({ text: T`音量 ${vol.toFixed(1)} dB` });
+    if (cut >= 0.05) r.push({ key: 'preamp', text: T`防削波 −${cut.toFixed(1)} dB`, vol: true });
+    if (vol <= -0.05) r.push({ text: T`音量 ${vol.toFixed(1)} dB`, vol: true });
     if (c.limiter) r.push({ key: 'lim', text: T('限制器') });
     // what the playback core does not play is not in the order (its card says so)
     return r.filter(x => !x.key || !this.lacks(x.key));
@@ -408,7 +461,7 @@ const Dsp = {
     else if (!cfg.enabled) st.append(h('b', null, T('DSP 已關閉')), h('span', null, T('聲音不經處理，原樣送出。')),
       h('button', { class: 'btn small primary', onclick: () => this.set(c => { c.enabled = true; }) }, T('開啟')));
     else if (!chain.length) st.append(h('b', null, T('DSP 已開啟')), h('span', null, T('目前沒有任何效果在作用，聲音和原本一樣。')));
-    else st.append(h('span', { class: 'dsp-flow-t' }, T('現在真的在改變聲音的（依處理順序，點一下跳到該項）')));
+    else st.append(h('span', { class: 'dsp-flow-t' }, T('處理順序：亮著的正在改變聲音，點一下跳到那一張')));
     // hold to hear the sound without DSP at the processed sound's loudness (compare: never saved; the engine fades between
     // the two, so no click); released, or the pointer lost: back
     if (live) {
@@ -423,14 +476,7 @@ const Dsp = {
       ab.onblur = up;
       st.append(ab);
     }
-    if (chain.length) {
-      const flow = h('div', { class: 'dsp-flow' });
-      chain.forEach((x, i) => {
-        if (i) flow.append(vi(h('span', { class: 'dsp-arrow', 'aria-hidden': 'true' }, '→'), i));
-        flow.append(vi(x.key ? h('button', { class: 'dsp-step', onclick: () => this.jump(x.key) }, x.text) : h('span', { class: 'dsp-step' }, x.text), i));
-      });
-      st.append(flow);
-    }
+    if (dop) this.stages(); else st.append(this.chainStrip(chain, live));
     body.append(st);
 
     /**
@@ -450,7 +496,8 @@ const Dsp = {
       const state = swOn === false ? 'off' : !live ? 'paused' : lack ? 'unsup' : o.idle ? 'idle' : on ? 'on' : 'none';
       const isOpen = this.open.has(key);
       const badge = h('span', { class: 'dsp-badge' }, { off: T('關閉', 'off'), paused: T('總開關已關'), idle: T('沒有作用'), on: T('作用中'), none: T('沒有改變'), unsup: T('不支援') }[state]);
-      const head = h('h3', null, title, badge, h('span', { class: 'grow' }), h('span', { class: 'dsp-chev', 'aria-hidden': 'true' }), sw);
+      const no = !inMod && (this.stepNo || {})[key];
+      const head = h('h3', null, no ? h('span', { class: 'dsp-no', 'aria-hidden': 'true' }, no) : null, title, badge, h('span', { class: 'grow' }), h('span', { class: 'dsp-chev', 'aria-hidden': 'true' }), sw);
       head.onclick = e => { if (!e.target.closest('.switch, button, a, select, input, label')) this.toggleOpen(key); };
       // turned on: unfolded, to set it
       // a card unfolded or folded just now, or switched on just now, plays it (once)
@@ -666,6 +713,7 @@ const Dsp = {
         inMod = false;
         // under its head: where it runs
         const hd = box.querySelector(':scope > .dsp-group-h');
+        if (hd && this.stepNo['mod:' + id]) hd.prepend(h('span', { class: 'dsp-no', 'aria-hidden': 'true' }, this.stepNo['mod:' + id]));
         if (hd) hd.after(h('div', { class: 'dsp-group-d' }, T('擴充的進階效果，在 MIKU 基本 DSP 之後、音量之前處理。')));
         body.append(box);
       }
@@ -678,6 +726,7 @@ const Dsp = {
     body.append(h('div', { class: 'dsp-foot' }, T('要完全原音輸出（Bit-perfect），到「設定 › 音訊」按「套用 Bit-perfect 設定」。'),
       h('button', { class: 'btn small ghost', onclick: () => { Drawer.close(); go('#/settings/audio'); } }, T('前往'))));
 
+    if (this.full) this.columns(body);
     this.moved = null; this.lit = null;
     this.markPreset();
     body.scrollTop = top;

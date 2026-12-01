@@ -215,9 +215,9 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   // a line on what it is
   const lay = await page.evaluate(() => {
     const d = document.querySelector('#dsp'), cs = getComputedStyle(d), g = document.querySelector('#dsp .dsp-group');
-    const cards = [...g.querySelectorAll(':scope > .dsp-card:not([data-key="eq"])')].map(c => c.getBoundingClientRect());
+    const cards = [...g.querySelectorAll('.dsp-col > .dsp-card')].map(c => c.getBoundingClientRect());
     const xs = [...new Set(cards.map(r => Math.round(r.left)))], ws = [...new Set(cards.map(r => Math.round(r.width)))];
-    const folded = [...g.querySelectorAll(':scope > .dsp-card:not(.open):not(.s-off)')];
+    const folded = [...g.querySelectorAll('.dsp-col > .dsp-card:not(.open):not(.s-off)')];
     window.__undesc = folded.filter(c => !c.querySelector('.dsp-desc')).map(c => c.dataset.key);
     const alpha = (cs.backgroundColor.match(/rgba\([^)]*,\s*([\d.]+)\)/) || [0, 1])[1];
     return { blur: cs.backdropFilter || 'none', alpha: +alpha, cols: xs.length, widths: ws.length, desc: folded.filter(c => c.querySelector('.dsp-desc')).length, folded: folded.length, gd: !!g.querySelector('.dsp-group-d') };
@@ -231,6 +231,25 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   await page.keyboard.press('Escape'); await page.waitForTimeout(300);
   const small = await page.evaluate(() => ({ full: document.querySelector('#dsp').classList.contains('full'), open: Drawer.open, w: document.querySelector('#dsp').getBoundingClientRect().width, h: document.querySelector('.geq-track').getBoundingClientRect().height, mem: localStorage.getItem('miku.dsp.full') }));
   check(!small.full && small.open === 'dsp' && small.w < 700 && small.h === 140 && small.mem === '0', 'Esc: back to the side panel, still open', JSON.stringify(small));
+  // 放大: a card opened or closed moves no other card sideways, and none of the cards before it (fixed columns)
+  const pos = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#dsp .dsp-col > .dsp-card')].map(c => { const r = c.getBoundingClientRect(); return [c.dataset.key, [Math.round(r.left), Math.round(r.top)]]; })));
+  await page.click('#dsp-full'); await page.waitForTimeout(400);
+  const p0 = await pos();
+  await page.evaluate(() => Dsp.toggleOpen('loud')); await page.waitForTimeout(400);
+  const p1 = await pos();
+  await page.evaluate(() => Dsp.toggleOpen('loud')); await page.waitForTimeout(400);
+  const p2 = await pos();
+  const still = Object.keys(p0).every(k => p1[k] && p1[k][0] === p0[k][0] && p2[k][0] === p0[k][0] && p2[k][1] === p0[k][1]);
+  const above = Object.keys(p0).filter(k => p0[k][1] <= p0.loud[1]).every(k => p1[k][1] === p0[k][1]);
+  check(Object.keys(p0).length >= 4 && still && above, '放大: opening and closing a card moves no card sideways, none above it', JSON.stringify([p0, p1]));
+  // the processing order: every stage a small card in order, numbered as the cards, linked; lit when it changes the sound
+  const strip = await page.evaluate(() => ({
+    nodes: [...document.querySelectorAll('.dsp-chain .dsp-node')].map(n => n.querySelector('i').textContent + n.querySelector('b').textContent + (n.classList.contains('on') ? '*' : '')),
+    links: document.querySelectorAll('.dsp-chain .dsp-link').length,
+    eqNo: document.querySelector('.dsp-card[data-key="eq"] .dsp-no').textContent,
+  }));
+  check(strip.nodes.join(' ') === '1前級 2EQ* 3響度 4Crossfeed 5聲道 6音量* 7限制器' && strip.links === 6 && strip.eqNo === '2', 'the order as linked small cards, numbered like the cards, EQ and the volume (−20 dB) lit', JSON.stringify(strip));
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300);
   // 全部歸零 → 沒有作用; a slider pulled down → 作用中 at once (the badge follows the sliders), and the panel does not
   // scroll with the drag (dragscroll.js leaves the sliders alone)
   const badge = () => page.evaluate(() => document.querySelector('.dsp-card[data-key="eq"] .dsp-badge').textContent);

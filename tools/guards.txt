@@ -190,3 +190,7 @@ dsp-daphne-room    | windows/wwwroot/dsp.js | function daphneCut\(cfg\) \{ retur
 adv-dsp-recheck-keep | De-Asspy/web/prodsp.js | an edit not sent yet is not put back
 dsp-fine-curve     | windows/wwwroot/dsp.js | const N = 96, x = \[\], y = \[\];
 dsp-fine-curve-raf | windows/wwwroot/dsp.js | if \(!curveRaf\) curveRaf = requestAnimationFrame
+dsp-chain-strip    | windows/wwwroot/dsp.js | if \(dop\) this\.stages\(\); else st\.append\(this\.chainStrip\(chain, live\)\);
+dsp-chain-no       | windows/wwwroot/dsp.js | const no = !inMod && \(this\.stepNo \|\| \{\}\)\[key\];
+dsp-full-cols      | windows/wwwroot/dsp.js | cards\.forEach\(\(c, i\) => cols\[i % cols\.length\]\.append\(c\)\);
+dsp-full-cols-css  | windows/wwwroot/app.css | #dsp\.full \.dsp-cols \{ display: flex;
