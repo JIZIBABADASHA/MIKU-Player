@@ -271,6 +271,8 @@ public sealed class Settings
     /// 進階 view. Off: De-Asspy is not loaded at all. Null until chosen (then: on if De-Asspy was switched on before).
     /// </summary>
     public bool? AdvancedDsp { get; set; }
+    /// <summary>進階 DSP was switched by hand; until then it follows whether De-Asspy itself was switched on.</summary>
+    public bool AdvancedDspChosen { get; set; }
     // Phone remote (LAN web server)
     public bool RemoteEnabled { get; set; } = true;
     public int RemotePort { get; set; } = 8765;

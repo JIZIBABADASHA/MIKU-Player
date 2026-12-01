@@ -948,10 +948,11 @@ public sealed class MainForm : Form
         try { Updater.ApplyPending(Application.ProductVersion); } catch (Exception ex) { Log.Error("[ext] pending", ex); }
         if (!Directory.Exists(ExtensionManager.Root)) return;
         core.SetVirtualHostNameToFolderMapping(ExtensionManager.WebHost, ExtensionManager.Root, CoreWebView2HostResourceAccessKind.Allow);
-        // 進階 DSP (De-Asspy) is off unless chosen; someone who had it switched on before the choice existed keeps it
-        if (_s.AdvancedDsp == null)
+        // 進階 DSP (De-Asspy) is off unless chosen; until it is switched by hand it follows De-Asspy's own switch, so someone
+        // who had it on before the choice existed keeps it (its settings say "On" as the Windows module writes them)
+        if (!_s.AdvancedDspChosen)
             _s.AdvancedDsp = _s.Ext.TryGetValue("prodsp", out var pd) && pd.TryGetValue("settings", out var ps) && ps.ValueKind == JsonValueKind.Object
-                && ps.TryGetProperty("on", out var pon) && pon.ValueKind == JsonValueKind.True;
+                && ps.EnumerateObject().Any(x => string.Equals(x.Name, "on", StringComparison.OrdinalIgnoreCase) && x.Value.ValueKind == JsonValueKind.True);
         _ext.Advanced = _s.AdvancedDsp == true;
         _ext.LoadAll((id, dir) =>
         {
@@ -2525,6 +2526,7 @@ public sealed class MainForm : Form
             // 進階 DSP: De-Asspy is loaded (once) or left out of the chain, and the stream is made again with or without it
             if (pi.Name == nameof(Settings.AdvancedDsp))
             {
+                _s.AdvancedDspChosen = true;
                 _ext.Advanced = _s.AdvancedDsp == true;
                 if (_ext.Advanced) _ext.LoadAdvanced();
                 WireDspStage();

@@ -53,15 +53,16 @@ const defaults = () => ({
   dsp: { enabled: false, eqOn: true, preampDb: 0, autoPreamp: true, bands: [], presetName: '', crossfeed: { on: false, fc: 700, feed: 4.5 }, balance: 0, invert: false, mono: false, width: 100, swap: false, loudnessOn: false, loudness: 50, limiter: false, delayL: 0, delayR: 0 },
   presets: [], onlineArt: true, onlineLyrics: true, artistImages: true, lyricsTranslation: true,
   repeat: 'off', autoContinue: 'off', shuffle: false, queue: [], queueIndex: -1, resumePosition: 0, favorites: [], playlists: [], recent: [], searchHistory: [], artConfirmed: [],
-  lyricOffsets: {}, ui: {}, acoustIdKey: null, advancedDsp: null, remoteEnabled: true, remotePort: 8765, window: null, maximized: false, autoUpdate: true,
+  lyricOffsets: {}, ui: {}, acoustIdKey: null, advancedDsp: null, advancedDspChosen: false, remoteEnabled: true, remotePort: 8765, window: null, maximized: false, autoUpdate: true,
 });
 const S = Object.assign(defaults(), Json.load(AppPaths.Settings, {}));
 S.dsp = Object.assign(defaults().dsp, S.dsp || {});
 if (!S.dsp.bands || !S.dsp.bands.length) S.dsp.bands = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000].map((f, i) => ({ on: true, type: i === 0 ? 'LSC' : i === 9 ? 'HSC' : 'PK', fc: f, gain: 0, q: 1 }));
 if (S.volumeMode === 'hardware') S.volumeMode = 'digital';
 if (!['coreaudio', 'coreaudio-exclusive'].includes(S.outputMode)) S.outputMode = 'coreaudio';
-// 進階 DSP (De-Asspy) is off unless chosen; someone who had it switched on before the choice existed keeps it
-if (typeof S.advancedDsp !== 'boolean') S.advancedDsp = !!(S.ext && S.ext.prodsp && S.ext.prodsp.settings && S.ext.prodsp.settings.on);
+// 進階 DSP (De-Asspy) is off unless chosen; until it is switched by hand it follows De-Asspy's own switch, so someone who
+// had it on before the choice existed keeps it
+if (!S.advancedDspChosen) { const ps = S.ext && S.ext.prodsp && S.ext.prodsp.settings; S.advancedDsp = !!(ps && (ps.on === true || ps.On === true)); }
 if (!S.ext || typeof S.ext !== 'object' || Array.isArray(S.ext)) S.ext = {};
 const favs = () => new Set(S.favorites);
 const setFav = (id, on) => { const f = favs(); if (on) f.add(id); else f.delete(id); S.favorites = [...f]; };
@@ -983,7 +984,7 @@ async function applySettings(patch) {
     if (k === 'gapless' && !v) engine.invalidateNext();
     if (k === 'dsdPcmRate' && engine.track) { engine.invalidateNext(); dsdRate = isDsd(engine.track); }
     // 進階 DSP: De-Asspy is loaded (once) or left out of the chain, and the stream is made again with or without it
-    if (k === 'advancedDsp') { exts.advanced = !!v; if (v) exts.loadAdvanced(); wireDspStage(); engine.invalidateNext(); output = true; }
+    if (k === 'advancedDsp') { S.advancedDspChosen = true; exts.advanced = !!v; if (v) exts.loadAdvanced(); wireDspStage(); engine.invalidateNext(); output = true; }
   }
   if (S.volumeMode === 'hardware') S.volumeMode = 'digital';
   saveSoon();
