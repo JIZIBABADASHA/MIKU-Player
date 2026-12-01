@@ -512,6 +512,8 @@ const Dsp = {
       path.setAttribute('d', d);
     };
     let converted = false;
+    // whether the EQ changes the sound, as the card's badge was drawn (作用中 / 沒有作用): redrawn when that changes
+    const liveNow = () => !!cfg.eqOn && cfg.bands.some(b => b.on && !isIdentity(b)), drawnLive = liveNow();
     const own = () => {   // the sliders become the bands (once)
       if (isGraphic(cfg.bands)) return;
       this.eqUndo = this.eqSnap(T('已換成 15 段推桿。'));
@@ -519,7 +521,11 @@ const Dsp = {
     };
     const done = () => {
       if (!cfg.eqOn) { cfg.eqOn = true; cfg.enabled = true; this.push(); converted = true; }
-      if (converted) this.render(); else this.markPreset();
+      if (!converted && liveNow() === drawnLive) return this.markPreset();
+      // drawn again (the badge, the status line): the slider in use keeps the keyboard
+      const fi = [...cols.querySelectorAll('.geq-track')].indexOf(document.activeElement);
+      this.render();
+      if (fi >= 0) { const t = document.querySelectorAll('.dsp-card[data-key="eq"] .geq-track')[fi]; if (t) t.focus({ preventScroll: true }); }
     };
     const cols = h('div', { class: 'geq-cols' });
     GEQ.forEach((f, i) => {

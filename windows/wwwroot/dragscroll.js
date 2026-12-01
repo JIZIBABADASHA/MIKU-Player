@@ -4,7 +4,7 @@
    glides on and slows down by itself (Fling below), and the click that ends it opens nothing. A press that does not
    move is a click as before.
    Left alone: text fields, sliders, the scrollbar itself, anything that has its own drag (queue rows, playlist rows,
-   album cards on an artist page, the sidebar's links, the EQ graph, the tag editor) and the now-playing page.
+   album cards on an artist page, the sidebar's links, the EQ graph and sliders (and De-Asspy's), the tag editor) and the now-playing page.
    Sideways drags belong to the home page's rails (views.js attachRailNav), which glide with Fling too. */
 
 /* Momentum after a mouse drag, the way a touch screen or a trackpad does it: the list keeps the speed it had when the
@@ -62,7 +62,7 @@ const Fling = {
 };
 
 (() => {
-  const SKIP = 'input, textarea, select, [contenteditable], [draggable], canvas, .slider, .eq-graph, .eq-handle, .te, #nav, #bar, #np, .msel-menu, .scroll-bubble';
+  const SKIP = 'input, textarea, select, [contenteditable], [draggable], canvas, .slider, [role="slider"], .eq-graph, .eq-handle, .geq, .pq-graph, .te, #nav, #bar, #np, .msel-menu, .scroll-bubble';
   let d = null, stopGlide = () => {};
 
   function scroller(t) {

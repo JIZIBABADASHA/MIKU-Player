@@ -59,6 +59,25 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   await page.mouse.dblclick(r12.x + r12.width / 2, r12.y + r12.height / 2); await page.waitForTimeout(300);
   s = await st();
   check(s.gains[12] === 0, 'double-click: back to 0', String(s.gains[12]));
+  // 全部歸零 → 沒有作用; a slider pulled down → 作用中 at once (the badge follows the sliders), and the panel does not
+  // scroll with the drag (dragscroll.js leaves the sliders alone)
+  const badge = () => page.evaluate(() => document.querySelector('.dsp-card[data-key="eq"] .dsp-badge').textContent);
+  await page.evaluate(() => [...document.querySelectorAll('.dsp-card[data-key="eq"] .dsp-actions button')].find(x => x.textContent === '全部歸零').click());
+  await page.waitForTimeout(300);
+  const b0 = await badge();
+  const sc = await page.evaluate(() => {
+    let el = document.querySelectorAll('.geq-track')[3];
+    while (el && !(el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY))) el = el.parentElement;
+    if (!el) return null;
+    el.scrollTop = Math.min(120, el.scrollHeight - el.clientHeight); window.__sc = el; return el.scrollTop;
+  });
+  const t3 = (await page.$$('.geq-track'))[3], r3 = await t3.boundingBox();
+  await page.mouse.move(r3.x + r3.width / 2, r3.y + r3.height / 2); await page.mouse.down();
+  await page.mouse.move(r3.x + r3.width / 2, r3.y + r3.height - 4, { steps: 6 }); await page.mouse.up();
+  await page.waitForTimeout(400);
+  const b1 = await badge(), sc1 = await page.evaluate(() => window.__sc ? window.__sc.scrollTop : null), g3 = (await st()).gains[3];
+  check(b0 === '沒有作用' && b1 === '作用中' && g3 < -6, 'the badge follows the sliders: 全部歸零 → 沒有作用, one pulled down → 作用中', b0 + ' → ' + b1 + ' (100 Hz ' + g3 + ')');
+  check(sc != null && sc > 0 && sc === sc1, 'dragging a slider does not scroll the panel', sc + ' → ' + sc1);
   // 進階 without an extension: MIKU's own curve and band editor
   await page.evaluate(() => [...document.querySelectorAll('.dsp-eqview .seg button')].find(x => x.textContent === '進階').click());
   await page.waitForTimeout(300);

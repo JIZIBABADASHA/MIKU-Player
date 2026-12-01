@@ -137,6 +137,8 @@ dsp-eq-hook        | windows/wwwroot/core.js | dspPanel: \(\{ draw, active, eq, 
 dsp-eq-undo        | windows/wwwroot/dsp.js | this\.eqUndo = this\.eqSnap\(
 dsp-eq-ext         | Extensions/De-Asspy/web/prodsp.js | const stageOnly = b =>
 dsp-eq-ext-v3      | Extensions/De-Asspy/web/prodsp.js | if \(ui\.v >= 3\) \{
+dsp-eq-noscroll    | windows/wwwroot/dragscroll.js | \.eq-handle, \.geq, \.pq-graph
+dsp-eq-badge       | windows/wwwroot/dsp.js | if \(!converted && liveNow\(\) === drawnLive\) return this\.markPreset\(\);
 dsp-eq-trial-mac   | mac/app/main/main.js | const trial = dspTrial\.apply\(S, a, defaults\(\)\.dsp\);
 dsp-eq-trial-save  | mac/app/main/main.js | Json\.saveAtomic\(AppPaths\.Settings, dspTrial\.forSave\(S\)\)
 dsp-eq-trial-win   | windows/Host/MainForm.cs | if \(trial\) _dspKept \?\?= _s\.Dsp;
