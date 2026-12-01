@@ -91,10 +91,43 @@ const Dsp = {
   /** The cards unfolded (by key), kept between visits. */
   open: new Set((() => { try { return JSON.parse(localStorage.getItem('miku.dsp.open') || '[]'); } catch { return []; } })()),
   setOpen(key, on) {
+    if (on !== this.open.has(key)) this.moved = { key, on };   // the next drawing plays it unfolding / folding
     if (on) this.open.add(key); else this.open.delete(key);
     try { localStorage.setItem('miku.dsp.open', JSON.stringify([...this.open])); } catch { }
   },
   toggleOpen(key) { this.setOpen(key, !this.open.has(key)); this.render(); },
+  /** This computer drew the entrance too slowly once (no GPU, a weak CPU): the panel keeps still from then on. */
+  lowMotion() {
+    try { if (localStorage.getItem('miku.dsp.still') === '1') return true; } catch { }
+    // drawn without a GPU (turned off, or a software renderer): every frame of motion re-blurs the drawer's glass on the
+    // CPU, so it stays still from the start. Asked once (a WebGL context, let go at once).
+    if (this.softGpu == null) {
+      this.softGpu = false;
+      try {
+        const gl = document.createElement('canvas').getContext('webgl');
+        if (!gl) this.softGpu = true;
+        else {
+          const ext = gl.getExtension('WEBGL_debug_renderer_info'), name = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '';
+          this.softGpu = /swiftshader|llvmpipe|software|basic render/i.test(name);
+          const lose = gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext();
+        }
+      } catch { }
+    }
+    return this.softGpu;
+  },
+  watchFrames() {
+    if (this.watching) return;
+    this.watching = true;
+    let last = 0, n = 0, slow = 0;
+    const end = performance.now() + 1200;
+    const tick = t => {
+      if (last) { n++; if (t - last > 34) slow++; }   // two frames or more missed at 60 Hz
+      last = t;
+      if (t < end && !document.hidden) requestAnimationFrame(tick);
+      else { this.watching = false; if (n > 5 && slow >= 4) try { localStorage.setItem('miku.dsp.still', '1'); } catch { } }
+    };
+    requestAnimationFrame(tick);
+  },
   /** A step of the processing order: its card unfolded and brought into view. */
   jump(key) {
     this.setOpen(key, true); this.render();
@@ -137,8 +170,18 @@ const Dsp = {
     return r;
   },
 
-  render() {
+  /** enter: the drawer was just opened (the cards come up from below, the processing order lights up step by step). */
+  render(enter) {
     const cfg = this.cfg, body = $('#dsp-body');
+    clearTimeout(this.enterT);
+    // motion: none with 輕量化's 「關閉頁面與操作動畫」 or the system's reduced motion, and none on a computer that could not
+    // keep up with the entrance (measured on it, remembered): there the panel just appears
+    const still = this.lowMotion() || document.documentElement.classList.contains('lite-page') || matchMedia('(prefers-reduced-motion: reduce)').matches;
+    body.classList.toggle('dsp-still', still);
+    body.classList.toggle('dsp-enter', !!enter && !still);
+    if (enter && !still) { this.enterT = setTimeout(() => body.classList.remove('dsp-enter'), 1600); this.watchFrames(); }
+    let ci = 0;   // the cards' order, for the entrance's stagger (only the first ones come up: the rest are below the fold)
+    const vi = (el, i) => { el.style.setProperty('--i', i); if (i < 9) el.classList.add('dsp-in'); return el; };
     if (!cfg.crossfeed) cfg.crossfeed = { on: false, fc: 700, feed: 4.5 };
     if (!cfg.bands) cfg.bands = defaultBands();
     const top = body.scrollTop;
@@ -178,8 +221,8 @@ const Dsp = {
     if (chain.length) {
       const flow = h('div', { class: 'dsp-flow' });
       chain.forEach((x, i) => {
-        if (i) flow.append(h('span', { class: 'dsp-arrow', 'aria-hidden': 'true' }, '→'));
-        flow.append(x.key ? h('button', { class: 'dsp-step', onclick: () => this.jump(x.key) }, x.text) : h('span', { class: 'dsp-step' }, x.text));
+        if (i) flow.append(vi(h('span', { class: 'dsp-arrow', 'aria-hidden': 'true' }, '→'), i));
+        flow.append(vi(x.key ? h('button', { class: 'dsp-step', onclick: () => this.jump(x.key) }, x.text) : h('span', { class: 'dsp-step' }, x.text), i));
       });
       st.append(flow);
     }
@@ -201,15 +244,20 @@ const Dsp = {
       const head = h('h3', null, title, badge, h('span', { class: 'grow' }), h('span', { class: 'dsp-chev', 'aria-hidden': 'true' }), sw);
       head.onclick = e => { if (!e.target.closest('.switch, button, a, select, input, label')) this.toggleOpen(key); };
       // turned on: unfolded, to set it
-      if (sw && swOn === false) { const f = sw.onclick; sw.onclick = e => { this.setOpen(key, true); if (f) f.call(sw, e); }; }
-      const el = h('section', { class: `dsp-card s-${state}` + (swOn === false || state === 'paused' ? ' off' : '') + (isOpen ? ' open' : ''), 'data-key': key }, head);
+      // a card unfolded or folded just now, or switched on just now, plays it (once)
+      const mv = this.moved && this.moved.key === key ? (this.moved.on ? ' unfold' : ' fold') : '';
+      const el = h('section', { class: `dsp-card s-${state}` + (swOn === false || state === 'paused' ? ' off' : '') + (isOpen ? ' open' : '') + mv + (this.lit === key ? ' lit' : ''),
+        'data-key': key }, head);
+      vi(el, ci++);
+      // switched on: unfolded, to set it, and lit up once (capture: before the switch's own handler draws the panel again)
+      if (sw && swOn === false) el.addEventListener('click', e => { if (e.target === sw) { this.setOpen(key, true); this.lit = key; } }, true);
       if (state === 'idle') el.append(h('div', { class: 'dsp-why' }, o.idle));
       if (isOpen) el.append(...kids);
       else if (state !== 'off') el.append(h('button', { class: 'dsp-sum', onclick: () => this.toggleOpen(key) }, o.summary ? o.summary + ' ' : '', h('span', { class: 'dsp-more' }, T('（展開編輯 ▾）'))));
       return el;
     };
     const sw = (on, toggle, title) => h('span', { class: 'switch' + (on ? ' on' : ''), title, onclick: () => this.set(toggle, !on) });
-    const group = (label, ...kids) => h('div', { class: 'dsp-group' }, h('div', { class: 'dsp-group-h' }, h('span', { class: 'dsp-group-n' }, label)), ...kids);
+    const group = (label, ...kids) => vi(h('div', { class: 'dsp-group' }, vi(h('div', { class: 'dsp-group-h' }, h('span', { class: 'dsp-group-n' }, label)), ci++), ...kids), ci - 1);
     const mikuCards = [];
 
     /* ── EQ ── */
@@ -352,9 +400,9 @@ const Dsp = {
       };
       const msw = (on, toggle, title) => h('span', { class: 'switch' + (on ? ' on' : ''), title, onclick: () => { toggle(!on); this.render(); } });
       // the group's head: its name, a note (its delay), its own master switch
-      const ghead = (label, note, swEl) => h('div', { class: 'dsp-group-h' }, h('span', { class: 'dsp-group-n' }, label), note ? h('small', { class: 'muted' }, note) : null, h('span', { class: 'grow' }), swEl || null);
+      const ghead = (label, note, swEl) => vi(h('div', { class: 'dsp-group-h' }, h('span', { class: 'dsp-group-n' }, label), note ? h('small', { class: 'muted' }, note) : null, h('span', { class: 'grow' }), swEl || null), ci++);
       for (const [id, m] of mods) {
-        const box = h('div', { class: 'dsp-ext dsp-group', 'data-ext': id });
+        const box = vi(h('div', { class: 'dsp-ext dsp-group', 'data-ext': id }), ci);
         try { m.draw(box, { v: this.v, card, sw: msw, slide: mslide, head: ghead, live, redraw: () => this.render() }); } catch (e) { console.error('[ext] dsp', id, e); }
         body.append(box);
       }
@@ -367,6 +415,7 @@ const Dsp = {
     body.append(h('div', { class: 'dsp-foot' }, T('要完全原音輸出（Bit-perfect），到「設定 › 音訊」按「套用 Bit-perfect 設定」。'),
       h('button', { class: 'btn small ghost', onclick: () => { Drawer.close(); go('#/settings/audio'); } }, T('前往'))));
 
+    this.moved = null; this.lit = null;
     this.markPreset();
     body.scrollTop = top;
     requestAnimationFrame(() => this.drawGraph());

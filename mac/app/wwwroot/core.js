@@ -2175,7 +2175,7 @@ const Drawer = {
     $('#' + id).classList.add('on');
     $('#scrim').classList.add('on');
     if (id === 'queue') Queue.render(true);
-    if (id === 'dsp') Dsp.render();
+    if (id === 'dsp') Dsp.render(true);   // true: the panel's entrance
     YT.sync();
     $('#b-queue').classList.toggle('on', id === 'queue');
     $('#b-dsp').classList.toggle('on', id === 'dsp');

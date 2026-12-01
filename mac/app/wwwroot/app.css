@@ -1845,6 +1845,41 @@ span.dsp-step { border-color: var(--line-2); background: transparent; color: var
 #dsp .dsp-card.off h3 > .dsp-chev { opacity: .5; }
 .dsp-card.flash { box-shadow: 0 0 0 2px rgba(var(--teal-rgb), .6); transition: box-shadow .3s; }
 .dsp-card .dsp-preamp { border-top: 0; margin-top: 0; padding-top: 5px; }
+/* motion: one-shot, transform / opacity only (cheap without a GPU too); nothing loops. The drawer opening: the processing
+ * order lights up step by step like a signal passing through, the rails grow down, the cards come up from below. */
+.dsp-card { position: relative; }
+.dsp-card.s-on { background: linear-gradient(90deg, rgba(var(--teal-rgb), .08), transparent 45%), rgba(var(--ink), .03); }
+.dsp-card:not(.open):hover { border-color: var(--line-2); }
+.dsp-card.s-on:not(.open):hover, .dsp-card.s-idle:not(.open):hover { border-left-color: var(--teal-2); }
+@keyframes dsp-rise { from { opacity: 0; transform: translateY(28px) scale(.97); } 55% { opacity: 1; } to { opacity: 1; transform: none; } }
+@keyframes dsp-drop { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
+@keyframes dsp-step { 0% { opacity: 0; transform: scale(.6); } 55% { opacity: 1; transform: scale(1.08); background: rgba(var(--teal-rgb), .42); } 100% { opacity: 1; transform: none; } }
+@keyframes dsp-arrow { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
+@keyframes dsp-rail { from { transform: scaleY(0); } to { transform: none; } }
+@keyframes dsp-pop { 0% { opacity: 0; transform: scale(.4); } 70% { opacity: 1; transform: scale(1.12); } 100% { opacity: 1; transform: none; } }
+@keyframes dsp-unfold { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+@keyframes dsp-chev-open { from { transform: rotate(45deg) translate(-2px, -2px); } to { transform: rotate(-135deg) translate(-2px, -2px); } }
+@keyframes dsp-chev-close { from { transform: rotate(-135deg) translate(-2px, -2px); } to { transform: rotate(45deg) translate(-2px, -2px); } }
+@keyframes dsp-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+.dsp-enter .dsp-lead, .dsp-enter .dsp-status { animation: dsp-drop .45s cubic-bezier(.2, .8, .2, 1) both; }
+.dsp-enter .dsp-step { animation: dsp-step .5s cubic-bezier(.3, 1.3, .5, 1) both; animation-delay: calc(220ms + var(--i, 0) * 90ms); }
+.dsp-enter .dsp-arrow { animation: dsp-arrow .3s ease-out both; animation-delay: calc(170ms + var(--i, 0) * 90ms); }
+.dsp-enter .dsp-group.dsp-in::before { transform-origin: top; animation: dsp-rail .9s cubic-bezier(.3, .7, .2, 1) both; animation-delay: calc(140ms + var(--i, 0) * 40ms); }
+.dsp-enter .dsp-group-h.dsp-in, .dsp-enter .dsp-card.dsp-in { animation: dsp-rise .6s cubic-bezier(.2, .85, .25, 1.1) both; animation-delay: calc(160ms + var(--i, 0) * 40ms); }
+.dsp-enter .dsp-in.s-on .dsp-badge { animation: dsp-pop .45s cubic-bezier(.3, 1.4, .5, 1) both; animation-delay: calc(420ms + var(--i, 0) * 40ms); }
+.dsp-card.unfold > :not(h3) { animation: dsp-unfold .32s cubic-bezier(.2, .8, .2, 1) both; }
+.dsp-card.unfold > :nth-child(n+4) { animation-delay: 40ms; }
+.dsp-card.unfold > :nth-child(n+6) { animation-delay: 80ms; }
+.dsp-card.unfold .dsp-chev { animation: dsp-chev-open .25s ease-out both; }
+.dsp-card.fold .dsp-chev { animation: dsp-chev-close .25s ease-out both; }
+.dsp-card.fold .dsp-sum, .dsp-card.fold .dsp-why { animation: dsp-drop .25s ease-out both; }
+.dsp-card.lit { overflow: hidden; }
+.dsp-card.lit::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(100deg, transparent 25%, rgba(var(--teal-rgb), .22) 50%, transparent 75%); animation: dsp-sweep .7s cubic-bezier(.3, .6, .3, 1) both; }
+.dsp-card.lit .dsp-badge { animation: dsp-pop .45s cubic-bezier(.3, 1.4, .5, 1) both; }
+#dsp-body.dsp-still *, #dsp-body.dsp-still *::before, #dsp-body.dsp-still *::after { animation: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  #dsp-body *, #dsp-body *::before, #dsp-body *::after { animation: none !important; }
+}
 #dsp .dsp-card.off { opacity: 1; }
 #dsp .dsp-card.off > :not(h3), #dsp .dsp-card.off h3 > :not(.switch) { opacity: .5; transition: opacity .3s; }
 .dsp-center { cursor: pointer; border-radius: 6px; }
