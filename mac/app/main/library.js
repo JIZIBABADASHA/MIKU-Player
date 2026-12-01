@@ -361,9 +361,14 @@ class MusicLibrary extends EventEmitter {
     try {
       const existing = new Map([...this.byId.values()].map(t => [lc(t.path), t]));
       const addedAt = msToTicks(Date.now());
-      const files = [], folderArt = {}, offline = [];
+      const files = [], folderArt = {}, offlinePrefixes = [];
       for (const root of [...(this.s.folders || [])]) {
-        if (!fs.existsSync(root)) { offline.push(root); continue; }
+        if (!root) continue;
+        if (!fs.existsSync(root)) {
+          const dir = lc(path.resolve(root));
+          offlinePrefixes.push(dir.endsWith(path.sep) ? dir : dir + path.sep);
+          continue;
+        }
         await this.walk(root, files, folderArt, p, cancelled);
         if (cancelled()) return;
       }
@@ -373,7 +378,12 @@ class MusicLibrary extends EventEmitter {
         const old = existing.get(lc(f.path));
         if (!full && old && old.size === f.size && old.mtime === f.mtime && !needsReread(old)) result.push(old); else todo.push(f);
       }
-      for (const t of existing.values()) if (offline.some(r => lc(t.path).startsWith(lc(r)))) result.push(t);
+      if (offlinePrefixes.length) {
+        for (const t of existing.values()) {
+          const file = lc(path.resolve(t.path));
+          if (offlinePrefixes.some(dir => file.startsWith(dir))) result.push(t);
+        }
+      }
       p.done = result.length; this.report(p);
       let lastReport = Date.now(), lastPublish = Date.now(), idx = 0;
       const worker = async lane => {

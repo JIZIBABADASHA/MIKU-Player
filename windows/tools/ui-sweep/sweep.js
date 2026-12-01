@@ -176,8 +176,9 @@ const STILL = '*,*::before,*::after{transition-duration:0s!important;transition-
   };
   await Promise.all(Array.from({ length: +arg('workers', 3) }, worker));
   fs.writeFileSync(path.join(outdir, 'report.json'), JSON.stringify(report, null, 1));
+  const checked = report.filter(r => r.issues).length;
   const bad = report.filter(r => (r.issues && r.issues.length) || r.error || r.pageerrors);
-  const lines = [`engine ${engine}, platform ${platform}, ${report.filter(r => r.issues).length} combinations checked, ${bad.length} with problems`, ''];
+  const lines = [`engine ${engine}, platform ${platform}, ${checked} combinations checked, ${bad.length} with problems`, ''];
   for (const r of bad) lines.push(r.name + ': ' + (r.error || (r.pageerrors && r.pageerrors.join(' | ')) || r.issues.map(i => `${i.kind} ${i.el} (${i.detail})`).join('; ')));
   fs.writeFileSync(path.join(outdir, 'summary.txt'), lines.join('\n') + '\n');
   console.log(lines[0]);
@@ -197,5 +198,6 @@ const STILL = '*,*::before,*::after{transition-duration:0s!important;transition-
     }
   }
   await browser.close();
-  process.exit(0);
+  // Layout findings are reviewed against the baseline. A page error or an incomplete run invalidates the sweep itself.
+  process.exitCode = !checked || checked !== jobs.length * sizes.length || bad.some(r => r.error || r.pageerrors) ? 1 : 0;
 })();

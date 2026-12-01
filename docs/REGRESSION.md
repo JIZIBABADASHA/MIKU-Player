@@ -129,6 +129,7 @@
 | LIB-7 | 專輯版本切換時選中的版本有標示 | W+M | manual | 164456e |
 | LIB-8 | 標籤編輯寫入的內容 foobar2000 讀起來一樣；保留 RIFF INFO | W+M | manual | aeb0b53, b76afac |
 | LIB-9 | 播放清單匯入 m3u / m3u8 / pls / xspf / fpl 等 20+ 格式，用實際檔案位置、寬鬆比對；匯出 m3u8 | W+M | manual | cfd7ff4, 8b1778d |
+| LIB-10 | 資料夾暫時離線時保留其中已索引的歌曲。重新掃描後，已從曲庫移除的同名前綴資料夾（例如離線的 `Music` 和已移除的 `MusicBackup`）不可留下歌曲 | W+M | manual（同時加入兩個資料夾，讓 `Music` 離線，移除 `MusicBackup` 再重掃） | 12-01 |
 
 ## 7. 遠端音樂庫、手機
 
@@ -172,6 +173,8 @@
 ---
 
 ## 一鍵檢查：`tools/regress.sh`
+
+瀏覽器未啟動、頁面執行出錯、檢查組合未跑完或少截圖時，指令要回傳失敗。版面問題及有意的畫面變更仍列在報告裡供人工核對。
 
 ```
 tools/regress.sh               # 和 origin/main 比

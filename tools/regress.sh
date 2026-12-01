@@ -4,7 +4,7 @@
 #   QUICK=1  guards + Mac sync only (seconds, no browser)
 #   FULL=1   every scenario and the default sizes (slow; only when shared layout changed)
 #   OUT=dir  where results go (default /tmp/miku-regress)
-set -u
+set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
 OLD="${1:-origin/main}"; OUT="${OUT:-/tmp/miku-regress}"; SWEEP="$ROOT/windows/tools/ui-sweep"
 fail=0; mkdir -p "$OUT"
@@ -37,22 +37,41 @@ else echo "  in sync"; fi
 if [ "${QUICK:-0}" = 1 ]; then echo; [ $fail = 0 ] && echo "PASS (quick)" || echo "FAIL"; exit $fail; fi
 
 [ -d "$SWEEP/node_modules/playwright" ] || { echo "playwright missing: cd $SWEEP && npm i playwright && npx playwright install webkit"; exit 2; }
-if [ "${FULL:-0}" = 1 ]; then ARGS=(); else
+if [ "${FULL:-0}" = 1 ]; then ARGS=(--scen all); else
   ARGS=(--scen home,album,np,paused,nppaused,npmw,homemw,tracks,folders --sizes 1366x860,1100x700); fi
 
+run_sweep() {
+  local source="$1" dest="$2"
+  shift 2
+  if ! node "$SWEEP/sweep.js" --root "$source" --out "$dest" --engine webkit "${ARGS[@]}" "$@" >>"$OUT/sweep.log" 2>&1; then
+    echo "  FAIL UI sweep ($dest): see $OUT/sweep.log"
+    return 1
+  fi
+}
+
 echo "== 3. layout checker on the new version"
-node "$SWEEP/sweep.js" --root "$ROOT/windows/wwwroot" --out "$OUT/sweep" --engine webkit "${ARGS[@]}" >"$OUT/sweep.log" 2>&1
-n=$(grep -cv '^\s*$' "$OUT/sweep/summary.txt" 2>/dev/null || echo 0)
-echo "  $n line(s) in $OUT/sweep/summary.txt"; head -20 "$OUT/sweep/summary.txt" 2>/dev/null
+: >"$OUT/sweep.log"
+if run_sweep "$ROOT/windows/wwwroot" "$OUT/sweep"; then
+  head -20 "$OUT/sweep/summary.txt" || fail=1
+else
+  fail=1
+fi
 
 echo "== 4. before / after against $OLD"
 rm -rf "$OUT/old" "$OUT/A" "$OUT/A2" "$OUT/B" "$OUT/diff"; mkdir -p "$OUT/old"
 if git archive "$OLD" windows/wwwroot | tar -x -C "$OUT/old"; then
-  for r in "old/windows/wwwroot A" "old/windows/wwwroot A2"; do set -- $r
-    node "$SWEEP/sweep.js" --root "$OUT/$1" --out "$OUT/$2" --engine webkit --shots png "${ARGS[@]}" >>"$OUT/sweep.log" 2>&1; done
-  node "$SWEEP/sweep.js" --root "$ROOT/windows/wwwroot" --out "$OUT/B" --engine webkit --shots png "${ARGS[@]}" >>"$OUT/sweep.log" 2>&1
-  python3 "$SWEEP/diff.py" "$OUT/A" "$OUT/A2" "$OUT/B" "$OUT/diff" && head -30 "$OUT/diff/summary.txt"
-  echo "  look at $OUT/diff/sheet-*.png: every change listed must be one this commit meant to make"
+  if run_sweep "$OUT/old/windows/wwwroot" "$OUT/A" --shots png &&
+     run_sweep "$OUT/old/windows/wwwroot" "$OUT/A2" --shots png &&
+     run_sweep "$ROOT/windows/wwwroot" "$OUT/B" --shots png; then
+    if python3 "$SWEEP/diff.py" "$OUT/A" "$OUT/A2" "$OUT/B" "$OUT/diff" && head -30 "$OUT/diff/summary.txt"; then
+      echo "  look at $OUT/diff/sheet-*.png: every change listed must be one this commit meant to make"
+    else
+      echo "  FAIL screenshot comparison"
+      fail=1
+    fi
+  else
+    fail=1
+  fi
 else echo "  could not read $OLD (git fetch it first)"; fail=1; fi
 
-echo; [ $fail = 0 ] && echo "guards + sync PASS; review steps 3 and 4 above" || echo "FAIL"; exit $fail
+echo; [ $fail = 0 ] && echo "Checks completed; review layout findings and screenshot changes above" || echo "FAIL"; exit $fail
