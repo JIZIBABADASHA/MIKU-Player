@@ -821,9 +821,23 @@ public sealed class MainForm : Form
         }
     }
 
+    // While a DSP setting is only being tried ("hold to hear the original", a band soloed), the stored one is kept here:
+    // the file always gets it, so a save in the meantime (or quitting while held) never stores the trial.
+    DspConfig _dspKept;
+
     void SaveSettings()
     {
-        try { lock (_s) Json.SaveAtomic(AppPaths.Settings, _s); }
+        try
+        {
+            lock (_s)
+            {
+                var kept = _dspKept;
+                if (kept == null) { Json.SaveAtomic(AppPaths.Settings, _s); return; }
+                var node = JsonSerializer.SerializeToNode(_s, Json.Options)!.AsObject();
+                node["dsp"] = JsonSerializer.SerializeToNode(kept, Json.Options);
+                Json.SaveAtomic(AppPaths.Settings, node);
+            }
+        }
         catch (Exception ex) { Log.Error("Save settings", ex); }
     }
 
@@ -1949,9 +1963,16 @@ public sealed class MainForm : Form
                 var cfg = a.Deserialize<DspConfig>(Json.Options) ?? _s.Dsp;
                 // "hold to hear the original": every effect off for the moment at the same loudness, never saved
                 cfg.Compare = a.ValueKind == JsonValueKind.Object && a.TryGetProperty("compare", out var cmp) && cmp.ValueKind == JsonValueKind.True;
-                _s.Dsp = cfg;
+                // preview: a setting heard for the moment (a band soloed in the EQ), never saved either
+                bool trial = cfg.Compare || (a.ValueKind == JsonValueKind.Object && a.TryGetProperty("preview", out var pv) && pv.ValueKind == JsonValueKind.True);
+                lock (_s)
+                {
+                    if (trial) _dspKept ??= _s.Dsp;
+                    else _dspKept = null;
+                    _s.Dsp = cfg;
+                }
                 _engine.ApplyDsp();
-                if (!cfg.Compare) SaveSoon();
+                if (!trial) SaveSoon();
                 return null;
             }
             case "presets":

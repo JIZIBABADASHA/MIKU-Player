@@ -802,8 +802,15 @@ const MikuExt = {
        * live (DSP on), redraw() }. active() → the names of what it does now, for the panel's status line.
        * eq(ui) (Dsp.v 3), optional: a node for the EQ card's 進階 view, editing MIKU's bands (ui: { cfg, push, edited,
        * render, sw, slide, live, T }); a module that has it leaves its own EQ cards out.
+       * The EQ bands it keeps itself are part of the same EQ, so presets, 全部歸零 and the text export carry them, all
+       * optional (cfg: MIKU's DSP settings): eqState(cfg) → its part as JSON, kept in a saved preset (preset.ext[id]);
+       * eqApply(state, cfg): sets it (null: a preset without it, or 全部歸零 — its bands go, its other choices stay);
+       * eqText(cfg) → { text, left: [what the Equalizer APO text cannot hold] }; eqImport(text, cfg) → the bands taken.
        */
-      dspPanel: ({ draw, active, eq }) => { this.dsp[id] = { draw, active, eq }; if (typeof Dsp !== 'undefined' && Drawer.open === 'dsp') Dsp.render(); },
+      dspPanel: ({ draw, active, eq, eqState, eqApply, eqText, eqImport }) => {
+        this.dsp[id] = { draw, active, eq, eqState, eqApply, eqText, eqImport };
+        if (typeof Dsp !== 'undefined' && Drawer.open === 'dsp') Dsp.render();
+      },
     };
   },
 };

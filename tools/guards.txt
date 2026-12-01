@@ -117,7 +117,7 @@ dsp-ab-W           | windows/Audio/Dsp.cs              | sealed class KMeter
 dsp-ab-W2          | windows/Host/MainForm.cs          | cfg\.Compare = 
 dsp-ab-M           | mac/native/audio.mm               | struct KMeter
 dsp-ab-M2          | mac/app/engine/dsp-worklet.js     | function kMeter\(
-dsp-ab-M3          | mac/app/main/main.js              | const cmp = !!\(a && a\.compare\)
+dsp-ab-M3          | mac/app/main/dsp-trial.js              | const cmp = !!\(a && a\.compare\)
 dsp-ab-ui-W        | windows/wwwroot/dsp.js            | compare: true
 dsp-goto-W         | windows/wwwroot/dsp.js            | Drawer\.close\(\); go\('#/settings/audio'\)
 dsp-daphne-preamp-W | windows/wwwroot/dsp.js           | Daphne 核心一定防削波
@@ -133,7 +133,14 @@ dsp-proeq-solo     | Extensions/De-Asspy/web/prodsp.js | if \(!\(window\.DeAsspy
 dsp-proeq-solo-w   | Extensions/De-Asspy/web/prodsp-eq.js | if \(hold\) solo\.classList\.add\('on'\);
 dsp-eq-geq         | windows/wwwroot/dsp.js | const GEQ = \[25, 40, 63, 100, 160, 250, 400, 630, 1000, 1600, 2500, 4000, 6300, 10000, 16000\]
 dsp-eq-view        | windows/wwwroot/dsp.js | seg\(\[\['basic', T\('基礎'\)\], \['adv', T\('進階'\)\]\]
-dsp-eq-hook        | windows/wwwroot/core.js | dspPanel: \(\{ draw, active, eq \}\)
-dsp-eq-undo        | windows/wwwroot/dsp.js | this\.geqUndo = \{ bands:
+dsp-eq-hook        | windows/wwwroot/core.js | dspPanel: \(\{ draw, active, eq, eqState, eqApply, eqText, eqImport \}\)
+dsp-eq-undo        | windows/wwwroot/dsp.js | this\.eqUndo = this\.eqSnap\(
 dsp-eq-ext         | Extensions/De-Asspy/web/prodsp.js | const stageOnly = b =>
 dsp-eq-ext-v3      | Extensions/De-Asspy/web/prodsp.js | if \(ui\.v >= 3\) \{
+dsp-eq-trial-mac   | mac/app/main/main.js | const trial = dspTrial\.apply\(S, a, defaults\(\)\.dsp\);
+dsp-eq-trial-save  | mac/app/main/main.js | Json\.saveAtomic\(AppPaths\.Settings, dspTrial\.forSave\(S\)\)
+dsp-eq-trial-win   | windows/Host/MainForm.cs | if \(trial\) _dspKept \?\?= _s\.Dsp;
+dsp-eq-trial-wsave | windows/Host/MainForm.cs | node\["dsp"\] = JsonSerializer\.SerializeToNode\(kept, Json\.Options\);
+dsp-eq-solo-pv     | Extensions/De-Asspy/web/prodsp.js | Host\.call\('dsp', \{ \.\.\.cfg, eqOn: false, preview: true \}\)
+dsp-eq-preset-ext  | windows/wwwroot/dsp.js | \(p\.ext = p\.ext \|\| \{\}\)\[id\] = st;
+dsp-eq-reset-ext   | windows/wwwroot/dsp.js | for \(const \[id, m\] of this\.eqExts\(\)\) this\.extApply\(id, m, null\);

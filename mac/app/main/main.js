@@ -64,8 +64,9 @@ if (!S.ext || typeof S.ext !== 'object' || Array.isArray(S.ext)) S.ext = {};
 const favs = () => new Set(S.favorites);
 const setFav = (id, on) => { const f = favs(); if (on) f.add(id); else f.delete(id); S.favorites = [...f]; };
 
-// (dsp.compare, "hold to hear the original", is never saved)
-function saveSettings() { try { Json.saveAtomic(AppPaths.Settings, S.dsp && S.dsp.compare ? Object.assign({}, S, { dsp: Object.assign({}, S.dsp, { compare: undefined }) }) : S); } catch (e) { Log.error('Save settings', e); } }
+// a DSP setting only being tried (compare, a soloed band) is never saved (dsp-trial.js)
+const dspTrial = new (require('./dsp-trial').DspTrial)();
+function saveSettings() { try { Json.saveAtomic(AppPaths.Settings, dspTrial.forSave(S)); } catch (e) { Log.error('Save settings', e); } }
 let saveTimer = null;
 const saveSoon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(saveSettings, 1500); };
 
@@ -964,7 +965,7 @@ async function applySettings(patch) {
     S[k] = v;
     if (k === 'audioCore' && v !== 'miku' && !exts.core(v)) { S[k] = 'miku'; }
     if (k === 'outputMode' || k === 'autoSampleRate' || k === 'audioCore' || k === 'dsdMode' || k === 'maxDsd') output = true;
-    if (k === 'dsp') { S.dsp = Object.assign(defaults().dsp, v || {}); dsp = true; }
+    if (k === 'dsp') { S.dsp = Object.assign(defaults().dsp, v || {}); dspTrial.clear(); dsp = true; }
     if (k === 'deviceId') device = true;
     if (k === 'volumeMode' || k === 'muted' || k === 'volumeDb') volume = true;
     if (k === 'replayGain' || k === 'replayGainPreamp') rg = true;
@@ -1119,11 +1120,10 @@ async function handleRpc(m, a) {
     case 'queue.jump': await player.jumpTo(N(a, 'i')); return null;
     case 'queue.clear': player.clearUpcoming(); return null;
     case 'settings': return applySettings(a);
-    case 'dsp': {   // compare: "hold to hear the original" (every effect off for the moment, matched in loudness), never saved
-      const cmp = !!(a && a.compare);
-      S.dsp = Object.assign(defaults().dsp, a || {});
-      if (!cmp) delete S.dsp.compare;
-      engine.applyDsp(); if (!cmp) saveSoon(); return null;
+    case 'dsp': {   // compare: "hold to hear the original" (every effect off for the moment, matched in loudness);
+      // preview: a setting heard for the moment (a band soloed in the EQ). Neither is saved (dsp-trial.js).
+      const trial = dspTrial.apply(S, a, defaults().dsp);
+      engine.applyDsp(); if (!trial) saveSoon(); return null;
     }
     case 'presets': S.presets = Array.isArray(a) ? a : []; saveSoon(); return null;
     case 'devices': return devicesDto();

@@ -115,7 +115,26 @@ const Dsp = {
   toggleOpen(key) { this.setOpen(key, !this.open.has(key)); this.render(); },
   /** The EQ card's view: 'basic' (15 sliders) or 'adv' (every band), kept between visits. */
   eqView() { try { return localStorage.getItem('miku.dsp.eqView') === 'adv' ? 'adv' : 'basic'; } catch { return 'basic'; } },
-  setEqView(v) { try { localStorage.setItem('miku.dsp.eqView', v); } catch { } this.geqUndo = null; },
+  setEqView(v) { try { localStorage.setItem('miku.dsp.eqView', v); } catch { } this.eqUndo = null; },
+  /** Modules that keep EQ bands of their own (dspPanel eqState / eqApply): one EQ, so presets and 全部歸零 carry them. */
+  eqExts() { return Object.entries(MikuExt.dsp).filter(([, m]) => typeof m.eqState === 'function' && typeof m.eqApply === 'function'); },
+  extState(id, m) { try { return m.eqState(this.cfg); } catch (e) { console.error('[ext] dsp eqState', id, e); return null; } },
+  extApply(id, m, st) { try { m.eqApply(st == null ? null : JSON.parse(JSON.stringify(st)), this.cfg); } catch (e) { console.error('[ext] dsp eqApply', id, e); } },
+  /** Everything 全部歸零 / the sliders replace, for 復原: MIKU's bands, preamp and the modules' parts. */
+  eqSnap(text) {
+    const c = this.cfg, ext = {};
+    for (const [id, m] of this.eqExts()) ext[id] = this.extState(id, m);
+    return { text, bands: JSON.parse(JSON.stringify(c.bands)), presetName: c.presetName || '', preampDb: c.preampDb, ext };
+  },
+  undoRow() {
+    const u = this.eqUndo;
+    if (!u) return null;
+    return h('div', { class: 'dsp-row geq-note' }, h('span', { class: 'dsp-hint grow', style: { margin: 0 } }, u.text),
+      h('button', { class: 'btn small ghost', onclick: () => this.set(c => {
+        c.bands = u.bands; c.presetName = u.presetName; c.preampDb = u.preampDb; this.eqUndo = null;
+        for (const [id, m] of this.eqExts()) if (id in u.ext) this.extApply(id, m, u.ext[id]);
+      }) }, T('復原')));
+  },
   /** This computer drew the entrance too slowly once (no GPU, a weak CPU): the panel keeps still from then on. */
   lowMotion() {
     try { if (localStorage.getItem('miku.dsp.still') === '1') return true; } catch { }
@@ -303,7 +322,9 @@ const Dsp = {
       if (!c.bands.length) c.bands = defaultBands();
       c.presetName = p.name;
       if (p.preampDb) c.preampDb = p.preampDb;
-      c.eqOn = true; this.sel = 0; this.geqUndo = null;
+      c.eqOn = true; this.sel = 0; this.eqUndo = null;
+      // a module's bands saved with the preset (a preset without them: none; its other choices stay as they are)
+      for (const [id, m] of this.eqExts()) this.extApply(id, m, p.ext && p.ext[id]);
     }, true) }, (p.builtin ? '' : '★ ') + p.name)));
     chips.append(h('button', { class: 'chip dsp-custom', disabled: true }, T('自訂')));
     this.chips = chips;
@@ -315,12 +336,19 @@ const Dsp = {
     const actions = (...extra) => h('div', { class: 'dsp-row dsp-actions' },
       h('button', { class: 'btn small', html: icon('check') + T('儲存預設'), onclick: () => this.savePreset() }), ...extra,
       h('span', { class: 'grow' }),
-      h('button', { class: 'btn small ghost', onclick: () => this.set(c => { c.bands = view === 'basic' ? geqBands([]) : defaultBands(); c.presetName = ''; c.preampDb = 0; this.sel = 0; this.geqUndo = null; }) }, view === 'basic' ? T('全部歸零') : T('重設')));
+      h('button', { class: 'btn small ghost', onclick: () => {
+        // the whole EQ: MIKU's bands and the modules' bands (進階), with a way back
+        this.eqUndo = this.eqSnap(view === 'basic' ? T('已全部歸零。') : T('已重設。'));
+        this.set(c => {
+          c.bands = view === 'basic' ? geqBands([]) : defaultBands(); c.presetName = ''; c.preampDb = 0; this.sel = 0;
+          for (const [id, m] of this.eqExts()) this.extApply(id, m, null);
+        });
+      } }, view === 'basic' ? T('全部歸零') : T('重設')));
     const io = () => h('button', { class: 'btn small ghost', html: icon('import') + T('匯入 / 匯出文字'), title: T('Equalizer APO / AutoEq 格式'), onclick: () => this.importText() });
     let modEq = null;
     if (view === 'adv' && eqMod) try { modEq = eqMod[1].eq({ v: this.v, T, cfg, push: () => this.push(), edited: () => this.edited(), render: () => this.render(), sw: modSw, slide: modSlide, live }); } catch (e) { console.error('[ext] dsp eq', eqMod[0], e); }
     if (view === 'basic') eqKids.push(this.graphicEq(), this.clip, actions());
-    else if (modEq) eqKids.push(modEq, this.clip, actions(io()));
+    else if (modEq) eqKids.push(modEq, this.clip, actions(io()), ...[this.undoRow()].filter(Boolean));
     else {
       const graph = h('div', { class: 'eq-graph' }, h('canvas'));
       graph.ondblclick = e => {
@@ -340,7 +368,7 @@ const Dsp = {
       if (!cfg.bands.length) eqKids.push(h('div', { class: 'dsp-hint' }, T('沒有頻段。按「新增頻段」或選一個預設。')));
       else if (this.list) eqKids.push(this.bandTable());
       else eqKids.push(this.bandEditor());
-      eqKids.push(actions(io()));
+      eqKids.push(actions(io()), ...[this.undoRow()].filter(Boolean));
     }
     const eqBands = cfg.bands.filter(b => b.on && !isIdentity(b));
     const bandTxt = b => ['LP', 'HP'].includes(normType(b.type)) ? `${normType(b.type)} ${fmtHz(b.fc)}` : `${fmtHz(b.fc)} ${b.gain > 0 ? '+' : ''}${+(+b.gain).toFixed(1)} dB`;
@@ -486,7 +514,7 @@ const Dsp = {
     let converted = false;
     const own = () => {   // the sliders become the bands (once)
       if (isGraphic(cfg.bands)) return;
-      this.geqUndo = { bands: JSON.parse(JSON.stringify(cfg.bands)), presetName: cfg.presetName || '' };
+      this.eqUndo = this.eqSnap(T('已換成 15 段推桿。'));
       cfg.bands = geqBands(gains); converted = true;
     };
     const done = () => {
@@ -531,9 +559,12 @@ const Dsp = {
     drawCurve();
     box.append(h('div', { class: 'geq-plot' }, svg, h('div', { class: 'geq-scale num', 'aria-hidden': 'true' }, h('span', null, '+12'), h('span', null, '0'), h('span', null, '−12')), cols));
     const kids = [box];
-    if (this.geqUndo) kids.push(h('div', { class: 'dsp-row geq-note' }, h('span', { class: 'dsp-hint grow', style: { margin: 0 } }, T('已換成 15 段推桿。')),
-      h('button', { class: 'btn small ghost', onclick: () => { const u = this.geqUndo; this.set(c => { c.bands = u.bands; c.presetName = u.presetName; this.geqUndo = null; }); } }, T('復原'))));
+    if (this.eqUndo) kids.push(this.undoRow());
     else if (custom) kids.push(h('div', { class: 'dsp-hint' }, T('目前是進階的自訂設定，推桿顯示的是最接近的樣子；推動任一個就會換成 15 段推桿（可以復原）。')));
+    // bands only 進階 shows (one channel, M / S, notch…) play on with the sliders: say so
+    let more = 0;
+    for (const [id, m] of this.eqExts()) { const st = this.extState(id, m); more += (st && st.bands || []).filter(b => b.on !== false).length; }
+    if (more) kids.push(h('div', { class: 'dsp-hint geq-more' }, T`另外還有 ${more} 段進階頻段（分聲道、陷波等）也在作用，要到「進階」調整；「全部歸零」會一起清掉。`));
     const wrap = h('div', { class: 'geq-wrap' }, ...kids);
     return wrap;
   },
@@ -615,7 +646,10 @@ const Dsp = {
     const name = prompt(T('預設名稱'), this.cfg.presetName || T('我的 EQ'));
     if (!name) return;
     const list = (App.settings.presets || []).filter(p => p.name !== name);
-    list.push({ name, preampDb: this.cfg.autoPreamp ? 0 : this.cfg.preampDb, bands: this.cfg.bands.map(b => ({ ...b })) });
+    const p = { name, preampDb: this.cfg.autoPreamp ? 0 : this.cfg.preampDb, bands: this.cfg.bands.map(b => ({ ...b })) };
+    // the modules' parts of the EQ (De-Asspy: its bands, linear phase), so the preset sounds the same when chosen
+    for (const [id, m] of this.eqExts()) { const st = this.extState(id, m); if (st != null) (p.ext = p.ext || {})[id] = st; }
+    list.push(p);
     App.settings.presets = list;
     this.cfg.presetName = name;
     Host.call('presets', list);
@@ -625,16 +659,26 @@ const Dsp = {
 
   importText() {
     const ta = h('textarea', { class: 'inp', spellcheck: 'false' });
-    ta.value = toParametric(this.cfg);
+    // a module's bands go in too where the format can say them (Channel: L / R, NO, BP); what it cannot is listed
+    const mods = Object.entries(MikuExt.dsp).filter(([, m]) => typeof m.eqText === 'function');
+    let text = toParametric(this.cfg); const left = [];
+    for (const [id, m] of mods) try { const r = m.eqText(this.cfg); if (r && r.text) text += '\n' + r.text; if (r && r.left) left.push(...r.left); } catch (e) { console.error('[ext] dsp eqText', id, e); }
+    ta.value = text;
+    const imp = mods.find(([, m]) => typeof m.eqImport === 'function');
     const box = h('div', { style: { padding: '14px', width: '520px', maxWidth: 'calc(100vw - 40px)' } },
       h('div', { style: { fontWeight: 600, marginBottom: '8px' } }, T('Equalizer APO / AutoEq 格式')),
       ta,
+      left.length ? h('div', { class: 'dsp-hint dsp-io-left' }, T('這段文字沒有包含：') + left.join(T('、')) + T('。這種格式寫不出來，請用「儲存預設」保存完整的 EQ。')) : null,
       h('div', { style: { display: 'flex', gap: '8px', marginTop: '10px', justifyContent: 'flex-end' } },
         h('button', { class: 'btn small ghost', onclick: () => { navigator.clipboard.writeText(ta.value); toast(T('已複製')); } }, T('複製')),
         h('button', { class: 'btn small primary', onclick: () => {
           const p = parseParametric(ta.value);
-          if (!p.bands.length) { toast(T('沒有讀到任何 Filter 行'), { error: true }); return; }
-          Object.assign(this.cfg, { bands: p.bands, presetName: '', enabled: true, eqOn: true });
+          let taken = 0;
+          // with a module that keeps bands of its own, it reads the text (each band where it can play: channels, notch…)
+          if (imp) try { taken = imp[1].eqImport(ta.value, this.cfg) || 0; } catch (e) { console.error('[ext] dsp eqImport', imp[0], e); }
+          if (!taken && !p.bands.length) { toast(T('沒有讀到任何 Filter 行'), { error: true }); return; }
+          if (taken) Object.assign(this.cfg, { presetName: '', enabled: true, eqOn: true });
+          else Object.assign(this.cfg, { bands: p.bands, presetName: '', enabled: true, eqOn: true });
           if (p.preamp != null) { this.cfg.preampDb = p.preamp; this.cfg.autoPreamp = false; }
           this.sel = 0; Popover.close(); this.push(); this.render();
         } }, T('套用'))));
