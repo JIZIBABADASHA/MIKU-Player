@@ -15,9 +15,10 @@ if bash "$here/native/build-wasm.sh" "$b/prodsp.wasm" >"$b/wasm.log" 2>&1; then 
 else echo "prodsp: prodsp.wasm not built (needs clang for wasm32-wasi, e.g. brew install llvm lld wasi-libc wasi-runtimes); packed without it:" >&2; sed 's/^/  /' "$b/wasm.log" >&2; fi
 for a in "${archs[@]}"; do
   d=$a; [ "$a" = x86_64 ] && d=x64
-  cmake -S "$here/native" -B "$b/$a" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="$a" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 >"$b/cmake-$a.log" 2>&1 ||
+  # (CXX / CC may name the WebAssembly compiler for build-wasm.sh: the native library is made with Xcode's)
+  env -u CXX -u CC cmake -S "$here/native" -B "$b/$a" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="$a" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 >"$b/cmake-$a.log" 2>&1 ||
     { cat "$b/cmake-$a.log" >&2; exit 1; }
-  cmake --build "$b/$a" --config Release >>"$b/cmake-$a.log" 2>&1 || { cat "$b/cmake-$a.log" >&2; exit 1; }
+  env -u CXX -u CC cmake --build "$b/$a" --config Release >>"$b/cmake-$a.log" 2>&1 || { cat "$b/cmake-$a.log" >&2; exit 1; }
   lib=$(find "$b/$a" -name libprodsp.dylib -type f | head -1)
   [ -n "$lib" ] || { echo "prodsp: libprodsp.dylib not built for $a" >&2; exit 1; }
   t="$out/$d/prodsp"; rm -rf "$t"; mkdir -p "$t"

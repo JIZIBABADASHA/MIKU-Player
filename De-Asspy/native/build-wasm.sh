@@ -1,9 +1,11 @@
 #!/bin/sh
 # The WebAssembly build for Web Audio: miku/prodsp.wasm (needs clang with the wasm32-wasi target and its sysroot).
 # Linux: clang, lld, libc++-dev-wasm32 and wasi-libc. macOS: Homebrew's llvm, lld, wasi-libc and wasi-runtimes (found
-# here by themselves; Apple's clang has no WebAssembly linker). CXX and WASI_SYSROOT override what is found.
+# here by themselves; Apple's clang has no WebAssembly linker). WASM_CXX (or CXX) and WASI_SYSROOT override what is found.
 set -e
 cd "$(dirname "$0")/.."
+# WASM_CXX: the WebAssembly compiler alone (e.g. wasi-sdk's clang++), so CXX can stay the native one
+[ -n "${WASM_CXX:-}" ] && CXX="$WASM_CXX"
 SYS=""
 if [ -z "${CXX:-}" ] && command -v brew >/dev/null 2>&1; then
   B=$(brew --prefix)
