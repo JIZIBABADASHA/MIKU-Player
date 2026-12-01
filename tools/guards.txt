@@ -124,3 +124,7 @@ dsp-proeq-N        | Extensions/De-Asspy/native/prodsp.cpp | PRODSP_LPN \|\| x\.
 dsp-proeq-W        | Extensions/De-Asspy/src/ProDsp/Native.cs | public static Band BandOf
 dsp-proeq-M        | mac/native/audio.mm               | type = type == 3 \? 8 : 9
 dsp-proeq-Mw       | Extensions/De-Asspy/miku/prodsp-wasm.js | const steep =
+dsp-proeq-ui       | Extensions/De-Asspy/web/prodsp-eq.js | window\.DeAsspyEq = \{
+dsp-proeq-ui-tags  | Extensions/De-Asspy/web/prodsp-eq.js | t\.y < tags\[i - 1\]\.y \+ 15
+dsp-proeq-ui-man   | Extensions/De-Asspy/web/manifest.json | "prodsp-eq\.js"
+dsp-proeq-off      | Extensions/De-Asspy/miku/extension.js | bandsOn
