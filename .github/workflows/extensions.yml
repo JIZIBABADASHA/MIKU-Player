@@ -32,8 +32,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-          # De-Asspy is a private repository: EXTENSIONS_TOKEN (a token that can read it) lets the checkout fetch it
-          token: ${{ secrets.EXTENSIONS_TOKEN || github.token }}
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
@@ -97,8 +95,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-          # De-Asspy is a private repository: EXTENSIONS_TOKEN (a token that can read it) lets the checkout fetch it
-          token: ${{ secrets.EXTENSIONS_TOKEN || github.token }}
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
