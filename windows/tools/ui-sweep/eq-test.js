@@ -23,10 +23,31 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   await page.addInitScript(mock => { localStorage.setItem('miku.dsp.eqView', 'basic'); (0, eval)(mock); }, mock);
   await page.goto('http://miku.test/index.html?ui={}&platform=windows&play=1#/home', { waitUntil: 'load' });
   await page.waitForTimeout(1200);
-  await page.evaluate(() => { Drawer.toggle('dsp'); Dsp.setOpen('eq', true); Dsp.render(); });
+  await page.evaluate(() => { localStorage.setItem('miku.dsp.full', '0'); Drawer.toggle('dsp'); });
   await page.waitForTimeout(500);
   let bad = 0;
   const check = (ok, name, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${info ? ': ' + info : ''}`); };
+  // the side panel only switches (user 12-01: 「小視窗的時候基本上直直地顯示卡片就好」「小視窗只能決定開關」): the small
+  // cards one under another, each with its icon and (where it has one) its switch, no settings card shown
+  const side = () => page.evaluate(() => {
+    const d = document.querySelector('#dsp'), ns = [...d.querySelectorAll('.dsp-status .dsp-chain .dsp-node')], r = ns.map(n => n.getBoundingClientRect());
+    return { full: d.classList.contains('full'), n: ns.length, col: r.every((x, i) => !i || (x.top >= r[i - 1].bottom - 1 && Math.abs(x.left - r[0].left) < 1)),
+      icons: ns.filter(n => n.querySelector('.dsp-node-ic')).length, sws: ns.filter(n => n.querySelector('.dsp-node-sw')).map(n => n.dataset.stage).join(),
+      shown: [...d.querySelectorAll('.dsp-card, .dsp-group')].filter(c => c.offsetParent).length, inside: r.every(x => x.right <= d.getBoundingClientRect().right + 0.5) };
+  });
+  const s0 = await side();
+  check(!s0.full && s0.n === 7 && s0.col && s0.icons === 7 && s0.sws === 'eq,loud,cf,lim' && s0.shown === 0 && s0.inside,
+    'side panel: the small cards in a column with icons and switches, no settings', JSON.stringify(s0));
+  await page.click('.dsp-chain .dsp-node[data-stage="cf"] .dsp-node-sw'); await page.waitForTimeout(300);
+  const s1 = await page.evaluate(() => ({ cf: Dsp.cfg.crossfeed.on, full: document.querySelector('#dsp').classList.contains('full'),
+    on: document.querySelector('.dsp-chain .dsp-node[data-stage="cf"]').classList.contains('on') }));
+  check(s1.cf && !s1.full && s1.on, 'side panel: a small switch turns Crossfeed on, the panel stays small', JSON.stringify(s1));
+  await page.click('.dsp-chain .dsp-node[data-stage="cf"] .dsp-node-sw'); await page.waitForTimeout(300);
+  // a click on a small card: 放大 on that stage (user 12-01: 「用戶按下去後自動轉成大視窗」)
+  await page.click('.dsp-chain .dsp-node[data-stage="eq"] .dsp-node-h'); await page.waitForTimeout(600);
+  const s2 = await page.evaluate(() => ({ cf: Dsp.cfg.crossfeed.on, full: document.querySelector('#dsp').classList.contains('full'), stage: localStorage.getItem('miku.dsp.stage'),
+    shown: [...document.querySelectorAll('#dsp .dsp-card')].filter(c => c.offsetParent).map(c => c.dataset.key).join() }));
+  check(!s2.cf && s2.full && s2.stage === 'eq' && s2.shown === 'eq', 'side panel: a click on the EQ card opens 放大 on the EQ', JSON.stringify(s2));
   const st = () => page.evaluate(() => ({ graphic: isGraphic(Dsp.cfg.bands), n: Dsp.cfg.bands.length, gains: Dsp.cfg.bands.map(b => b.gain), undo: !!document.querySelector('.geq-note'), fc: Dsp.cfg.bands.map(b => b.fc).join('/') }));
   const tracks = await page.$$('.geq-plot .geq-track');
   check(tracks.length === 15 && (await page.$$('.geq-all .geq-track')).length === 1, '基礎 shows 15 sliders and 整體 beside them', String(tracks.length));
@@ -77,7 +98,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   const want = 6 + 17 * 24 / c5.r.height;
   check(Math.abs(s.gains[5] - want) <= 0.5, 'grabbed off-centre and dragged: moves from where it was, no jump', `${s.gains[5]} (want ≈ ${want.toFixed(1)})`);
   const c6 = await col(6);
-  await drag(c6.f.x + c6.f.width / 2, c6.f.y + c6.f.height / 2, 35);
+  await drag(c6.f.x + c6.f.width / 2, c6.f.y + c6.f.height / 2, 6 * c6.r.height / 24);
   s = await st();
   check(s.gains[6] >= 5.5 && s.gains[6] <= 6.5, 'the whole column takes the pointer (dragged from its frequency label)', String(s.gains[6]));
   const c7 = await col(7);
@@ -114,7 +135,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   s = await st();
   check(s.gains[11] === 12, 'typed 30: held to +12', String(s.gains[11]));
   // the other sliders' values take typed numbers too (on their steps; a slider showing a word at some point: still)
-  await page.evaluate(() => { Dsp.cfg.crossfeed.on = true; Dsp.cfg.width = 150; Dsp.setOpen('cf', true); Dsp.setOpen('ch', true); Dsp.render(); });
+  await page.evaluate(() => { Dsp.cfg.crossfeed.on = true; Dsp.cfg.width = 150; Dsp.setOpen('cf', true); Dsp.setOpen('ch', true); Dsp.render(); Dsp.setFullSel('cf'); });
   await page.waitForTimeout(300);
   const typeRow = async (sel, text) => {
     await page.click(sel);
@@ -125,6 +146,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   await typeRow('.dsp-card[data-key="cf"] .dsp-row .v.typein', '1234');
   const cfFc = await page.evaluate(() => Dsp.cfg.crossfeed.fc);
   check(cfFc === 1230, 'Crossfeed frequency typed 1234: 1230 Hz (its 10 Hz steps)', String(cfFc));
+  await page.evaluate(() => Dsp.setFullSel('ch')); await page.waitForTimeout(300);
   const wRow = await page.evaluateHandle(() => [...document.querySelectorAll('.dsp-card[data-key="ch"] .dsp-row')].find(r => r.querySelector('.dsp-lbl').textContent === '立體聲寬度').querySelector('.v'));
   await wRow.click(); await page.waitForSelector('.dsp-row .typein-box');
   await page.fill('.dsp-row .typein-box', '100'); await page.keyboard.press('Enter'); await page.waitForTimeout(300);
@@ -158,7 +180,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   const w150 = await page.evaluate(() => Dsp.cfg.width);
   check(w150 === 150, 'width dragged a few px past 150%: held on 150', String(w150));
   ws = await rowSel('ch', '立體聲寬度');
-  await pull(ws, 150, 4, ['Alt']);
+  await pull(ws, 150, Math.max(4, 4 / per), ['Alt']);
   const wAlt = await page.evaluate(() => Dsp.cfg.width);
   check(wAlt > 150, 'Alt: not held', String(wAlt));
   ws = await rowSel('ch', '立體聲寬度');
@@ -167,7 +189,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   const wDef = await page.evaluate(() => Dsp.cfg.width);
   check(wDef === 100, 'double-click: the default (100%)', String(wDef));
   // the preamp, manual: its value beside the slider with − / ＋ (no longer under the switch); typed; Shift-drag fine
-  await page.evaluate(() => { Dsp.cfg.eqOn = true; Dsp.cfg.autoPreamp = false; Dsp.cfg.preampDb = 0; Dsp.setOpen('preamp', true); Dsp.render(); });
+  await page.evaluate(() => { Dsp.cfg.eqOn = true; Dsp.cfg.autoPreamp = false; Dsp.cfg.preampDb = 0; Dsp.setOpen('preamp', true); Dsp.render(); Dsp.setFullSel('preamp'); });
   await page.waitForTimeout(300);
   let ps = await rowSel('preamp', '降低');
   const pl = ps && await page.evaluate(sel => { const r = document.querySelector(sel); return { n: r.querySelectorAll('.dsp-nudge').length, v: !!r.querySelector('.dsp-val .v'), seg: !!r.querySelector('.seg') }; }, ps);
@@ -195,7 +217,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   await page.mouse.move(pk.x, pk.y); await page.mouse.wheel(0, -100); await page.waitForTimeout(700);
   const pW = await page.evaluate(() => Dsp.cfg.preampDb);
   check(pW === -4.5, 'wheel over a slider: the value stays (the panel scrolls)', String(pW));
-  await page.evaluate(() => { Dsp.cfg.autoPreamp = true; Dsp.cfg.preampDb = 0; Dsp.setOpen('preamp', false); Dsp.render(); });
+  await page.evaluate(() => { Dsp.cfg.autoPreamp = true; Dsp.cfg.preampDb = 0; Dsp.setOpen('preamp', false); Dsp.render(); Dsp.setFullSel('eq'); });
   await page.waitForTimeout(300);
   // 整體 (beside the 15 sliders): the whole curve up or down, its shape kept (as far as the ends allow: none at +12 here)
   await typeAt(11, '11', 'Enter');
@@ -207,6 +229,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   await page.keyboard.press('ArrowDown'); await page.waitForTimeout(300);
   await page.evaluate(() => { Dsp.cfg.crossfeed.on = false; Dsp.setOpen('cf', false); Dsp.setOpen('ch', false); Dsp.render(); });
   // 放大: the panel over the window, the sliders taller; Esc: back to the side (still open); remembered
+  await page.keyboard.press('Escape'); await page.waitForTimeout(400);
   await page.click('#dsp-full'); await page.waitForTimeout(400);
   const big = await page.evaluate(() => ({ full: document.querySelector('#dsp').classList.contains('full'), w: document.querySelector('#dsp').getBoundingClientRect().width, h: document.querySelector('.geq-track').getBoundingClientRect().height, mem: localStorage.getItem('miku.dsp.full') }));
   check(big.full && big.w > 1200 && big.h >= 290 && big.mem === '1', '放大: the whole window, sliders 300 px', JSON.stringify(big));
@@ -226,8 +249,9 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   s = await st();
   check(Math.abs(s.gains[2] - (g2 + 50 * 24 / c2.r.height)) <= 0.5, '放大: a drag follows the taller track', String(s.gains[2]));
   await page.keyboard.press('Escape'); await page.waitForTimeout(300);
-  const small = await page.evaluate(() => ({ full: document.querySelector('#dsp').classList.contains('full'), open: Drawer.open, w: document.querySelector('#dsp').getBoundingClientRect().width, h: document.querySelector('.geq-track').getBoundingClientRect().height, mem: localStorage.getItem('miku.dsp.full') }));
-  check(!small.full && small.open === 'dsp' && small.w < 700 && small.h === 140 && small.mem === '0', 'Esc: back to the side panel, still open', JSON.stringify(small));
+  const small = await page.evaluate(() => ({ full: document.querySelector('#dsp').classList.contains('full'), open: Drawer.open, w: document.querySelector('#dsp').getBoundingClientRect().width, mem: localStorage.getItem('miku.dsp.full') }));
+  const s3 = await side();
+  check(!small.full && small.open === 'dsp' && small.w < 700 && small.mem === '0' && s3.col && s3.shown === 0, 'Esc: back to the side panel (the column), still open', JSON.stringify({ ...small, ...s3 }));
   // 放大: a click on a small card shows that stage's settings alone (remembered); its small switch is its card's switch,
   // and the small card lights up (on) or dims (off) at once, clearly
   await page.click('#dsp-full'); await page.waitForTimeout(400);
@@ -237,7 +261,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
     return { cls: n.className, op: +cs.opacity, glow: cs.boxShadow !== 'none', sw: sw ? sw.classList.contains('on') : null, cf: Dsp.cfg.crossfeed.on,
       shown: [...document.querySelectorAll('#dsp .dsp-card')].filter(c => c.offsetParent).map(c => c.dataset.key), mem: localStorage.getItem('miku.dsp.stage') };
   }, k);
-  await page.click(node('cf')); await page.waitForTimeout(400);
+  await page.click(node('cf')); await page.mouse.move(2, 2); await page.waitForTimeout(400);
   const n0 = await look('cf');
   check(n0.shown.join() === 'cf' && /\bsel\b/.test(n0.cls) && n0.mem === 'cf' && /\bdark\b/.test(n0.cls) && n0.op < 0.5 && n0.sw === false,
     '放大: a click on Crossfeed shows its card alone; off, its small card is dim', JSON.stringify(n0));
@@ -261,7 +285,6 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
     eqNo: document.querySelector('.dsp-card[data-key="eq"] .dsp-no').textContent,
   }));
   check(strip.nodes.join(' ') === '1前級 2EQ* 3響度 4Crossfeed 5聲道 6音量* 7限制器' && strip.links === 6 && strip.eqNo === '2', 'the order as linked small cards, numbered like the cards, EQ and the volume (−20 dB) lit', JSON.stringify(strip));
-  await page.keyboard.press('Escape'); await page.waitForTimeout(300);
   // 全部歸零 → 沒有作用; a slider pulled down → 作用中 at once (the badge follows the sliders), and the panel does not
   // scroll with the drag (dragscroll.js leaves the sliders alone)
   const badge = () => page.evaluate(() => document.querySelector('.dsp-card[data-key="eq"] .dsp-badge').textContent);

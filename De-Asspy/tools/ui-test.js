@@ -55,7 +55,8 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   }, mock);
   await page.goto('http://miku.test/index.html?ui={}&platform=windows&play=1#/home', { waitUntil: 'load' });
   await page.waitForTimeout(1200);
-  const openPanel = async () => { await page.evaluate(() => { if (Drawer.open !== 'dsp') Drawer.toggle('dsp'); Dsp.setOpen('eq', true); Dsp.render(); }); await page.waitForTimeout(600); };
+  // (the settings show in 放大 only: the side panel just switches; 12-01)
+  const openPanel = async () => { await page.evaluate(() => { localStorage.setItem('miku.dsp.full', '1'); localStorage.setItem('miku.dsp.stage', 'eq'); if (Drawer.open !== 'dsp') Drawer.toggle('dsp'); Dsp.setOpen('eq', true); Dsp.render(); }); await page.waitForTimeout(600); };
   await openPanel();
   const saved = await page.evaluate(() => window.__saved);
   let bad = 0;

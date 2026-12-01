@@ -260,10 +260,43 @@ const Dsp = {
   /** The EQ card's view: 'basic' (15 sliders) or 'adv' (every band), kept between visits. */
   /** 放大: the panel over the whole window (remembered); the button beside the master switch, Esc or the button: back. */
   get full() { try { return localStorage.getItem('miku.dsp.full') === '1'; } catch { return false; } },
-  setFull(on) {
+  /** 放大 on or off (key: the stage to show). The panel grows from where it was and the small cards move from the
+   * column into the row (or back): transforms, opacity and the panel's clip only, ~0.4 s, none with less motion. */
+  setFull(on, key) {
+    const dsp = $('#dsp'), open = Drawer.open === 'dsp' && dsp && dsp.classList.contains('on');
+    const still = !open || this.lowMotion() || document.documentElement.classList.contains('lite-page') || matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const was = still ? null : { panel: dsp.getBoundingClientRect(), nodes: new Map([...dsp.querySelectorAll('.dsp-chain .dsp-node')].map(n => [n.dataset.stage, n.getBoundingClientRect()])) };
+    if (key) { try { localStorage.setItem('miku.dsp.stage', key); } catch { } }
     try { localStorage.setItem('miku.dsp.full', on ? '1' : '0'); } catch { }
     this.render();
+    if (key) { const b = $('#dsp-body'); if (b) b.scrollTop = 0; }
+    if (was) this.morph(was, on);
     return true;
+  },
+  morph(was, on) {
+    const dsp = $('#dsp'), now = dsp.getBoundingClientRect(), ease = 'cubic-bezier(.2, .8, .2, 1)', T0 = 420;
+    for (const a of this.morphs || []) a.cancel();
+    const run = (el, frames, o) => { try { const a = el.animate(frames, { duration: T0, easing: ease, fill: 'backwards', ...o }); this.morphs.push(a); } catch { } };
+    this.morphs = [];
+    // the panel: growing, its clip opens from the old box; shrinking, it slides in from the left a little
+    if (on) {
+      const t = Math.max(0, was.panel.top - now.top), r = Math.max(0, now.right - was.panel.right), b = Math.max(0, now.bottom - was.panel.bottom), l = Math.max(0, was.panel.left - now.left);
+      run(dsp, [{ clipPath: `inset(${t}px ${r}px ${b}px ${l}px round 18px)` }, { clipPath: 'inset(0 round 18px)' }]);
+    } else run(dsp, [{ transform: `translateX(${Math.round(Math.min(120, was.panel.width - now.width) * -0.3)}px)`, opacity: 0.6 }, { transform: 'none', opacity: 1 }], { duration: 320 });
+    // the small cards: each from where it was (column <-> row)
+    let i = 0;
+    for (const n of dsp.querySelectorAll('.dsp-chain .dsp-node')) {
+      const o = was.nodes.get(n.dataset.stage), r = n.getBoundingClientRect();
+      if (!o || !r.width || !r.height) continue;
+      // (centre to centre, one scale for both sides: a card in the column is long and low, in the row square; stretched
+      // to the other's shape its text would smear)
+      const dx = o.left + o.width / 2 - (r.left + r.width / 2), dy = o.top + o.height / 2 - (r.top + r.height / 2);
+      const k = Math.max(0.6, Math.min(1.4, Math.sqrt(o.width * o.height / (r.width * r.height))));
+      run(n, [{ transform: `translate(${dx}px, ${dy}px) scale(${k})`, opacity: 0.5 }, { transform: 'none', opacity: 1 }], { delay: i++ * 18 });
+    }
+    // the links and what is under the order: in after the cards
+    for (const el of dsp.querySelectorAll('.dsp-chain .dsp-link')) run(el, [{ opacity: 0 }, { opacity: 1 }], { duration: 200, delay: 260 });
+    for (const el of dsp.querySelectorAll('#dsp-body > :not(.dsp-status):not(.dsp-lead)')) run(el, [{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: 360, delay: on ? 180 : 60 });
   },
   fullBtn() {
     const on = this.full, b = $('#dsp-full');
@@ -359,16 +392,16 @@ const Dsp = {
       const what = on ? now : !live ? T('關閉', 'off') : lack ? T('不支援') : off[x.key] ? T('關閉', 'off') : T('沒有改變');
       // a click: 放大 shows that stage's settings alone; the side panel goes to its card (a module: its group; the volume:
       // the clipping guard's card when it works)
-      const go = big ? () => this.setFullSel(x.key)
-        : x.mod ? () => this.jumpGroup(x.mod) : x.key === 'vol' ? (mine.some(y => y.key) ? () => this.jump('preamp') : null) : () => this.jump(x.key);
+      // (the side panel only switches: a click there opens 放大 on that stage, its settings; 12-01)
+      const go = big ? () => this.setFullSel(x.key) : () => this.setFull(true, x.key);
       const cls = 'dsp-node' + (on ? ' on' : dark ? ' dark' : ' idle') + (lack ? ' unsup' : '') + (sel === x.key ? ' sel' : '')
         + (this.flipped && this.flipped.key === x.key ? (this.flipped.on ? ' lit-up' : ' dim-down') : '');
       const node = h(go ? 'button' : 'div', { class: cls, role: 'listitem', title: x.name + '：' + what, 'data-stage': x.key },
-        big ? stageIcon(x.icon || x.key) : null,
+        stageIcon(x.icon || x.key),
         h('span', { class: 'dsp-node-h' }, h('i', null, x.no), h('b', null, x.name)), h('small', null, what));
       if (go) node.onclick = go;
-      // 放大: a small switch on the card, the same as its card's own (wired once the cards are drawn: syncNodes)
-      if (big && x.key !== 'vol' && x.key !== 'preamp' && x.key !== 'ch') {
+      // a small switch on the card, the same as its card's own (wired once the cards are drawn: syncNodes)
+      if (x.key !== 'vol' && x.key !== 'preamp' && x.key !== 'ch') {
         const nsw = h('span', { class: 'switch dsp-node-sw', role: 'switch', title: T('開關') });
         nsw.dataset.of = x.mod ? `.dsp-ext[data-ext="${x.mod}"] > .dsp-group-h .switch` : `.dsp-card[data-key="${x.key}"] > h3 .switch`;
         nsw.dataset.key = x.key;
@@ -401,6 +434,12 @@ const Dsp = {
       const on = t.classList.contains('on');
       nsw.classList.toggle('on', on);
       nsw.setAttribute('aria-checked', String(on));
+      // switched off (a module's switch too, which the order does not know of): dim, like the others that are off
+      const node = nsw.closest('.dsp-node');
+      if (!on && node && !node.classList.contains('on') && !node.classList.contains('dark')) {
+        node.classList.replace('idle', 'dark');
+        const sm = node.querySelector('small'); if (sm) sm.textContent = T('關閉', 'off');
+      }
       nsw.onclick = e => { e.stopPropagation(); this.flipped = { key: nsw.dataset.key, on: !on }; t.click(); };
     }
   },
@@ -521,7 +560,7 @@ const Dsp = {
     else if (!cfg.enabled) st.append(h('b', null, T('DSP 已關閉')), h('span', null, T('聲音不經處理，原樣送出。')),
       h('button', { class: 'btn small primary', onclick: () => this.set(c => { c.enabled = true; }) }, T('開啟')));
     else if (!chain.length) st.append(h('b', null, T('DSP 已開啟')), h('span', null, T('目前沒有任何效果在作用，聲音和原本一樣。')));
-    else st.append(h('span', { class: 'dsp-flow-t' }, this.full ? T('處理順序：亮著的正在改變聲音。點一張看它的設定，小開關直接開關') : T('處理順序：亮著的正在改變聲音，點一下跳到那一張')));
+    else st.append(h('span', { class: 'dsp-flow-t' }, this.full ? T('處理順序：亮著的正在改變聲音。點一張看它的設定，小開關直接開關') : T('處理順序：亮著的正在改變聲音。小開關直接開關，點一張放大看它的設定')));
     // hold to hear the sound without DSP at the processed sound's loudness (compare: never saved; the engine fades between
     // the two, so no click); released, or the pointer lost: back
     if (live) {
@@ -790,6 +829,7 @@ const Dsp = {
       h('button', { class: 'btn small ghost', onclick: () => { Drawer.close(); go('#/settings/audio'); } }, T('前往'))));
 
     if (this.full) this.stageView(body, selStage);
+    else this.syncNodes(body);   // the side panel: the cards stay drawn (hidden) for their switches
     this.moved = null; this.lit = null;
     this.markPreset();
     body.scrollTop = top;

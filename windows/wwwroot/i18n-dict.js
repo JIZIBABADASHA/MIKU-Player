@@ -1787,6 +1787,6 @@ Object.assign(I18N_DICT["ja"], {"調整左右聲道的平衡、寬度和延遲�
 Object.assign(I18N_DICT["zh-Hans"], {"前級": "前级", "響度": "响度", "音量": "音量", "處理順序：亮著的正在改變聲音，點一下跳到那一張": "处理顺序：亮着的正在改变声音，点一下跳到那一张"});
 Object.assign(I18N_DICT["en"], {"前級": "Preamp", "響度": "Loudness", "處理順序：亮著的正在改變聲音，點一下跳到那一張": "Processing order: lit stages change the sound now; click one to go to its card"});
 Object.assign(I18N_DICT["ja"], {"前級": "プリアンプ", "響度": "ラウドネス", "處理順序：亮著的正在改變聲音，點一下跳到那一張": "処理の順番：点灯している段が今の音を変えています。クリックでそのカードへ"});
-Object.assign(I18N_DICT["zh-Hans"], {"開關": "开关", "處理順序：亮著的正在改變聲音。點一張看它的設定，小開關直接開關": "处理顺序：亮着的正在改变声音。点一张看它的设置，小开关直接开关"});
-Object.assign(I18N_DICT["en"], {"開關": "On/off", "處理順序：亮著的正在改變聲音。點一張看它的設定，小開關直接開關": "Processing order: lit stages change the sound now. Click one to see its settings; the small switch turns it on or off"});
-Object.assign(I18N_DICT["ja"], {"開關": "オン/オフ", "處理順序：亮著的正在改變聲音。點一張看它的設定，小開關直接開關": "処理の順番：点灯している段が今の音を変えています。クリックで設定を表示、小さなスイッチでオン/オフ"});
+Object.assign(I18N_DICT["zh-Hans"], {"開關": "开关", "處理順序：亮著的正在改變聲音。點一張看它的設定，小開關直接開關": "处理顺序：亮着的正在改变声音。点一张看它的设置，小开关直接开关", "處理順序：亮著的正在改變聲音。小開關直接開關，點一張放大看它的設定": "处理顺序：亮着的正在改变声音。小开关直接开关，点一张放大看它的设置"});
+Object.assign(I18N_DICT["en"], {"開關": "On/off", "處理順序：亮著的正在改變聲音。點一張看它的設定，小開關直接開關": "Processing order: lit stages change the sound now. Click one to see its settings; the small switch turns it on or off", "處理順序：亮著的正在改變聲音。小開關直接開關，點一張放大看它的設定": "Processing order: lit stages change the sound now. The small switch turns one on or off; click a card to open it large with its settings"});
+Object.assign(I18N_DICT["ja"], {"開關": "オン/オフ", "處理順序：亮著的正在改變聲音。點一張看它的設定，小開關直接開關": "処理の順番：点灯している段が今の音を変えています。クリックで設定を表示、小さなスイッチでオン/オフ", "處理順序：亮著的正在改變聲音。小開關直接開關，點一張放大看它的設定": "処理の順番：点灯している段が今の音を変えています。小さなスイッチでオン/オフ、カードをクリックすると拡大して設定を表示"});

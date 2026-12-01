@@ -1916,7 +1916,7 @@ button.dsp-node:hover { border-color: rgba(var(--teal-rgb), .5); }
  * stage changes the sound, plain when on but changing nothing, dark and grey when off; the picked one outlined with a
  * notch toward its settings below. All static (no running animation): one short flash when a switch flips. */
 .dsp-chain.big { flex-wrap: nowrap; row-gap: 0; padding: 8px 0 12px; }
-.dsp-chain.big .dsp-node { flex: 1 1 0; min-width: 0; position: relative; display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto auto;
+.dsp-chain.big .dsp-node { flex: 1 1 0; min-width: 0; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto auto;
   column-gap: 8px; row-gap: 4px; align-items: center; padding: 12px 12px 11px; border-radius: 14px;
   border: 1px solid var(--line-2); background: rgba(var(--ink), .045); color: var(--text-2); opacity: 1; filter: none;
   transition: background .25s, border-color .25s, box-shadow .25s, opacity .25s, filter .25s; }
@@ -1937,8 +1937,9 @@ button.dsp-node:hover { border-color: rgba(var(--teal-rgb), .5); }
 .dsp-chain.big .dsp-node.sel { outline: 2px solid var(--text-2); outline-offset: 2px; }
 .dsp-chain.big .dsp-node.sel::after { content: ''; position: absolute; left: 50%; bottom: -13px; width: 12px; height: 12px; margin-left: -6px;
   background: var(--text-2); clip-path: polygon(50% 100%, 0 0, 100% 0); }
-.dsp-chain.big .dsp-link { flex: 0 0 26px; height: 2px; }
-.dsp-status .dsp-chain.big .dsp-link { flex: 0 0 26px; }
+/* (the links give way first in a narrow window: 26 px down to 8, so the eight cards always fit) */
+.dsp-chain.big .dsp-link { flex: 0 1 26px; min-width: 8px; height: 2px; }
+.dsp-status .dsp-chain.big .dsp-link { flex: 0 1 26px; }
 .dsp-chain.big .dsp-link.on { box-shadow: 0 0 6px rgba(var(--teal-rgb), .6); }
 .dsp-chain.big .dsp-link i { display: none; }
 @keyframes dsp-lit { 0% { transform: scale(.96); box-shadow: 0 0 0 0 rgba(var(--teal-rgb), .75); } 55% { transform: scale(1.03); box-shadow: 0 0 0 12px rgba(var(--teal-rgb), 0); } 100% { transform: none; } }
@@ -2662,3 +2663,20 @@ mark.hit {
 /* a page or list being dragged with the mouse (dragscroll.js) */
 :root.drag-scrolling, :root.drag-scrolling * { cursor: grabbing !important; }
 :root.drag-scrolling #content *, :root.drag-scrolling .drawer * { pointer-events: none; }
+/* the side panel (12-01: 「小視窗的時候基本上直直地顯示卡片就好」「小視窗只能決定開關」): the order as a column of cards,
+ * each with its icon, what it does now and its small switch; a click opens 放大 on it (dsp.js setFull / morph). The
+ * settings are drawn but hidden here (the switches flip them). */
+#dsp:not(.full) .dsp-group, #dsp:not(.full) .dsp-tips { display: none; }
+#dsp:not(.full) .dsp-status .dsp-chain { flex-direction: column; flex-wrap: nowrap; align-items: stretch; row-gap: 0; padding: 4px 0 2px; }
+#dsp:not(.full) .dsp-chain .dsp-node { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; grid-template-rows: auto auto;
+  column-gap: 10px; row-gap: 1px; align-items: center; padding: 8px 10px; border-radius: 12px; transition: background .25s, border-color .25s, opacity .25s, filter .25s; }
+#dsp:not(.full) .dsp-chain .dsp-node-ic { grid-row: 1 / 3; width: 28px; height: 28px; padding: 5px; box-sizing: border-box; border-radius: 8px;
+  background: rgba(var(--ink), .07); color: var(--text-2); fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#dsp:not(.full) .dsp-chain .dsp-node-h { grid-column: 2; }
+#dsp:not(.full) .dsp-chain .dsp-node small { grid-column: 2; max-width: none; }
+#dsp:not(.full) .dsp-chain .dsp-node-sw { grid-column: 3; grid-row: 1 / 3; transform: scale(.8); transform-origin: right center; }
+#dsp:not(.full) .dsp-chain .dsp-node.on .dsp-node-ic { background: var(--teal); color: var(--on-accent); }
+#dsp:not(.full) .dsp-chain .dsp-node.dark { opacity: .45; filter: grayscale(1); border-style: dashed; }
+#dsp:not(.full) .dsp-status .dsp-chain .dsp-link { flex: 0 0 8px; width: 2px; height: 8px; align-self: flex-start; margin-left: 23px; }
+#dsp:not(.full) .dsp-chain .dsp-link::after { right: auto; top: auto; bottom: -3px; left: -3px; border: 4px solid transparent; border-bottom: 0; border-top: 5px solid var(--line-2); }
+#dsp:not(.full) .dsp-chain .dsp-link.on::after { border-top-color: rgba(var(--teal-rgb), .7); border-left-color: transparent; }
