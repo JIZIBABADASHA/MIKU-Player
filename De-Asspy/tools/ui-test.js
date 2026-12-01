@@ -132,8 +132,9 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   const sendWait = () => page.waitForTimeout(250);
   await page.evaluate(() => { window.__calls = []; MikuExt.dsp.prodsp.eqApply({ bands: [{ on: true, type: 'NOTCH', ch: 'M', fc: 1000, gain: 0, q: 5 }, { on: true, type: 'PK', ch: 'L', fc: 3000, gain: -2, q: 2 }], linearPhase: true }, Dsp.cfg); Dsp.render(); });
   await sendWait();
-  page.once('dialog', d => d.accept('T1'));
+  // (the name in MIKU's small box: Electron has no prompt())
   await page.evaluate(() => [...document.querySelectorAll('.dsp-card[data-key="eq"] .dsp-actions button')].find(b => b.textContent.includes('儲存預設')).click());
+  await page.waitForSelector('.pl-name .pick-q'); await page.fill('.pl-name .pick-q', 'T1'); await page.keyboard.press('Enter');
   await page.waitForTimeout(200);
   const pre = await page.evaluate(() => (App.settings.presets || []).find(p => p.name === 'T1'));
   const preOk = !!pre && pre.ext && pre.ext.prodsp && pre.ext.prodsp.linearPhase === true && pre.ext.prodsp.bands.map(b => b.type + b.ch).join('/') === 'NOTCHM/PKL';

@@ -133,7 +133,7 @@ dsp-proeq-solo     | De-Asspy/web/prodsp.js | if \(!\(window\.DeAsspyEq && DeAss
 dsp-proeq-solo-w   | De-Asspy/web/prodsp-eq.js | if \(hold\) solo\.classList\.add\('on'\);
 dsp-eq-geq         | windows/wwwroot/dsp.js | const GEQ = \[25, 40, 63, 100, 160, 250, 400, 630, 1000, 1600, 2500, 4000, 6300, 10000, 16000\]
 dsp-eq-view        | windows/wwwroot/dsp.js | seg\(\[\['basic', T\('基礎'\)\], \['adv', T\('進階'\)\]\]
-dsp-eq-hook        | windows/wwwroot/core.js | dspPanel: \(\{ draw, active, eq, eqState, eqApply, eqText, eqImport \}\)
+dsp-eq-hook        | windows/wwwroot/core.js | dspPanel: \(\{ draw, active, eq, eqState, eqApply, eqText, eqImport, saveState, loadState \}\)
 dsp-eq-undo        | windows/wwwroot/dsp.js | this\.eqUndo = this\.eqSnap\(
 dsp-eq-ext         | De-Asspy/web/prodsp.js | const stageOnly = b =>
 dsp-eq-ext-v3      | De-Asspy/web/prodsp.js | if \(ui\.v >= 3\) \{
@@ -214,3 +214,16 @@ dsp-side-col-css2  | windows/wwwroot/app.css | #dsp:not\(\.full\) \.dsp-status \
 dsp-side-open      | windows/wwwroot/dsp.js | : \(\) => this\.setFull\(true, x\.key\);
 dsp-side-morph     | windows/wwwroot/dsp.js | if \(was\) this\.morph\(was, on\);
 dsp-side-still     | windows/wwwroot/dsp.js | const still = !open \|\| this\.lowMotion\(\)
+dsp-side-ghost     | windows/wwwroot/dsp.js | const g = this\.ghost = h\('div', \{ class: 'dsp-ghost'
+dsp-side-ghost-css | windows/wwwroot/app.css | #dsp\.morph-out #dsp-body \{ overflow-x: visible; overflow-y: clip; \}
+dsp-dbl-node       | windows/wwwroot/dsp.js | if \(e\.detail === 1\) this\.clickT = setTimeout\(go, 260\);
+dsp-dbl-sw         | windows/wwwroot/dsp.js | if \(hasSw\) node\.ondblclick = e => \{
+dsp-slots-all      | windows/wwwroot/dsp.js | this\.slotBar\('all', \(\) => this\.allState\(\), v => this\.allApply\(v\)
+dsp-slots-parts    | windows/wwwroot/dsp.js | part\('ch', \['balance', 'width', 'mono', 'swap', 'invert', 'delayL', 'delayR'\]\)
+dsp-slots-mod      | De-Asspy/web/prodsp.js | part\('ir', irKids\); part\('space', spKids\); part\('comp', compKids\);
+dsp-slots-mod2     | De-Asspy/web/prodsp.js | saveState\(\) \{ return s \?
+dsp-slots-W        | windows/Host/MainForm.cs | case "dspSlots":
+dsp-slots-W2       | windows/Models.cs | public JsonElement\? DspSlots \{ get; set; \}
+dsp-slots-W3       | windows/Models.cs | public JsonElement\? Ext \{ get; set; \}
+dsp-slots-M        | mac/app/main/main.js | case 'dspSlots':
+dsp-slots-name     | windows/wwwroot/dsp.js | this\.askName\(anchor \|\| \$\('#dsp-body'\), T\('預設名稱'\)

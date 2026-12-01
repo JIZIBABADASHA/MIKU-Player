@@ -231,6 +231,11 @@ function typedPos(n, min, max, step, fmt) {
  * channel tools (balance, mono, polarity) and Crossfeed (its settings only while it is on). Turning any effect on turns
  * DSP on, so a switch never looks on while nothing happens. Built again only when something is switched; sliders and
  * dragging touch just their own numbers and the curve. */
+/** MIKU's DSP settings as a new install has them (Models.cs DspConfig, main.js): a save keeps every one, so going back
+ * to it also sets back what was still at its default then. */
+const DSP_DEFAULTS = { enabled: false, eqOn: true, preampDb: 0, autoPreamp: true, bands: [], presetName: '', crossfeed: { on: false, fc: 700, feed: 4.5 },
+  balance: 0, invert: false, mono: false, width: 100, swap: false, loudnessOn: false, loudness: 50, limiter: false, delayL: 0, delayR: 0 };
+
 const Dsp = {
   sel: 0,
   list: false,
@@ -266,23 +271,35 @@ const Dsp = {
     const dsp = $('#dsp'), open = Drawer.open === 'dsp' && dsp && dsp.classList.contains('on');
     const still = !open || this.lowMotion() || document.documentElement.classList.contains('lite-page') || matchMedia('(prefers-reduced-motion: reduce)').matches;
     const was = still ? null : { panel: dsp.getBoundingClientRect(), nodes: new Map([...dsp.querySelectorAll('.dsp-chain .dsp-node')].map(n => [n.dataset.stage, n.getBoundingClientRect()])) };
+    if (was) { const cs = getComputedStyle(dsp); was.bg = cs.backgroundColor; was.border = cs.border; was.shadow = cs.boxShadow; }
     if (key) { try { localStorage.setItem('miku.dsp.stage', key); } catch { } }
     try { localStorage.setItem('miku.dsp.full', on ? '1' : '0'); } catch { }
     this.render();
-    if (key) { const b = $('#dsp-body'); if (b) b.scrollTop = 0; }
+    if (key || (was && !on)) { const b = $('#dsp-body'); if (b) b.scrollTop = 0; }
     if (was) this.morph(was, on);
     return true;
   },
   morph(was, on) {
     const dsp = $('#dsp'), now = dsp.getBoundingClientRect(), ease = 'cubic-bezier(.2, .8, .2, 1)', T0 = 420;
     for (const a of this.morphs || []) a.cancel();
-    const run = (el, frames, o) => { try { const a = el.animate(frames, { duration: T0, easing: ease, fill: 'backwards', ...o }); this.morphs.push(a); } catch { } };
+    if (this.ghost) { this.ghost.remove(); this.ghost = null; }
+    dsp.classList.remove('morph-out');
+    const run = (el, frames, o) => { try { const a = el.animate(frames, { duration: T0, easing: ease, fill: 'backwards', ...o }); this.morphs.push(a); return a; } catch { } };
     this.morphs = [];
-    // the panel: growing, its clip opens from the old box; shrinking, it slides in from the left a little
-    if (on) {
-      const t = Math.max(0, was.panel.top - now.top), r = Math.max(0, now.right - was.panel.right), b = Math.max(0, now.bottom - was.panel.bottom), l = Math.max(0, was.panel.left - now.left);
-      run(dsp, [{ clipPath: `inset(${t}px ${r}px ${b}px ${l}px round 18px)` }, { clipPath: 'inset(0 round 18px)' }]);
-    } else run(dsp, [{ transform: `translateX(${Math.round(Math.min(120, was.panel.width - now.width) * -0.3)}px)`, opacity: 0.6 }, { transform: 'none', opacity: 1 }], { duration: 320 });
+    const box = (a, b) => `inset(${Math.max(0, a.top - b.top)}px ${Math.max(0, b.right - a.right)}px ${Math.max(0, b.bottom - a.bottom)}px ${Math.max(0, a.left - b.left)}px round 18px)`;
+    // the panel: growing, its clip opens from the old box. Shrinking (12-01: 「有過去的動畫就應該有回來的動畫」): the big
+    // panel's face (a plain box of its colour, under the small panel) closes onto the small box, and the small cards fly
+    // back over it (the small panel lets them out of its edges meanwhile)
+    if (on) run(dsp, [{ clipPath: box(was.panel, now) }, { clipPath: 'inset(0 round 18px)' }]);
+    else {
+      const g = this.ghost = h('div', { class: 'dsp-ghost', 'aria-hidden': 'true' });
+      Object.assign(g.style, { left: was.panel.left + 'px', top: was.panel.top + 'px', width: was.panel.width + 'px', height: was.panel.height + 'px', background: was.bg, border: was.border, boxShadow: was.shadow });
+      dsp.before(g);
+      dsp.classList.add('morph-out');
+      const a = run(g, [{ clipPath: 'inset(0 round 18px)', opacity: 1, offset: 0 }, { opacity: 1, offset: 0.75 }, { clipPath: box(now, was.panel), opacity: 0, offset: 1 }], { fill: 'both' });
+      const done = () => { g.remove(); if (this.ghost === g) { this.ghost = null; dsp.classList.remove('morph-out'); } };
+      if (a) { a.onfinish = done; a.oncancel = done; } else done();
+    }
     // the small cards: each from where it was (column <-> row)
     let i = 0;
     for (const n of dsp.querySelectorAll('.dsp-chain .dsp-node')) {
@@ -399,9 +416,21 @@ const Dsp = {
       const node = h(go ? 'button' : 'div', { class: cls, role: 'listitem', title: x.name + '：' + what, 'data-stage': x.key },
         stageIcon(x.icon || x.key),
         h('span', { class: 'dsp-node-h' }, h('i', null, x.no), h('b', null, x.name)), h('small', null, what));
-      if (go) node.onclick = go;
+      // a double-click switches it (12-01: 「卡片點兩下可以開關」): on a card with a switch the single click waits a moment
+      // to see that it is not the first of two (a key press: at once)
+      const hasSw = x.key !== 'vol' && x.key !== 'preamp' && x.key !== 'ch';
+      if (go) node.onclick = e => {
+        clearTimeout(this.clickT);
+        if (!hasSw || !e.detail) return go();
+        if (e.detail === 1) this.clickT = setTimeout(go, 260);
+      };
+      if (hasSw) node.ondblclick = e => {
+        clearTimeout(this.clickT);
+        if (e.target.closest('.dsp-node-sw')) return;
+        const s = node.querySelector('.dsp-node-sw'); if (s && s.onclick) s.click();
+      };
       // a small switch on the card, the same as its card's own (wired once the cards are drawn: syncNodes)
-      if (x.key !== 'vol' && x.key !== 'preamp' && x.key !== 'ch') {
+      if (hasSw) {
         const nsw = h('span', { class: 'switch dsp-node-sw', role: 'switch', title: T('開關') });
         nsw.dataset.of = x.mod ? `.dsp-ext[data-ext="${x.mod}"] > .dsp-group-h .switch` : `.dsp-card[data-key="${x.key}"] > h3 .switch`;
         nsw.dataset.key = x.key;
@@ -577,6 +606,8 @@ const Dsp = {
     }
     if (dop) this.stages(); else st.append(this.chainStrip(chain, live));
     body.append(st);
+    // 整組存檔: every effect's settings at once (the side panel too: switching to one is a switch)
+    if (!dop) body.append(this.slotBar('all', () => this.allState(), v => this.allApply(v), T('整組存檔')));
 
     /**
      * A card: its name, what it is doing (作用中 / 沒有作用 and why / 關閉), its switch. Folded it shows one line of what
@@ -648,7 +679,7 @@ const Dsp = {
     const eqMod = Object.entries(MikuExt.dsp).find(([, m]) => typeof m.eq === 'function');
     const allPresets = [...BUILTIN_PRESETS.map(p => ({ name: p.name, builtin: true, preampDb: 0, bands: p.bands.map(([type, fc, gain, q]) => ({ on: true, type, fc, gain, q })) })), ...(App.settings.presets || [])];
     const chips = h('div', { class: 'chips dsp-presets' });
-    allPresets.forEach(p => chips.append(h('button', { class: 'chip', 'data-name': p.name, onclick: () => this.set(c => {
+    allPresets.forEach(p => chips.append(this.presetChip(p, h('button', { class: 'chip', 'data-name': p.name, onclick: e => e.target.closest('.dsp-slot-more') ? this.presetMenu(p.name, e.currentTarget) : this.set(c => {
       // 基礎 keeps its sliders: the preset's curve as slider positions
       c.bands = view === 'basic' ? geqBands(geqFit(p.bands)) : p.bands.map(b => ({ ...b }));
       if (!c.bands.length) c.bands = defaultBands();
@@ -657,7 +688,7 @@ const Dsp = {
       c.eqOn = true; this.sel = 0; this.eqUndo = null;
       // a module's bands saved with the preset (a preset without them: none; its other choices stay as they are)
       for (const [id, m] of this.eqExts()) this.extApply(id, m, p.ext && p.ext[id]);
-    }, true) }, (p.builtin ? '' : '★ ') + p.name)));
+    }, true) }, (p.builtin ? '' : '★ ') + p.name))));
     chips.append(h('button', { class: 'chip dsp-custom', disabled: true }, T('自訂')));
     this.chips = chips;
     this.clip = h('div', { class: 'dsp-clip' });
@@ -671,7 +702,7 @@ const Dsp = {
     const eqKids = [h('div', { class: 'dsp-row dsp-eqview' }, viewSeg,
       h('span', { class: 'muted dsp-eqview-t' }, view === 'basic' ? T('15 段推桿，上下推就好') : eqMod ? T('每一段都能細調：類型、聲道、斜率、單獨聽、A/B') : T('每一段的類型、頻率、增益、Q'))), chips];
     const actions = (...extra) => h('div', { class: 'dsp-row dsp-actions' },
-      h('button', { class: 'btn small', html: icon('check') + T('儲存預設'), onclick: () => this.savePreset() }), ...extra,
+      h('button', { class: 'btn small', html: icon('check') + T('儲存預設'), onclick: e => this.savePreset(e.currentTarget) }), ...extra,
       h('span', { class: 'grow' }),
       h('button', { class: 'btn small ghost', onclick: () => {
         // the whole EQ: MIKU's bands and the modules' bands (進階), with a way back
@@ -726,6 +757,8 @@ const Dsp = {
     else if (cfg.autoPreamp) { if (boost < 0.05) preIdle = T('EQ 沒有提升任何頻率，不需要降音量。'); }
     else if (daphne && daphneCut(cfg) >= 0.05 && pre > -daphneCut(cfg)) preIdle = T`Daphne 核心一定防削波，實際仍會降 −${daphneCut(cfg).toFixed(1)} dB（已扣掉音量留的空間）；手動只能設得更低。`;
     else if (Math.abs(pre) < 0.05) preIdle = boost >= 0.05 && !daphne ? T`最大增益 +${boost.toFixed(1)} dB，可能削波；建議設 −${boost.toFixed(1)} dB 或改用自動。` : T('0 dB，不改變音量。');
+    const pick = (o, keys) => Object.fromEntries(keys.map(k => [k, o[k] ?? DSP_DEFAULTS[k]]));
+    const part = (key, keys) => this.slotBar(key, () => pick(cfg, keys), v => { for (const k of keys) if (k in v) cfg[k] = v[k]; });
     mikuCards.push(card(!preIdle, cfg.autoPreamp ? T('前級增益：自動防削波') : T`前級增益：手動 ${pre.toFixed(1)} dB`, null,
       // the mode, then (manual) the slider with its value beside it, or (automatic) what it does now
       h('div', { class: 'dsp-row dsp-preamp' },
@@ -733,6 +766,7 @@ const Dsp = {
       cfg.autoPreamp ? h('div', { class: 'dsp-row dsp-preamp-now' }, h('span', { class: 'dsp-lbl' }, T('目前')), preampVal)
         : h('div', { class: 'dsp-row dsp-slide' }, h('span', { class: 'dsp-lbl' }, T('降低')), preamp, h('span', { class: 'dsp-val' }, ...(([a, b]) => [a, preampVal, b])(preamp.steppers()))),
       h('div', { class: 'dsp-hint' }, T('EQ 提升的頻率可能讓聲音超過最大音量（削波）。自動：只在音量不夠空間時才壓低；手動：固定降低。')),
+      part('preamp', ['autoPreamp', 'preampDb']),
       { key: 'preamp', summary: cfg.autoPreamp ? autoPreampText(cfg) : `${pre.toFixed(1)} dB`, idle: preIdle }));
 
     /** label | slider | value; a change redraws the panel when the slider is let go (the summary line follows). */
@@ -750,6 +784,7 @@ const Dsp = {
     const loud = cfg.loudness ?? 50;
     const loudKids = [h('div', { class: 'dsp-hint', style: { marginTop: 0 } }, T('小聲聽的時候，人耳對低音和高音比較不敏感。打開後補一點回來，聲音比較飽滿；音量越小可以調越強。'))];
     if (cfg.loudnessOn) loudKids.push(slide(T('強度'), 0, 100, 1, loud, v => `${Math.round(v)}%`, v => cfg.loudness = v, T('100% = 低音 +8 dB、高音 +4 dB'), { def: 50, snaps: [25, 75, 100] }));
+    loudKids.push(part('loud', ['loudnessOn', 'loudness']));
     mikuCards.push(card(live && cfg.loudnessOn && loud > 0, T('響度補償'), sw(!!cfg.loudnessOn, c => { c.loudnessOn = !c.loudnessOn; }), ...loudKids,
       { key: 'loud', summary: T`強度 ${Math.round(loud)}%`, idle: cfg.loudnessOn && loud <= 0 ? T('強度 0%，聲音不變。') : '' }));
 
@@ -763,6 +798,7 @@ const Dsp = {
       cfKids.push(slide(T('截止頻率'), 300, 2000, 10, cf.fc, v => `${v} Hz`, v => cf.fc = v, '', { def: 700, snaps: [500, 1000, 1500] }));
       cfKids.push(slide(T('交叉量'), 1, 15, 0.5, cf.feed, v => `${(+v).toFixed(1)} dB`, v => cf.feed = v, '', { def: 4.5, snaps: [3, 6, 9] }));
     }
+    cfKids.push(this.slotBar('cf', () => ({ ...DSP_DEFAULTS.crossfeed, ...cf }), v => { cfg.crossfeed = { ...cfg.crossfeed, ...v }; if (v.on) cfg.enabled = true; }));
     const cfPreset = CROSSFEED_PRESETS.find(([, fc, feed]) => cf.fc === fc && cf.feed === feed);
     mikuCards.push(card(live && cf.on, 'Crossfeed', sw(!!cf.on, c => { c.crossfeed.on = !c.crossfeed.on; }), ...cfKids,
       { key: 'cf', summary: (cfPreset ? cfPreset[0] + ' · ' : '') + `${cf.fc} Hz · ${(+cf.feed).toFixed(1)} dB` }));
@@ -791,6 +827,7 @@ const Dsp = {
       h('div', { class: 'dsp-sub' }, T('聲道延遲'), h('small', { class: 'muted' }, T('離你比較近的那顆喇叭加一點延遲。1 ms 大約是 34 公分。'))),
       slide(T('左聲道'), 0, 20, 0.1, cfg.delayL || 0, ms, v => { cfg.delayL = v; if (v) cfg.enabled = true; }, '', { def: 0, snaps: [1, 2, 5, 10] }),
       slide(T('右聲道'), 0, 20, 0.1, cfg.delayR || 0, ms, v => { cfg.delayR = v; if (v) cfg.enabled = true; }, '', { def: 0, snaps: [1, 2, 5, 10] }),
+      part('ch', ['balance', 'width', 'mono', 'swap', 'invert', 'delayL', 'delayR']),
       { key: 'ch', summary: T('平衡、寬度、單聲道、互換、極性、延遲'), desc: T('調整左右聲道的平衡、寬度和延遲，或混成單聲道、左右互換、反轉極性。') }));
 
     /* ── limiter ── */
@@ -811,7 +848,9 @@ const Dsp = {
       for (const [id, m] of mods) {
         const box = vi(h('div', { class: 'dsp-ext dsp-group', 'data-ext': id }), ci);
         inMod = true;
-        try { m.draw(box, { v: this.v, card, sw: msw, slide: mslide, head: ghead, live, redraw: () => this.render() }); } catch (e) { console.error('[ext] dsp', id, e); }
+        // slots(kind, get, apply, label?): a card's own 存檔 row (kept under mod:<id>:<kind>)
+        const slots = (kind, get, apply, label) => this.slotBar(`mod:${id}:${kind}`, get, apply, label);
+        try { m.draw(box, { v: this.v, card, sw: msw, slide: mslide, head: ghead, live, slots, redraw: () => this.render() }); } catch (e) { console.error('[ext] dsp', id, e); }
         inMod = false;
         // under its head: where it runs
         const hd = box.querySelector(':scope > .dsp-group-h');
@@ -1111,19 +1150,121 @@ const Dsp = {
     return tbl;
   },
 
-  savePreset() {
-    const name = prompt(T('預設名稱'), this.cfg.presetName || T('我的 EQ'));
-    if (!name) return;
-    const list = (App.settings.presets || []).filter(p => p.name !== name);
+  /* ── 存檔位 (12-01: 「dsp應該要有好幾個存檔吧」「各種參數也要有分別存檔位」): the whole chain (MIKU's settings and
+   * every module's, dspPanel saveState / loadState) and each effect on its own, saved under names. Kept with the
+   * settings: dspSlots = { all: [{ name, v }], parts: { [kind]: [{ name, v }] } }. ── */
+  slotList(kind) { const d = App.settings.dspSlots || {}; return (kind === 'all' ? d.all : (d.parts || {})[kind]) || []; },
+  slotSave(kind, list) {
+    const d = App.settings.dspSlots = { ...(App.settings.dspSlots || {}) };
+    if (kind === 'all') d.all = list; else d.parts = { ...(d.parts || {}), [kind]: list };
+    Host.call('dspSlots', d);
+  },
+  /** A row of saved slots (a click: back to it; ⋯ or a right-click: overwrite, rename, delete) and ＋ to save the
+   * settings as they are now. get() → the settings as JSON; apply(v) sets them (the panel is pushed and drawn after). */
+  slotBar(kind, get, apply, label) {
+    const clone = v => JSON.parse(JSON.stringify(v)), list = this.slotList(kind);
+    let now = ''; try { now = JSON.stringify(get()); } catch { }
+    const bar = h('div', { class: 'dsp-row dsp-slots', 'data-slots': kind }, h('span', { class: 'dsp-slots-l' }, label || T('存檔')));
+    for (const x of list) {
+      const chip = h('button', { class: 'chip dsp-slot' + (JSON.stringify(x.v) === now ? ' on' : ''), title: T`套用「${x.name}」（右鍵：覆蓋、重新命名、刪除）` },
+        h('span', { class: 'dsp-slot-n' }, x.name), h('span', { class: 'dsp-slot-more', title: T('覆蓋、重新命名、刪除'), html: icon('more') }));
+      chip.onclick = e => {
+        if (e.target.closest('.dsp-slot-more')) return this.slotMenu(kind, x.name, chip, get);
+        try { apply(clone(x.v)); } catch (err) { console.error('[dsp] slot', kind, err); }
+        this.push(); this.render(); toast(T`已套用「${x.name}」`);
+      };
+      chip.oncontextmenu = e => { e.preventDefault(); this.slotMenu(kind, x.name, chip, get); };
+      bar.append(chip);
+    }
+    const add = h('button', { class: 'chip dsp-slot-add', title: T('把目前的設定存成一個存檔') }, T('＋ 存目前的'));
+    add.onclick = () => this.askName(add, T('存檔名稱'), T`存檔 ${list.length + 1}`, name => {
+      this.slotSave(kind, [...this.slotList(kind).filter(y => y.name !== name), { name, v: clone(get()) }]);
+      this.render(); toast(T`已存成「${name}」`);
+    });
+    bar.append(add);
+    return bar;
+  },
+  slotMenu(kind, name, anchor, get) {
+    const list = () => this.slotList(kind);
+    menu([
+      { label: T('用目前的設定覆蓋'), icon: 'check', run: () => { this.slotSave(kind, list().map(y => y.name === name ? { name, v: JSON.parse(JSON.stringify(get())) } : y)); this.render(); toast(T`已更新「${name}」`); } },
+      { label: T('重新命名…'), icon: 'note', run: () => setTimeout(() => this.askName(anchor, T('重新命名存檔'), name, to => {
+        if (to === name) return;
+        const l = list(), x = l.find(y => y.name === name);
+        if (!x) return;
+        this.slotSave(kind, l.filter(y => y.name !== to).map(y => y === x ? { name: to, v: x.v } : y)); this.render();
+      }), 180) },
+      '-',
+      { label: T('刪除'), icon: 'trash', run: () => {
+        const l = list(), i = l.findIndex(y => y.name === name);
+        if (i < 0) return;
+        this.slotSave(kind, l.filter((y, k) => k !== i)); this.render();
+        toast(T`已刪除「${name}」（點這裡復原）`, { undo: () => { const n = this.slotList(kind).filter(y => y.name !== name); n.splice(Math.min(i, n.length), 0, l[i]); this.slotSave(kind, n); this.render(); } });
+      } },
+    ], anchor);
+  },
+  /** A name for a save (Electron has no prompt()): the small box playlists use. */
+  askName(anchor, title, initial, done) {
+    Playlists.askName(anchor, title, initial, done);
+    const inp = document.querySelector('.pl-name .pick-q'); if (inp) inp.placeholder = T('存檔名稱');
+  },
+  /** The whole chain as one save: MIKU's settings and each module's own (a module without saveState: not kept). */
+  allState() {
+    const cfg = JSON.parse(JSON.stringify({ ...DSP_DEFAULTS, ...this.cfg })); delete cfg.compare;
+    const ext = {};
+    for (const [id, m] of Object.entries(MikuExt.dsp)) if (typeof m.saveState === 'function') { try { const st = m.saveState(); if (st != null) ext[id] = JSON.parse(JSON.stringify(st)); } catch (e) { console.error('[ext] dsp saveState', id, e); } }
+    return { cfg, ext };
+  },
+  allApply(v) {
+    if (!v || !v.cfg) return;
+    const cfg = this.cfg;
+    for (const [k, x] of Object.entries(v.cfg)) if (k !== 'compare') cfg[k] = x;
+    for (const [id, m] of Object.entries(MikuExt.dsp)) if (typeof m.loadState === 'function' && v.ext && v.ext[id] != null) { try { m.loadState(JSON.parse(JSON.stringify(v.ext[id]))); } catch (e) { console.error('[ext] dsp loadState', id, e); } }
+    this.eqUndo = null; this.sel = 0;
+  },
+
+  savePreset(anchor) {
+    this.askName(anchor || $('#dsp-body'), T('預設名稱'), this.cfg.presetName || T('我的 EQ'), name => this.putPreset(name));
+  },
+  putPreset(name) {
+    const list = [...(App.settings.presets || [])], at = list.findIndex(p => p.name === name);
     const p = { name, preampDb: this.cfg.autoPreamp ? 0 : this.cfg.preampDb, bands: this.cfg.bands.map(b => ({ ...b })) };
     // the modules' parts of the EQ (De-Asspy: its bands, linear phase), so the preset sounds the same when chosen
     for (const [id, m] of this.eqExts()) { const st = this.extState(id, m); if (st != null) (p.ext = p.ext || {})[id] = st; }
-    list.push(p);
+    if (at >= 0) list[at] = p; else list.push(p);   // (one saved again keeps its place)
     App.settings.presets = list;
     this.cfg.presetName = name;
     Host.call('presets', list);
     this.push(); this.render();
     toast(T('已儲存預設「') + name + T('」'));
+  },
+
+  /** A saved EQ preset (not a built-in one): ⋯ and a right-click for overwrite, rename, delete. */
+  presetChip(p, chip) {
+    if (p.builtin) return chip;
+    chip.append(h('span', { class: 'dsp-slot-more', title: T('覆蓋、重新命名、刪除'), html: icon('more') }));
+    chip.oncontextmenu = e => { e.preventDefault(); this.presetMenu(p.name, chip); };
+    return chip;
+  },
+  presetMenu(name, anchor) {
+    const save = list => { App.settings.presets = list; Host.call('presets', list); this.render(); };
+    menu([
+      { label: T('用目前的 EQ 覆蓋'), icon: 'check', run: () => this.putPreset(name) },
+      { label: T('重新命名…'), icon: 'note', run: () => setTimeout(() => this.askName(anchor, T('重新命名預設'), name, to => {
+        if (to === name) return;
+        const l = App.settings.presets || [], x = l.find(y => y.name === name);
+        if (!x) return;
+        if (this.cfg.presetName === name) this.cfg.presetName = to;
+        save(l.filter(y => y.name !== to).map(y => y === x ? { ...x, name: to } : y)); this.push();
+      }), 180) },
+      '-',
+      { label: T('刪除'), icon: 'trash', run: () => {
+        const l = App.settings.presets || [], i = l.findIndex(y => y.name === name);
+        if (i < 0) return;
+        save(l.filter((y, k) => k !== i));
+        toast(T`已刪除「${name}」（點這裡復原）`, { undo: () => { const n = (App.settings.presets || []).filter(y => y.name !== name); n.splice(Math.min(i, n.length), 0, l[i]); save(n); } });
+      } },
+    ], anchor);
   },
 
   importText() {

@@ -135,8 +135,9 @@ function toast(msg, opts = {}) {
   const el = h('div', { class: 'toast' + (opts.error ? ' err' : '') }, msg);
   $('#toasts').append(el);
   const kill = () => { el.classList.add('out'); setTimeout(() => el.remove(), 260); };
-  setTimeout(kill, opts.ms || (opts.error ? 6500 : 3200));
-  el.onclick = kill;
+  setTimeout(kill, opts.ms || (opts.error ? 6500 : opts.undo ? 6000 : 3200));
+  // undo: a click on the toast takes the step back (its text says so)
+  el.onclick = () => { if (opts.undo) { const u = opts.undo; opts.undo = null; u(); } kill(); };
 }
 
 /* ═════════════════════════════ artwork ═════════════════════════════ */
@@ -806,9 +807,11 @@ const MikuExt = {
        * optional (cfg: MIKU's DSP settings): eqState(cfg) → its part as JSON, kept in a saved preset (preset.ext[id]);
        * eqApply(state, cfg): sets it (null: a preset without it, or 全部歸零 — its bands go, its other choices stay);
        * eqText(cfg) → { text, left: [what the Equalizer APO text cannot hold] }; eqImport(text, cfg) → the bands taken.
+       * 存檔 (12-01), optional: saveState() → all its settings as JSON, kept in a whole-chain save (整組存檔);
+       * loadState(state) sets them back. ui.slots(kind, get, apply, label?) → a card's own 存檔 row.
        */
-      dspPanel: ({ draw, active, eq, eqState, eqApply, eqText, eqImport }) => {
-        this.dsp[id] = { draw, active, eq, eqState, eqApply, eqText, eqImport };
+      dspPanel: ({ draw, active, eq, eqState, eqApply, eqText, eqImport, saveState, loadState }) => {
+        this.dsp[id] = { draw, active, eq, eqState, eqApply, eqText, eqImport, saveState, loadState };
         if (typeof Dsp !== 'undefined' && Drawer.open === 'dsp') Dsp.render();
       },
     };

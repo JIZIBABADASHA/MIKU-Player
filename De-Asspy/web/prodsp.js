@@ -363,6 +363,9 @@
           union = null; send();
         },
         eqText() { return s ? filtersText(s.bands, !!s.linearPhase) : null; },
+        /* 整組存檔 (MIKU's whole-chain saves): all of this stage's settings */
+        saveState() { return s ? JSON.parse(JSON.stringify(s)) : null; },
+        loadState(st) { if (!s || !st || typeof st !== 'object') return; s = { ...s, ...st }; union = null; send(); },
         eqImport(text, cfg) {
           if (!s) return 0;
           const bands = parseFilters(text);
@@ -519,6 +522,11 @@
             more.append(...fine);
           }
 
+          // each tool's own saves (MIKU's 存檔 row: a click sets that tool back to it)
+          if (ui.slots) {
+            const part = (k, kids) => kids.push(ui.slots(k, () => s[k], v => { s[k] = { ...s[k], ...v }; if (v.on) s.on = true; send(); }));
+            part('ir', irKids); part('space', spKids); part('comp', compKids);
+          }
           const lat = st.latency > 0 ? Math.round(1000 * st.latency / rate()) : 0;
           const masterSw = ui.sw(s.on, v => set(x => { x.on = v; if (v && !App.settings.dsp.enabled) { App.settings.dsp.enabled = true; Host.call('dsp', App.settings.dsp); } }));
           const lpSw = v => set(x => { x.linearPhase = v; if (v) x.on = true; });

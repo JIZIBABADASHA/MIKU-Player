@@ -43,6 +43,30 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
     on: document.querySelector('.dsp-chain .dsp-node[data-stage="cf"]').classList.contains('on') }));
   check(s1.cf && !s1.full && s1.on, 'side panel: a small switch turns Crossfeed on, the panel stays small', JSON.stringify(s1));
   await page.click('.dsp-chain .dsp-node[data-stage="cf"] .dsp-node-sw'); await page.waitForTimeout(300);
+  // a double-click on a small card switches it, and does not open 放大 (user 12-01: 「卡片點兩下可以開關」)
+  await page.dblclick('.dsp-chain .dsp-node[data-stage="cf"] .dsp-node-h'); await page.waitForTimeout(500);
+  const d1 = await page.evaluate(() => ({ cf: Dsp.cfg.crossfeed.on, full: document.querySelector('#dsp').classList.contains('full') }));
+  await page.dblclick('.dsp-chain .dsp-node[data-stage="cf"] .dsp-node-h'); await page.waitForTimeout(500);
+  const d2 = await page.evaluate(() => ({ cf: Dsp.cfg.crossfeed.on, full: document.querySelector('#dsp').classList.contains('full') }));
+  check(d1.cf && !d1.full && !d2.cf && !d2.full, 'a double-click on a small card switches it (on, off), the panel stays small', JSON.stringify([d1, d2]));
+  // 整組存檔 (user 12-01: 「dsp應該要有好幾個存檔吧」): ＋ saves every setting under a name; a change; a click: back to it
+  const ask = async name => { await page.waitForSelector('.pl-name .pick-q'); await page.fill('.pl-name .pick-q', name); await page.keyboard.press('Enter'); await page.waitForTimeout(300); };
+  await page.click('.dsp-slots[data-slots="all"] .dsp-slot-add'); await ask('夜晚');
+  await page.evaluate(() => { Dsp.cfg.crossfeed.on = true; Dsp.cfg.width = 150; Dsp.cfg.loudnessOn = true; Dsp.render(); });
+  await page.click('.dsp-slots[data-slots="all"] .dsp-slot-add'); await ask('白天');
+  const a0 = await page.evaluate(() => ({ names: [...document.querySelectorAll('.dsp-slots[data-slots="all"] .dsp-slot')].map(c => c.textContent + (c.classList.contains('on') ? '*' : '')).join(), saved: (App.settings.dspSlots.all || []).length }));
+  await page.click('.dsp-slots[data-slots="all"] .dsp-slot:first-of-type .dsp-slot-n'); await page.waitForTimeout(300);
+  const a1 = await page.evaluate(() => ({ cf: Dsp.cfg.crossfeed.on, w: Dsp.cfg.width, loud: Dsp.cfg.loudnessOn, on: [...document.querySelectorAll('.dsp-slots[data-slots="all"] .dsp-slot.on')].map(c => c.textContent).join() }));
+  check(a0.names === '夜晚,白天*' && a0.saved === 2 && !a1.cf && a1.w === 100 && !a1.loud && a1.on === '夜晚', '整組存檔: two saves, a click on the first brings every setting back (and marks it)', JSON.stringify([a0, a1]));
+  // ⋯: rename, delete (a click on the toast: back)
+  await page.click('.dsp-slots[data-slots="all"] .dsp-slot:nth-of-type(2) .dsp-slot-more'); await page.waitForTimeout(250);
+  await page.evaluate(() => [...document.querySelectorAll('.menu button')].find(b => b.textContent.includes('重新命名')).click()); await page.waitForTimeout(250); await ask('白天2');
+  await page.click('.dsp-slots[data-slots="all"] .dsp-slot:nth-of-type(1) .dsp-slot-more'); await page.waitForTimeout(250);
+  await page.evaluate(() => [...document.querySelectorAll('.menu button')].find(b => b.textContent.includes('刪除')).click()); await page.waitForTimeout(250);
+  const a2 = await page.evaluate(() => (App.settings.dspSlots.all || []).map(x => x.name).join());
+  await page.evaluate(() => [...document.querySelectorAll('.toast')].pop().click()); await page.waitForTimeout(250);
+  const a3 = await page.evaluate(() => (App.settings.dspSlots.all || []).map(x => x.name).join());
+  check(a2 === '白天2' && a3 === '夜晚,白天2', '整組存檔: rename, delete, the toast undoes the delete', `${a2} → ${a3}`);
   // a click on a small card: 放大 on that stage (user 12-01: 「用戶按下去後自動轉成大視窗」)
   await page.click('.dsp-chain .dsp-node[data-stage="eq"] .dsp-node-h'); await page.waitForTimeout(600);
   const s2 = await page.evaluate(() => ({ cf: Dsp.cfg.crossfeed.on, full: document.querySelector('#dsp').classList.contains('full'), stage: localStorage.getItem('miku.dsp.stage'),
@@ -82,7 +106,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   check(s.gains[12] === 0, 'double-click: back to 0', String(s.gains[12]));
   // easier sliders: grabbed a little off the knob, a drag moves it from where it was (no jump); the whole column takes
   // the pointer (here: the frequency under the track); held at 0 for the first pixels; Shift: 0.1 dB at a quarter speed
-  const col = async k => { const t = (await page.$$('.geq-track'))[k]; return { r: await t.boundingBox(), f: await (await page.$$('.geq-f'))[k].boundingBox() }; };
+  const col = async k => { const t = (await page.$$('.geq-track'))[k]; await (await page.$$('.geq-f'))[k].scrollIntoViewIfNeeded(); return { r: await t.boundingBox(), f: await (await page.$$('.geq-f'))[k].boundingBox() }; };
   const drag = async (x, y, dy, mods = []) => {
     await page.mouse.move(x, y); for (const m of mods) await page.keyboard.down(m);
     await page.mouse.down(); await page.mouse.move(x, y - dy, { steps: 5 }); await page.mouse.up();
@@ -114,9 +138,9 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   await page.mouse.move(c5.r.x + c5.r.width / 2, c5.r.y + c5.r.height / 2);
   const g9 = (await st()).gains[9];
   const sc9 = await page.evaluate(() => document.querySelector('#dsp-body').scrollTop);
-  await page.mouse.wheel(0, 100); await page.waitForTimeout(500);
+  await page.mouse.wheel(0, sc9 > 0 ? -100 : 100); await page.waitForTimeout(500);
   const g9a = (await st()).gains[9], sc9a = await page.evaluate(() => document.querySelector('#dsp-body').scrollTop);
-  check(g9a === g9 && sc9a > sc9, 'wheel over a fader: the panel scrolls, the value stays', `${g9} → ${g9a}, scroll ${sc9} → ${sc9a}`);
+  check(g9a === g9 && sc9a !== sc9, 'wheel over a fader: the panel scrolls, the value stays', `${g9} → ${g9a}, scroll ${sc9} → ${sc9a}`);
   await page.evaluate(() => { document.querySelector('#dsp-body').scrollTop = 0; }); await page.waitForTimeout(200);
   // a typed value: Enter takes it (0.1 dB, held to ±12), Esc keeps the old one
   const typeAt = async (k, text, key) => {
@@ -146,6 +170,13 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   await typeRow('.dsp-card[data-key="cf"] .dsp-row .v.typein', '1234');
   const cfFc = await page.evaluate(() => Dsp.cfg.crossfeed.fc);
   check(cfFc === 1230, 'Crossfeed frequency typed 1234: 1230 Hz (its 10 Hz steps)', String(cfFc));
+  // each effect its own saves (user 12-01: 「各種參數也要有分別存檔位」): Crossfeed
+  await page.evaluate(() => Dsp.setFullSel('cf')); await page.waitForTimeout(300);
+  await page.click('.dsp-card[data-key="cf"] .dsp-slots .dsp-slot-add'); await ask('cf1');
+  await page.evaluate(() => { Dsp.cfg.crossfeed.fc = 900; Dsp.render(); });
+  await page.click('.dsp-card[data-key="cf"] .dsp-slots .dsp-slot .dsp-slot-n'); await page.waitForTimeout(300);
+  const cs = await page.evaluate(() => ({ fc: Dsp.cfg.crossfeed.fc, w: Dsp.cfg.width, kinds: Object.keys(App.settings.dspSlots.parts || {}).join(), rows: [...document.querySelectorAll('#dsp .dsp-card .dsp-slots')].map(r => r.dataset.slots).join() }));
+  check(cs.fc === 1230 && cs.kinds === 'cf' && /cf/.test(cs.rows), 'Crossfeed\'s own save: back to 1230 Hz, nothing else touched', JSON.stringify(cs));
   await page.evaluate(() => Dsp.setFullSel('ch')); await page.waitForTimeout(300);
   const wRow = await page.evaluateHandle(() => [...document.querySelectorAll('.dsp-card[data-key="ch"] .dsp-row')].find(r => r.querySelector('.dsp-lbl').textContent === '立體聲寬度').querySelector('.v'));
   await wRow.click(); await page.waitForSelector('.dsp-row .typein-box');
@@ -328,6 +359,25 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   check(old.loud === 'unsup' && old.lim === 'unsup' && old.cf === 'on' && !/loud|lim/.test(old.chain) && /cf/.test(old.chain), 'a core without loudness / limiter: 不支援, not in the order', JSON.stringify(old));
   check(neu.loud === 'on' && neu.lim === 'on' && /loud/.test(neu.chain) && /lim/.test(neu.chain), 'a core that lists them: 作用中 as usual', JSON.stringify(neu));
   await page.evaluate(() => { App.settings.audioCore = 'miku'; Dsp.cfg.loudnessOn = false; Dsp.cfg.limiter = false; Dsp.cfg.crossfeed.on = false; Dsp.render(); });
+  // 放大 and back, with motion (as on a GPU): growing, the panel's clip opens and the cards fly; back (Esc or the button,
+  // user 12-01: 「有過去的動畫就應該有回來的動畫啊」), the big panel's face closes onto the side box under the cards flying back
+  const motion = await page.evaluate(async () => {
+    const was = [Dsp.softGpu, Dsp.watching]; Dsp.softGpu = false; Dsp.watching = true; localStorage.removeItem('miku.dsp.still');
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const out = {};
+    for (const how of ['esc', 'button']) {
+      Dsp.setFull(true); const grow = (Dsp.morphs || []).length; await wait(600);
+      if (how === 'esc') document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); else document.querySelector('#dsp-full').click();
+      const nodes = (Dsp.morphs || []).filter(a => a.effect && a.effect.target && a.effect.target.classList.contains('dsp-node')).length;
+      const mid = { grow, nodes, ghost: document.querySelectorAll('.dsp-ghost').length, out: document.querySelector('#dsp').classList.contains('morph-out') };
+      await wait(700);
+      out[how] = { ...mid, after: document.querySelectorAll('.dsp-ghost').length, outAfter: document.querySelector('#dsp').classList.contains('morph-out'), full: Dsp.full };
+    }
+    [Dsp.softGpu, Dsp.watching] = was;
+    return out;
+  });
+  check(['esc', 'button'].every(k => { const m = motion[k]; return m.grow > 0 && m.nodes >= 7 && m.ghost === 1 && m.out && m.after === 0 && !m.outAfter && !m.full; }),
+    '放大 and back both move: back by Esc and by the button, the panel closes onto the side and the cards fly back (then all cleared)', JSON.stringify(motion));
   if (errs.length) { bad++; console.log('FAIL page errors:\n  ' + [...new Set(errs)].join('\n  ')); }
   await b.close();
   console.log(bad ? `FAIL ${bad}` : 'PASS');

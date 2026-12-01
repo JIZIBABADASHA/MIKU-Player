@@ -1994,6 +1994,10 @@ public sealed class MainForm : Form
                 _s.Presets = a.Deserialize<List<EqPreset>>(Json.Options) ?? new();
                 SaveSoon();
                 return null;
+            case "dspSlots":
+                _s.DspSlots = a.ValueKind == JsonValueKind.Object ? a.Clone() : null;
+                SaveSoon();
+                return null;
             case "devices": return await Task.Run(DevicesDto);
             case "asio.rates": return await Task.Run(() => AsioRatesFor(S(a, "driver") ?? _s.AsioDriver ?? Devices.AsioDrivers().FirstOrDefault()));
             case "probe":

@@ -1144,6 +1144,7 @@ async function handleRpc(m, a) {
       engine.applyDsp(); if (!trial) saveSoon(); return null;
     }
     case 'presets': S.presets = Array.isArray(a) ? a : []; saveSoon(); return null;
+    case 'dspSlots': S.dspSlots = a && typeof a === 'object' && !Array.isArray(a) ? a : null; saveSoon(); return null;
     case 'devices': return devicesDto();
     case 'probe': return (await devicesDto()).caps;
     case 'folder.add': {

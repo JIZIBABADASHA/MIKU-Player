@@ -114,6 +114,8 @@ public sealed class EqPreset
     public string Name { get; set; }
     public double PreampDb { get; set; }
     public List<EqBand> Bands { get; set; } = new();
+    /// <summary>The modules' parts of the EQ (De-Asspy: its own bands, linear phase), as the panel wrote them.</summary>
+    public JsonElement? Ext { get; set; }
 }
 
 public sealed class Settings
@@ -237,6 +239,9 @@ public sealed class Settings
     // DSP
     public DspConfig Dsp { get; set; } = new();
     public List<EqPreset> Presets { get; set; } = new();
+    /// <summary>The DSP panel's saves (整組存檔 and each effect's own), kept as the panel wrote them:
+    /// { all: [{ name, v }], parts: { kind: [{ name, v }] } }.</summary>
+    public JsonElement? DspSlots { get; set; }
     // Online
     public bool OnlineArt { get; set; } = true;
     public bool OnlineLyrics { get; set; } = true;

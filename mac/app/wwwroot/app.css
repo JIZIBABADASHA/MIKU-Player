@@ -2680,3 +2680,18 @@ mark.hit {
 #dsp:not(.full) .dsp-status .dsp-chain .dsp-link { flex: 0 0 8px; width: 2px; height: 8px; align-self: flex-start; margin-left: 23px; }
 #dsp:not(.full) .dsp-chain .dsp-link::after { right: auto; top: auto; bottom: -3px; left: -3px; border: 4px solid transparent; border-bottom: 0; border-top: 5px solid var(--line-2); }
 #dsp:not(.full) .dsp-chain .dsp-link.on::after { border-top-color: rgba(var(--teal-rgb), .7); border-left-color: transparent; }
+/* 放大 → side: the big panel's face closing onto the small box, under the panel; the small cards fly back over it */
+.dsp-ghost { position: fixed; z-index: 100; box-sizing: border-box; border-radius: 18px; pointer-events: none; }
+#dsp.morph-out { overflow: visible; }
+#dsp.morph-out #dsp-body { overflow-x: visible; overflow-y: clip; }
+/* 存檔 (DSP saves): a row of chips, a click goes back to one; ⋯ on a saved one (and a right-click): overwrite, rename, delete */
+.dsp-slots { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+.dsp-slots-l { font-size: 12px; color: var(--text-3); margin-right: 4px; }
+.dsp-slots .chip { height: 26px; padding: 0 10px; font-size: 12px; max-width: 220px; }
+.dsp-slot-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.dsp-slot-more { display: inline-flex; width: 18px; height: 18px; margin-right: -6px; border-radius: 9px; align-items: center; justify-content: center; opacity: .55; flex: none; }
+.dsp-slot-more .i { width: 14px; height: 14px; }
+.dsp-slot-more:hover { opacity: 1; background: var(--surface-3, rgba(127, 127, 127, .18)); }
+.dsp-presets .chip .dsp-slot-more { margin-left: -2px; }
+.dsp-slot-add { border-style: dashed; }
+#dsp-body > .dsp-slots[data-slots="all"] { margin: 0 0 12px; padding: 0 2px; }
