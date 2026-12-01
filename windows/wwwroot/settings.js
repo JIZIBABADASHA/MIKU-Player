@@ -119,10 +119,11 @@ const Settings = {
       this.redrawDevices = () => { if (devHost.isConnected) redrawDevices(); else this.redrawDevices = null; };
       redrawDevices();
       const bufField = field(T('緩衝大小'), T('大一點更穩，小一點反應更快。'), (() => {
-        const r = h('input', { class: 'range', type: 'range', min: 40, max: 200, step: 10, value: s.bufferMs });
+        const r = fineSlider(h('input', { class: 'range', type: 'range', min: 40, max: 200, step: 10, value: s.bufferMs }), 100);
         const v = h('span', { class: 'num muted', style: { width: '58px', textAlign: 'right' } }, s.bufferMs + ' ms');
         r.oninput = () => v.textContent = r.value + ' ms';
         r.onchange = () => this.set({ bufferMs: +r.value });
+        typeSlider(v, r);
         return [r, v];
       })());
       out.append(bufField);
@@ -307,9 +308,10 @@ const Settings = {
       if (window.SmoothScroll) {
         const sc = section(T('捲動'));
         sc.append(field(T('滾輪一次捲動行數'), T('滾輪轉一格捲多遠。'), (() => {
-          const r = h('input', { class: 'range', type: 'range', min: 1, max: 15, step: 1, value: SmoothScroll.lines });
+          const r = fineSlider(h('input', { class: 'range', type: 'range', min: 1, max: 15, step: 1, value: SmoothScroll.lines }), 3);
           const v = h('span', { class: 'num muted', style: { width: '58px', textAlign: 'right' } }, SmoothScroll.lines + T(' 行'));
           r.oninput = () => { v.textContent = r.value + T(' 行'); SmoothScroll.lines = r.value; };
+          typeSlider(v, r);
           return [r, v];
         })()));
       }
@@ -385,3 +387,4 @@ const Settings = {
     ext(tab, root);   // blocks added by extension modules at the end of the tab (MikuExt.addSettings)
   },
 };
+

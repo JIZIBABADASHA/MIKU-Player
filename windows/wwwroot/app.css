@@ -483,6 +483,10 @@ body.album-dragging, body.album-dragging * { user-select: none; cursor: grabbing
 .seek { width: 100%; display: flex; align-items: center; gap: 10px; color: var(--text-3); font-size: 11.5px; }
 .seek .time { width: 44px; text-align: center; }
 .slider { flex: 1; height: 16px; display: flex; align-items: center; cursor: pointer; position: relative; touch-action: none; }
+/* (a grab area 26 px tall: the bar's sliders are thin) */
+.slider::before { content: ""; position: absolute; left: 0; right: 0; top: -5px; bottom: -5px; }
+.slider:focus-visible { outline: none; }
+.slider:focus-visible .knob { opacity: 1; transform: none; box-shadow: 0 0 0 3px rgba(var(--teal-rgb), .55); }
 .slider .track { width: 100%; height: 4px; border-radius: 4px; background: rgba(var(--ink), .12); position: relative; overflow: hidden; transition: height .15s var(--ease); }
 .slider .fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--text); border-radius: 4px; transform-origin: left; width: 100%; transform: scaleX(0); will-change: transform; }
 .slider:hover .fill, .slider.drag .fill { background: var(--teal); }
@@ -537,7 +541,7 @@ body.album-dragging, body.album-dragging * { user-select: none; cursor: grabbing
 @keyframes star-breathe { 0%, 100% { opacity: .45; transform: scale(.78); } 50% { opacity: 1; transform: scale(1.12); } }
 @keyframes flare-breathe { 0%, 100% { opacity: 0; transform: scale(.4); } 50% { opacity: .6; transform: scale(.9); } }
 @media (prefers-reduced-motion: reduce) { .sig.q-bitperfect:not(.dsd):not(.hires), .sig.q-bitperfect:not(.dsd):not(.hires) .dot::before, .sig.q-bitperfect:not(.dsd):not(.hires) .dot::after, .sigpop .q-bitperfect:not(.dsd):not(.hires) h3 .dot::before, .sigpop .q-bitperfect:not(.dsd):not(.hires) h3 .dot::after, .sig.q-low .dot { animation: none; } }
-.vol { display: flex; align-items: center; gap: 4px; width: 178px; flex: none; }
+.vol { display: flex; align-items: center; gap: 4px; width: 210px; flex: none; }   /* (the slider ~110 px: room to set a dB) */
 .vol .slider { flex: 1; }
 .vol .db { width: 56px; font-size: 11.5px; color: var(--text-3); text-align: right; white-space: nowrap; }
 .vol.disabled .slider { opacity: .35; pointer-events: none; }
@@ -1779,8 +1783,10 @@ select.sel option { background: var(--surface-2); color: var(--text); }
 .chip { height: 30px; padding: 0 12px; border-radius: 15px; background: var(--surface-2); border: 1px solid var(--line-2); color: var(--text-2); font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px; transition: background .15s, color .15s, border-color .15s; }
 .chip:hover { color: var(--text); background: var(--surface-3); }
 .chip.on { border-color: var(--teal); color: var(--teal-2); background: var(--teal-dim); }
-.range { -webkit-appearance: none; appearance: none; height: 4px; border-radius: 4px; background: rgba(var(--ink), .3); outline: none; width: 180px; }
-.range::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: var(--knob); box-shadow: 0 0 0 1px rgba(var(--ink), .3), 0 2px 6px rgba(var(--shadow-rgb), calc(.4 * var(--sh))); cursor: pointer; }
+/* (the input 22 px tall, so it is easy to grab; the 4 px track drawn inside it: the look unchanged) */
+.range { -webkit-appearance: none; appearance: none; height: 22px; margin: -7px 2px; border-radius: 4px; background: transparent; outline: none; width: 180px; cursor: pointer; }
+.range::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: rgba(var(--ink), .3); }
+.range::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%; background: var(--knob); box-shadow: 0 0 0 1px rgba(var(--ink), .3), 0 2px 6px rgba(var(--shadow-rgb), calc(.4 * var(--sh))); cursor: pointer; }
 .caps { color: var(--text-3); font-size: 12px; margin-top: 4px; }
 .warn { margin: 12px 22px; padding: 11px 14px; border-radius: 10px; background: var(--pink-dim); color: var(--pink-text); font-size: 13px; }
 
@@ -2166,7 +2172,7 @@ a.link:hover { text-decoration: underline; }
   #bar { grid-template-columns: minmax(160px, 1fr) minmax(260px, 520px) minmax(max-content, 1fr); gap: 14px; padding: 0 14px; }
   .sig span { display: none; }
   .sig { padding: 0 10px; }
-  .vol { width: 128px; }
+  .vol { width: 148px; }
   .vol .db { display: none; }
   .np-mini .art { --art: 50px; }
 }

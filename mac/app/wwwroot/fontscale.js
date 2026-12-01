@@ -77,12 +77,14 @@ const FontScale = {
   section(section, field) {
     const sect = section(T('字體大小'), T('只調整文字大小。'));
     const pct = v => Math.round(v * 100) + '%';
-    const r = h('input', { class: 'range', type: 'range', min: this.MIN, max: this.MAX, step: this.STEP, value: this.value });
+    let r = h('input', { class: 'range', type: 'range', min: this.MIN, max: this.MAX, step: this.STEP, value: this.value });
+    if (typeof fineSlider === 'function') r = fineSlider(r, 1);
     const v = h('span', { class: 'num muted', style: { width: '52px', textAlign: 'right' } }, pct(this.value));
     const reset = h('button', { class: 'btn small ghost', style: { visibility: this.value === 1 ? 'hidden' : '' } }, T('重設'));
     const update = x => { v.textContent = pct(x); reset.style.visibility = x === 1 ? 'hidden' : ''; };
     r.oninput = () => { const x = Math.round(+r.value * 100) / 100; update(x); this.set(x); };
     reset.onclick = () => { r.value = 1; update(1); this.set(1); };
+    if (typeof typeSlider === 'function') typeSlider(v, r, 100);   // typed in %
     sect.append(field(T('文字大小'), T('預設 100%。'), [reset, r, v]));
   },
 };

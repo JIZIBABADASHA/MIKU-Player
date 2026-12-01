@@ -206,6 +206,20 @@ function fineRange(r, { def, snaps = [] } = {}) {
   };
   return r;
 }
+/** A settings slider with the DSP sliders' feel (fineRange: no jump on grab, Shift fine, the wheel a step,
+ * a double-click back to the default). */
+function fineSlider(r, def) { return typeof fineRange === 'function' ? fineRange(r, { def }) : r; }
+/** Its value label takes a typed number (typeIn), on the slider's steps and in its range. */
+function typeSlider(label, r, scale = 1) {
+  if (typeof typeIn !== 'function') return;
+  typeIn(label, n => {
+    const min = +r.min, max = +r.max, step = +r.step || 1;
+    const v = Math.round((Math.min(max, Math.max(min, n / scale)) - min) / step) * step + min;
+    r.value = +v.toFixed(6);
+    r.dispatchEvent(new Event('input', { bubbles: true }));
+    r.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
 /** A slider's value for a typed number: the number itself when the slider shows its own value, else the position whose
  * shown value comes closest (a slider showing words only: the number as a position). On the slider's steps, in range. */
 function typedPos(n, min, max, step, fmt) {

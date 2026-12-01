@@ -1096,7 +1096,9 @@ const App = {
     if (vol.style.display !== display) vol.style.display = display;
     const db = s.volumeDb ?? -20;
     const x = s.muted ? 0 : dbToX(db);
-    if (!this.volDrag) setSlider($('#b-volslider'), x);
+    const vs = $('#b-volslider');
+    if (!this.volDrag) setSlider(vs, x);
+    vs.setAttribute('aria-valuetext', s.muted ? T('靜音') : db <= -79.5 ? '−∞' : db.toFixed(1) + ' dB');
     setText($('#b-db'), mode === 'fixed' ? '0 dB' : s.muted ? T('靜音') : (db <= -79.5 ? '−∞' : (db === 0 ? '0' : '−' + Math.abs(db).toFixed(1)) + ' dB'));
     const mute = $('#b-mute');
     setIcon(mute, s.muted || db <= -79.5 ? 'mute' : db < -30 ? 'vollow' : 'vol');
@@ -1225,17 +1227,33 @@ const App = {
 
     const sendVol = throttle(() => Host.call('volume', { db: this.state.volumeDb, muted: this.state.muted }), 40);
     this.sendVolume = sendVol;
-    slider($('#b-volslider'), {
-      tip: x => x <= 0 ? '−∞' : xToDb(x).toFixed(1) + ' dB',
+    const volEl = $('#b-volslider');
+    slider(volEl, {
+      tip: x => x <= 0 ? '−∞' : (Math.round(xToDb(x) * 2) / 2).toFixed(1) + ' dB',
       start: () => { this.volDrag = true; },
       move: x => this.setVolume(x <= 0.001 ? -80 : xToDb(x), false),
-      end: () => { this.volDrag = false; },
+      end: () => { this.volDrag = false; this.renderVolume(); },
     });
+    // the wheel: 1 dB (Shift: 0.5); focused, the arrow keys 0.5 dB (Shift / Page: 3 dB), Home 0 dB, End silence
     $('#b-vol').addEventListener('wheel', e => {
       e.preventDefault();
       if (this.state.volumeMode === 'fixed') return;
-      this.setVolume((this.state.volumeDb ?? -20) + (e.deltaY < 0 ? 1 : -1), false);
+      const d = e.deltaY || e.deltaX;
+      if (!d) return;
+      this.setVolume((this.state.volumeDb ?? -20) + (d < 0 ? 1 : -1) * (e.shiftKey ? 0.5 : 1), false);
     }, { passive: false });
+    volEl.tabIndex = 0; volEl.setAttribute('role', 'slider'); volEl.setAttribute('aria-label', T('音量'));
+    volEl.addEventListener('keydown', e => {
+      const db = this.state.volumeDb ?? -20, big = e.shiftKey || /^Page/.test(e.key) ? 3 : 0.5;
+      const to = /^(ArrowUp|ArrowRight|PageUp)$/.test(e.key) ? db + big : /^(ArrowDown|ArrowLeft|PageDown)$/.test(e.key) ? db - big
+        : e.key === 'Home' ? 0 : e.key === 'End' ? -80 : null;
+      if (to == null || e.ctrlKey || e.metaKey || e.altKey || this.state.volumeMode === 'fixed') return;
+      e.preventDefault(); e.stopPropagation();   // not the player's own arrow keys (seek)
+      this.setVolume(to, false);
+    });
+    // the dB beside it takes a typed value (3 or −3: −3 dB)
+    const dbEl = $('#b-db');
+    if (dbEl && typeof typeIn === 'function') typeIn(dbEl, n => { if (this.state.volumeMode !== 'fixed') this.setVolume(-Math.abs(n), false); });
 
     for (const id of ['#b-seek', '#np-seek']) {
       slider($(id), {
@@ -1292,9 +1310,11 @@ const App = {
   },
 };
 
-/* volume curve: slider position is linear in dB over 60 dB, with a steeper tail to silence */
-function xToDb(x) { return x <= 0 ? -80 : x < 0.1 ? -60 - (0.1 - x) * 200 : (x - 1) * (60 / 0.9); }
-function dbToX(db) { return db <= -80 ? 0 : db < -60 ? 0.1 - (-60 - db) / 200 : 1 + db * 0.9 / 60; }
+/* volume curve: the range people use (0 to −30 dB) linear over the slider's right 88 %, twice the travel it had; −30 to
+ * −60 dB squeezed into the rest, the very left end silence (−∞). The wheel, the keys and a typed value still reach −80. */
+const VOL_KNEE = 0.12;
+function xToDb(x) { return x <= 0 ? -80 : x < VOL_KNEE ? -60 + x / VOL_KNEE * 30 : -30 + (x - VOL_KNEE) / (1 - VOL_KNEE) * 30; }
+function dbToX(db) { return db <= -79.5 ? 0 : db < -30 ? Math.max(0.004, (db + 60) / 30 * VOL_KNEE) : VOL_KNEE + (db + 30) / 30 * (1 - VOL_KNEE); }
 
 function scrollTop(el) {
   if (PageEffects.reduced('scroll')) { el.scrollTop = 0; return; }
@@ -1330,29 +1350,35 @@ function setSlider(el, x) {
   p[0].style.transform = `scaleX(${x})`;
   p[1].style.left = (x * 100) + '%';
 }
+/** The bar's sliders (volume, seek): a drag moves the knob from where it is (grabbed within 10 px: no jump; a click
+ * elsewhere: there first), Shift a tenth of the speed, and the hover tip shows the value under the pointer. */
 function slider(el, { start, move, end, tip }) {
   const tipEl = el.querySelector('.hover-tip');
   const at = e => { const r = el.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); };
-  el.addEventListener('pointermove', e => {
-    if (!tip || !tipEl) return;
-    const x = at(e);
-    tipEl.textContent = tip(x);
-    tipEl.style.left = (x * 100) + '%';
-  });
+  const showTip = x => { if (tip && tipEl) { tipEl.textContent = tip(x); tipEl.style.left = (x * 100) + '%'; } };
+  el.addEventListener('pointermove', e => { if (!el.classList.contains('drag')) showTip(at(e)); });
   el.addEventListener('pointerdown', e => {
     if (e.button !== 0) return;
     el.setPointerCapture(e.pointerId);
     el.classList.add('drag');
     start && start();
-    const x = at(e); setSlider(el, x); move && move(x);
-    const mv = ev => { const x = at(ev); setSlider(el, x); move && move(x); if (tip && tipEl) { tipEl.textContent = tip(x); tipEl.style.left = (x * 100) + '%'; } };
-    const up = ev => {
+    const r = el.getBoundingClientRect(), w = Math.max(1, r.width);
+    let x = el._x || 0, fine = e.shiftKey, bx = e.clientX, base;
+    if (Math.abs(e.clientX - (r.left + x * w)) > 10) x = at(e);
+    base = x;
+    setSlider(el, x); move && move(x); showTip(x);
+    const mv = ev => {
+      if (ev.shiftKey !== fine) { fine = ev.shiftKey; base = x; bx = ev.clientX; }
+      x = Math.max(0, Math.min(1, base + (ev.clientX - bx) / w * (fine ? 0.1 : 1)));
+      setSlider(el, x); move && move(x); showTip(x);
+    };
+    const up = () => {
       el.releasePointerCapture(e.pointerId);
       el.classList.remove('drag');
       el.removeEventListener('pointermove', mv);
       el.removeEventListener('pointerup', up);
       el.removeEventListener('pointercancel', up);
-      end && end(at(ev));
+      end && end(x);
     };
     el.addEventListener('pointermove', mv);
     el.addEventListener('pointerup', up);

@@ -198,3 +198,11 @@ dsp-stage-sw       | windows/wwwroot/dsp.js | nsw\.onclick = e => \{ e\.stopProp
 dsp-stage-view-css | windows/wwwroot/app.css | #dsp\.full \.dsp-miku > \.dsp-card:not\(\.stage-sel\) \{ display: none; \}
 dsp-stage-lit-css  | windows/wwwroot/app.css | \.dsp-chain\.big \.dsp-node\.dark \{ opacity: \.38; filter: grayscale\(1\);
 dsp-full-cols-css  | windows/wwwroot/app.css | #dsp\.full \.dsp-cols \{ display: flex;
+slider-vol-curve   | windows/wwwroot/core.js | const VOL_KNEE = 0\.12;
+slider-no-jump     | windows/wwwroot/core.js | if \(Math\.abs\(e\.clientX - \(r\.left \+ x \* w\)\) > 10\) x = at\(e\);
+slider-vol-type    | windows/wwwroot/core.js | typeIn\(dbEl, n =>
+slider-vol-keys    | windows/wwwroot/core.js | volEl\.addEventListener\('keydown'
+slider-range-hit   | windows/wwwroot/app.css | \.range::-webkit-slider-runnable-track \{ height: 4px;
+slider-bar-hit     | windows/wwwroot/app.css | \.slider::before \{ content: ""; position: absolute; left: 0; right: 0; top: -5px; bottom: -5px; \}
+slider-settings    | windows/wwwroot/settings.js | fineSlider\(h\('input', \{ class: 'range', type: 'range', min: 40, max: 200
+slider-font        | windows/wwwroot/fontscale.js | r = fineSlider\(r, 1\)
