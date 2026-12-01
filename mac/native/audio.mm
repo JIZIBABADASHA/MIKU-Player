@@ -380,6 +380,7 @@ struct Deck {
     std::atomic<bool> cancel{false}, eof{false};
     std::atomic<int> exitCode{-1};
     std::atomic<uint64_t> consumed{0};
+    int64_t tail = -1;   // IO thread: zeros still to send through the extension's stage after the end (-1: not counted yet)
     std::thread worker;
     pid_t pid = -1; int fd = -1;
     Deck(NSDictionary *m, double outputRate, double from) : params(m), id(str(text(m[@"id"]))), rate(outputRate), sourceRate(num(m[@"rate"])),
@@ -816,6 +817,16 @@ class Engine {
             Deck *n = queued.load(std::memory_order_acquire); bool took = false;
             while (n && n->ring.size()) if ((took = queued.compare_exchange_weak(n, nullptr))) break;   // a failed exchange reloads n
             if (took) { current.store(n, std::memory_order_release); d = n; continue; }
+            // the last track: the stage still holds its delay's worth of it; zeros push that out before the end
+            if (st) {
+                if (d->tail < 0) d->tail = stageLib.latency(st);
+                if (d->tail > 0) {
+                    const size_t z = std::min<size_t>(want - got, size_t(d->tail));
+                    std::fill(chunk, chunk + 2 * z, 0);
+                    write(done, z, d->rg); done += z; d->tail -= int64_t(z);
+                    continue;
+                }
+            }
             drained.store(true); break;
         }
         if (ov) ov->pos.store(ovPos, std::memory_order_relaxed);

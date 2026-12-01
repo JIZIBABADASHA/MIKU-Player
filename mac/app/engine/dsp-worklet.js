@@ -145,6 +145,7 @@ class MikuDsp extends AudioWorkletProcessor {
         this.configureStage();
         this.old = this.graph; this.graph = this.makeGraph(); this.fade = FADE;
       }
+      if (m.kernelExpect && this.st) this.st.expect(m.kernelExpect);
       if (m.kernel && this.st) this.st.setKernel(m.kernel.id, m.kernel.blob, m.kernel.error);
       if (m.stageReset) this.stReset = true;
       if (m.gain !== undefined) { this.target = Math.max(0, m.gain); if (m.instant) this.gain = this.target; }

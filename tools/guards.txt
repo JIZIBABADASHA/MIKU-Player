@@ -84,3 +84,6 @@ dsp-stage-M2       | mac/app/engine/dsp-worklet.js     | st\.process\(sl, sr
 dsp-stage-M3       | mac/app/engine/engine.js          | function heard\(d\)
 dsp-stage-ui-W     | windows/wwwroot/dsp.js            | dsp-ext
 dsp-stage-ui-M     | mac/app/wwwroot/dsp.js            | dsp-ext
+dsp-stage-tail-W   | windows/Audio/Engine.cs           | long HeardFrames\(
+dsp-stage-tail-M   | mac/native/audio.mm               | d->tail = stageLib\.latency
+dsp-stage-tail-M2  | mac/app/engine/engine.js          | function armDrain\(

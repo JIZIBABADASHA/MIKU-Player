@@ -857,7 +857,7 @@ public sealed class AudioEngine : IAudioEngine
         {
             // The DAC may have crossed a gapless boundary since the last 40 ms monitor tick.
             // Resume must reload the track that was actually audible when Pause was pressed.
-            var (aud, _) = c.SegmentAt(PlayedFrames());
+            var (aud, _) = c.SegmentAt(HeardFrames(c));
             FollowAudibleTrack(aud);
         }
         _pausedAt = Position;
@@ -957,7 +957,7 @@ public sealed class AudioEngine : IAudioEngine
             if (c != null && !_paused)
             {
                 // past a gapless boundary the monitor may not have caught up yet: reopen the track that is audible
-                var (aud, _) = c.SegmentAt(PlayedFrames());
+                var (aud, _) = c.SegmentAt(HeardFrames(c));
                 FollowAudibleTrack(aud);
             }
             t = Track; pos = SafePosition(); play = IsPlaying;
@@ -1093,6 +1093,10 @@ public sealed class AudioEngine : IAudioEngine
         return c.FramesOut;
     }
 
+    // An extension stage delays the sound (Dsp.Latency frames): what is heard now left the source that much earlier.
+    // The clock, the track change and the end follow it, so the end of the queue waits for the stage's tail to play.
+    long HeardFrames(PlaybackChain c) => Math.Max(0, PlayedFrames() - c.Dsp.Latency);
+
     public double Position
     {
         get
@@ -1100,8 +1104,7 @@ public sealed class AudioEngine : IAudioEngine
             if (_paused && _pausedAt.HasValue) return _pausedAt.Value;
             var c = _chain;
             if (c == null) return _pausedAt ?? _s.ResumePosition;
-            // an extension stage delays the sound (Dsp.Latency frames): what is heard now left the source that much earlier
-            long played = Math.Max(0, PlayedFrames() - c.Dsp.Latency);
+            long played = HeardFrames(c);
             var (aud, latest) = c.SegmentAt(played);
             if (latest != null && latest.FromSeek && latest.StartFrame > played && latest.Track != null) return latest.Offset;
             if (aud == null || aud.Track == null) return aud == null ? 0 : (Track?.Duration ?? 0);
@@ -1140,7 +1143,7 @@ public sealed class AudioEngine : IAudioEngine
         {
             long played = PlayedFrames();
             WatchExclusiveClock(played);
-            var (aud, _) = c.SegmentAt(played);
+            var (aud, _) = c.SegmentAt(Math.Max(0, played - c.Dsp.Latency));   // (HeardFrames)
             if (aud != null && !ReferenceEquals(aud, _lastAudible))
             {
                 _lastAudible = aud;

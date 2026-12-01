@@ -112,6 +112,7 @@ async function applyDsp(m) {
   stage.built = key;
   const send1 = st.irId && st.irId !== stage.workerIr && st.irId === stage.irId ? stage.irBytes : undefined;
   if (send1) stage.workerIr = st.irId;
+  dsp.port.postMessage({ kernelExpect: stage.seq + 1 });   // a kernel for older settings is dropped in the worklet too
   stage.worker.postMessage({ id: ++stage.seq, rate: ctx.sampleRate, settings: st.settings, hostEq: st.hostEq, irId: st.irId, irBytes: send1 });
 }
 function resetStage() { if (stage.on) dsp.port.postMessage({ stageReset: true }); }
@@ -144,13 +145,31 @@ function onEnded() {
     old.el.removeAttribute('src'); old.el.load(); old.src = null; old.id = null;
     nextReady = false;
     meta(n.meta);
-  } else {
-    wantPlay = false;
-    setContextRunning(false).catch(() => { });
-    reportStatus();
-    send({ e: 'ended' });
-  }
+  } else if (stage.on && stage.lat > 0 && ctx) {
+    // the last track: the stage still holds its delay's worth of it, which plays out (silence goes in) before the end
+    drain.left = stage.lat / ctx.sampleRate * 1000 + 40;
+    armDrain();
+  } else endNow();
 }
+function endNow() {
+  wantPlay = false;
+  setContextRunning(false).catch(() => { });
+  reportStatus();
+  send({ e: 'ended' });
+}
+// the end held back while the stage's delay plays out: a pause holds it, a resume plays the rest, a seek / load / stop
+// cancels it (a seek plays on from there)
+const drain = { timer: null, left: 0, at: 0 };
+function armDrain() {
+  drain.at = performance.now();
+  drain.timer = setTimeout(() => { drain.timer = null; drain.left = 0; endNow(); }, drain.left);
+}
+function holdDrain() {
+  if (!drain.timer) return;
+  clearTimeout(drain.timer); drain.timer = null;
+  drain.left = Math.max(0, drain.left - (performance.now() - drain.at));
+}
+function cancelDrain() { const was = !!drain.timer || drain.left > 0; clearTimeout(drain.timer); drain.timer = null; drain.left = 0; return was; }
 
 function waitFor(el, events, timeout) {
   return new Promise(resolve => {
@@ -254,16 +273,22 @@ ipc.on(async m => {
       case 'load': await load(m); break;
       case 'preload': await preload(m); break;
       case 'clearNext': clearNext(); break;
-      case 'pause': wantPlay = false; A().el.pause(); await setContextRunning(false); reportStatus(); break;
+      case 'pause': wantPlay = false; holdDrain(); A().el.pause(); await setContextRunning(false); reportStatus(); break;
       case 'resume':
         wantPlay = true;
         await ensure();
         if (!wantPlay || !A().src) break;
         await setContextRunning(true);
+        if (drain.left > 0) { if (!drain.timer) armDrain(); reportStatus(); break; }   // the held tail plays out
         if (wantPlay) await A().el.play();
         reportStatus(); break;
-      case 'seek': { const d = A(); if (d.src) { try { d.el.currentTime = Math.max(0, m.pos); d.from = Math.max(0, m.pos); } catch { } resetStage(); } if (B().src) clearNextIfStale(); break; }
-      case 'stop': ++loadSeq; wantPlay = false; for (const d of decks) { d.el.pause(); d.el.removeAttribute('src'); d.el.load(); d.src = null; d.id = null; } nextReady = false; await setContextRunning(false); reportStatus(); break;
+      case 'seek': {
+        const d = A(), tail = cancelDrain();
+        if (d.src) { try { d.el.currentTime = Math.max(0, m.pos); d.from = Math.max(0, m.pos); } catch { } resetStage(); }
+        if (tail && wantPlay && d.src) { await setContextRunning(true); d.el.play().catch(() => { }); }   // sought back from the end
+        if (B().src) clearNextIfStale(); break;
+      }
+      case 'stop': ++loadSeq; wantPlay = false; cancelDrain(); for (const d of decks) { d.el.pause(); d.el.removeAttribute('src'); d.el.load(); d.src = null; d.id = null; } nextReady = false; await setContextRunning(false); reportStatus(); break;
       case 'gain': await ensure(); dsp.port.postMessage({ gain: m.v, instant: !!m.instant }); break;
       case 'rg': await ensure(); A().gain.gain.setTargetAtTime(m.v, ctx.currentTime, 0.02); break;
       case 'dsp': await ensure(); stage.task = stage.task.catch(() => { }).then(() => applyDsp(m)); await stage.task; break;
@@ -289,7 +314,7 @@ let statusTimer = null;
 function reportStatus() {
   clearTimeout(statusTimer);
   const d = A();
-  const active = !!d.src && !d.el.paused && !d.el.ended;
+  const active = !!d.src && (!d.el.paused && !d.el.ended || !!drain.timer);   // (the stage's tail playing out counts)
   if (!active) { meter.l = 0; meter.r = 0; }
   send({
     e: 'status', id: d.id, pos: d.src ? heard(d) : 0, dur: d.src ? d.el.duration : 0,
