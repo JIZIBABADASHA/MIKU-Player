@@ -174,7 +174,7 @@ public sealed class PlaybackChain : IWaveProvider
         bool mixed = overlay != null && !Dop && !overlay.Done;
         if (mixed) overlay.Mix(work, frames, Rate);
         else if (overlay != null && overlay.Done) Overlay = null;
-        bool dither = (!Dsp.Bypassed || mixed) && (Format == SampleFormat.Int16 || Format == SampleFormat.Int24 || Format == SampleFormat.Int32Valid24);
+        bool dither = (!Dsp.Unchanged || mixed) && (Format == SampleFormat.Int16 || Format == SampleFormat.Int24 || Format == SampleFormat.Int32Valid24);
         Convert(work, frames, buffer, offset, dither);
         Interlocked.Add(ref _framesOut, frames);
         if (finished != null)

@@ -277,7 +277,8 @@ public sealed class DspProcessor : IDisposable
             {
                 _stage.SetHostEq(toStage ? DspGraph.EqBands(cfg).Select(b => new DspBand(
                     (b.Type ?? "PK").ToUpperInvariant() switch { "LS" => "LSC", "HS" => "HSC", var t => t }, b.Fc, b.Gain, b.Q)).ToList() : Array.Empty<DspBand>());
-                _stage.Bypass(cfg == null || !cfg.Enabled || cfg.Compare);
+                _stageBypass = cfg == null || !cfg.Enabled || cfg.Compare;
+                _stage.Bypass(_stageBypass);
             }
             catch (Exception e) { Log.Error("[dsp] the extension's stage", e); }
         }
@@ -300,6 +301,11 @@ public sealed class DspProcessor : IDisposable
 
     /// <summary>True when the last output buffer passed through the DSP unchanged.</summary>
     public bool Bypassed { get; private set; } = true;
+    /// <summary>True when the last output buffer's samples are the input's, bit for bit: bypassed, or only an extension
+    /// stage in bypass (its delay line) in the way. No dither then, so bit-perfect stays with De-Asspy installed.</summary>
+    public bool Unchanged { get; private set; } = true;
+    volatile bool _stageBypass;
+    int _bypFrames;   // audio thread: frames since the stage went into bypass (capped)
 
     public void Dispose()
     {
@@ -340,6 +346,11 @@ public sealed class DspProcessor : IDisposable
         double pl = 0, pr = 0;
         Bypassed = ForceBypass || (_stage == null && !_graph.Active && !_graph.Compare && _old == null && _gain == 1.0 && target == 1.0
                                    && _lim == 1.0 && _match == 1.0);
+        // The stage fades into its bypass over 10 ms: count its bypassed frames and call the output unchanged after 50 ms.
+        bool stageByp = _stageBypass;
+        Unchanged = Bypassed || (_stage != null && stageByp && _bypFrames >= _rate / 20 && !_graph.Active && !_graph.Compare && _old == null && _gain == 1.0
+                                 && target == 1.0 && _lim == 1.0 && _match == 1.0);
+        _bypFrames = stageByp ? Math.Min(_bypFrames + frames, _rate) : 0;
         if (Bypassed)
         {
             for (int i = 0; i < frames * 2; i += 2)
