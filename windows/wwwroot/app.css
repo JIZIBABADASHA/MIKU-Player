@@ -1809,11 +1809,42 @@ select.sel option { background: var(--surface-2); color: var(--text); }
 .dsp-status b::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; vertical-align: 1px; background: var(--text-3); }
 .dsp-status.on b::before { background: var(--teal); }
 .dsp-status span { flex: 1; min-width: 160px; }
-.dsp-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 0 10px 12px; }
-.chip.dsp-tile { height: 40px; border-radius: 12px; padding: 0 12px; gap: 10px; justify-content: flex-start; font-size: 13px; }
-.dsp-tile .switch { pointer-events: none; transform: scale(.8); margin-left: -4px; }
-.dsp-tile-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsp-card h3 { min-height: 24px; }
+/* the panel (dsp.js): the processing order, groups with a rail, cards that say whether they change the sound */
+.dsp-master-l { font-size: 13px; color: var(--text-2); }
+.dsp-lead { margin: -4px 12px 12px; font-size: 12.5px; color: var(--text-3); }
+.dsp-status .dsp-flow-t { flex: 1; min-width: 160px; font-size: 12.5px; color: var(--text-2); }
+.dsp-flow { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.dsp-step { height: 28px; padding: 0 12px; border-radius: 14px; border: 1px solid rgba(var(--teal-rgb), .45); background: rgba(var(--teal-rgb), .1); color: var(--text); font-size: 12.5px; display: inline-flex; align-items: center; white-space: nowrap; }
+button.dsp-step:hover { background: rgba(var(--teal-rgb), .2); }
+span.dsp-step { border-color: var(--line-2); background: transparent; color: var(--text-2); }
+.dsp-arrow { color: var(--text-3); font-size: 12px; }
+.dsp-status .dsp-flow span { flex: none; min-width: 0; }
+.dsp-group { position: relative; margin: 4px 10px 8px; padding-left: 12px; }
+.dsp-group::before { content: ""; position: absolute; left: 0; top: 4px; bottom: 12px; width: 2px; border-radius: 1px; background: rgba(var(--teal-rgb), .55); }
+.dsp-group .dsp-card { margin: 0 0 10px; }
+.dsp-ext.dsp-group { display: block; }
+.dsp-group-h { display: flex; align-items: center; gap: 10px; min-height: 30px; margin: 0 2px 8px; }
+.dsp-group-n { font-size: 12.5px; letter-spacing: .04em; color: var(--text-2); font-weight: 600; }
+.dsp-group-h small { font-size: 12px; }
+.dsp-card { border-left-width: 3px; }
+.dsp-card.s-on, .dsp-card.s-idle { border-left-color: var(--teal); }
+.dsp-card h3 { margin: 0; cursor: pointer; user-select: none; }
+.dsp-card.open h3 { margin-bottom: 10px; }
+.dsp-badge { flex: none; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 11.5px; font-weight: 600; display: inline-flex; align-items: center; background: rgba(var(--ink), .08); color: var(--text-3); }
+.s-on .dsp-badge { background: rgba(var(--teal-rgb), .16); color: var(--teal-2); }
+.s-idle .dsp-badge { background: color-mix(in srgb, var(--amber) 18%, transparent); color: var(--amber); }
+:root[data-mode="day"] .s-on .dsp-badge { color: color-mix(in srgb, var(--teal) 60%, #000); }
+:root[data-mode="day"] .s-idle .dsp-badge, :root[data-mode="day"] .dsp-why { color: color-mix(in srgb, var(--amber) 55%, #000); }
+.dsp-why { margin: 6px 0 0; font-size: 12.5px; color: var(--amber); }
+.dsp-sum { display: block; width: 100%; text-align: left; margin: 6px 0 0; padding: 0; background: none; border: 0; font-size: 12.5px; color: var(--text-2); cursor: pointer; }
+.dsp-sum:hover .dsp-more { color: var(--teal-2); }
+.dsp-more { color: var(--text-3); white-space: nowrap; }
+.dsp-chev { flex: none; width: 8px; height: 8px; margin: 0 4px; border-right: 1.5px solid var(--text-3); border-bottom: 1.5px solid var(--text-3); transform: rotate(45deg) translate(-2px, -2px); transition: transform .2s; }
+.dsp-card.open .dsp-chev { transform: rotate(-135deg) translate(-2px, -2px); }
+#dsp .dsp-card.off h3 > .dsp-chev { opacity: .5; }
+.dsp-card.flash { box-shadow: 0 0 0 2px rgba(var(--teal-rgb), .6); transition: box-shadow .3s; }
+.dsp-card .dsp-preamp { border-top: 0; margin-top: 0; padding-top: 5px; }
 #dsp .dsp-card.off { opacity: 1; }
 #dsp .dsp-card.off > :not(h3), #dsp .dsp-card.off h3 > :not(.switch) { opacity: .5; transition: opacity .3s; }
 .dsp-center { cursor: pointer; border-radius: 6px; }

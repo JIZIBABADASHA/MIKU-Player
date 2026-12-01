@@ -67,7 +67,11 @@ dsp-mono-M2     | mac/app/engine/dsp-worklet.js     | if \(g\.mono\)
 dsp-mono-ui-W   | windows/wwwroot/dsp.js            | cfg\.mono
 dsp-mono-ui-M   | mac/app/wwwroot/dsp.js            | cfg\.mono
 dsp-panel-status-W | windows/wwwroot/dsp.js            | dsp-status
-dsp-panel-tiles-W  | windows/wwwroot/dsp.js            | dsp-tiles
+dsp-panel-flow-W   | windows/wwwroot/dsp.js            | dsp-flow
+dsp-panel-badge-W  | windows/wwwroot/dsp.js            | dsp-badge
+dsp-panel-why-W    | windows/wwwroot/dsp.js            | dsp-why
+dsp-panel-group-W  | windows/wwwroot/dsp.js            | MIKU 基本 DSP
+dsp-panel-v2-ext   | Extensions/De-Asspy/web/prodsp.js | ui\.v >= 2
 dsp-panel-list-W   | windows/wwwroot/dsp.js            | bandTable\(\)
 dsp-panel-ab-W     | windows/wwwroot/dsp.js            | compare: true \}\)
 dsp-fx-W           | windows/Audio/Dsp.cs              | if \(Swap\)

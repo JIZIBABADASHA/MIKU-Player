@@ -86,22 +86,54 @@ const Dsp = {
   set(fn, on) { fn(this.cfg); if (on) this.cfg.enabled = true; this.push(); this.render(); },
   edited() { this.cfg.presetName = ''; this.push(); this.graphSoon(); this.markPreset(); },
 
-  /** The effects working now, by name. */
-  active() {
+  /** The panel's version for modules: 2 = cards take { key, summary, idle }, active() may give { key, text }, ui.head. */
+  v: 2,
+  /** The cards unfolded (by key), kept between visits. */
+  open: new Set((() => { try { return JSON.parse(localStorage.getItem('miku.dsp.open') || '[]'); } catch { return []; } })()),
+  setOpen(key, on) {
+    if (on) this.open.add(key); else this.open.delete(key);
+    try { localStorage.setItem('miku.dsp.open', JSON.stringify([...this.open])); } catch { }
+  },
+  toggleOpen(key) { this.setOpen(key, !this.open.has(key)); this.render(); },
+  /** A step of the processing order: its card unfolded and brought into view. */
+  jump(key) {
+    this.setOpen(key, true); this.render();
+    const el = [...$('#dsp-body').querySelectorAll('.dsp-card')].find(x => x.dataset.key === key);
+    if (el) { el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 900); }
+  },
+
+  /** The channel tools that change the sound now, by name. */
+  chItems() {
     const c = this.cfg, r = [];
-    if (c.eqOn && c.bands.some(b => b.on && !isIdentity(b))) r.push(c.presetName ? 'EQ · ' + c.presetName : 'EQ');
-    if (c.loudnessOn && (c.loudness ?? 50) > 0) r.push(T('響度補償'));
-    if (c.crossfeed && c.crossfeed.on) r.push('Crossfeed');
     if (c.mono) r.push(T('單聲道'));
     else if (Math.abs((c.width ?? 100) - 100) > 0.5) r.push(T`寬度 ${Math.round(c.width)}%`);
     if (c.swap) r.push(T('左右互換'));
-    if ((c.delayL || 0) > 0.01 || (c.delayR || 0) > 0.01) r.push(T('聲道延遲'));
     if (Math.abs(c.balance || 0) >= 0.005) r.push(T('平衡'));
     if (c.invert) r.push(T('極性反轉'));
-    if (c.eqOn && !c.autoPreamp && Math.abs(c.preampDb || 0) >= 0.05) r.push(T`前級 ${(c.preampDb).toFixed(1)} dB`);
-    if (c.limiter) r.push(T('限制器'));
-    // a module's stage (MikuExt dspPanel)
-    for (const [id, m] of Object.entries(MikuExt.dsp)) if (m.active) try { r.push(...(m.active() || [])); } catch (e) { console.error('[ext] dsp', id, e); }
+    if ((c.delayL || 0) > 0.01 || (c.delayR || 0) > 0.01) r.push(T('聲道延遲'));
+    return r;
+  },
+  /** What changes the sound now, in the order the engine runs it (Dsp.cs DspGraph.Process, then a module's stage, the
+   * volume with the clipping protection, the limiter): [{ text, key }], key = the card a step opens. */
+  chain() {
+    const c = this.cfg, r = [], daphne = (App.settings.audioCore || 'miku') === 'daphne';
+    const bands = c.eqOn ? c.bands.filter(b => b.on && !isIdentity(b)) : [];
+    const boost = eqMaxDb(c), pre = c.preampDb || 0;
+    // Daphne never lets its EQ clip: a manual preamp above its automatic one is lowered to it (stages.cpp make_peq_params)
+    const forced = daphne && c.eqOn && !c.autoPreamp && boost >= 0.05 && pre > -boost;
+    if (c.eqOn && !c.autoPreamp && !forced && Math.abs(pre) >= 0.05) r.push({ key: 'preamp', text: T`前級 ${pre.toFixed(1)} dB` });
+    if (bands.length) r.push({ key: 'eq', text: (c.presetName ? 'EQ · ' + c.presetName : T`EQ ${bands.length} 段`) + (boost >= 0.05 ? T`（最大 +${boost.toFixed(1)} dB）` : '') });
+    if (c.loudnessOn && (c.loudness ?? 50) > 0) r.push({ key: 'loud', text: T('響度補償') });
+    if (c.crossfeed && c.crossfeed.on) r.push({ key: 'cf', text: 'Crossfeed' });
+    for (const t of this.chItems()) r.push({ key: 'ch', text: t });
+    // a module's stage (MikuExt dspPanel): names, or (Dsp.v 2) { text, key }
+    for (const [id, m] of Object.entries(MikuExt.dsp)) if (m.active) try { for (const x of m.active() || []) r.push(typeof x === 'string' ? { text: x } : x); } catch (e) { console.error('[ext] dsp', id, e); }
+    // the clipping protection works on the volume: only when the volume leaves too little room (autoPreampText)
+    const st = App.state, vol = st.volumeMode === 'digital' && !st.muted ? (st.volumeDb ?? 0) : 0;
+    const cut = forced ? boost : c.autoPreamp && (c.eqOn || c.loudnessOn) && boost >= 0.05 ? boost + 0.1 + vol : 0;
+    if (cut >= 0.05) r.push({ key: 'preamp', text: T`防削波 −${cut.toFixed(1)} dB` });
+    if (vol <= -0.05) r.push({ text: T`音量 ${vol.toFixed(1)} dB` });
+    if (c.limiter) r.push({ key: 'lim', text: T('限制器') });
     return r;
   },
 
@@ -116,17 +148,22 @@ const Dsp = {
     master.onclick = () => this.set(c => { c.enabled = !c.enabled; });
     body.textContent = '';
 
-    /* ── what is happening now ── */
-    const act = this.active(), dop = App.state.signal && App.state.signal.dop;
-    const st = h('div', { class: 'dsp-status' + (cfg.enabled && !dop ? ' on' : '') });
+    /* ── what is changing the sound now, in the order it is processed (a step opens its card) ── */
+    const dop = App.state.signal && App.state.signal.dop, live = !!cfg.enabled && !dop;
+    let ml = $('#dsp-master-l');
+    if (!ml) { ml = h('span', { id: 'dsp-master-l', class: 'dsp-master-l' }); master.before(ml); }
+    setText(ml, T('總開關'));
+    body.append(h('div', { class: 'dsp-lead' }, T('總開關關閉時，下面所有效果都不作用（各自的開關狀態會保留）。')));
+    const chain = live ? this.chain() : [];
+    const st = h('div', { class: 'dsp-status' + (live ? ' on' : '') });
     if (dop) st.append(h('b', null, T('DSP 不作用')), h('span', null, T('目前以 DoP 輸出原生 DSD，DSP 不會作用在這首曲目。')));
     else if (!cfg.enabled) st.append(h('b', null, T('DSP 已關閉')), h('span', null, T('聲音不經處理，原樣送出。')),
       h('button', { class: 'btn small primary', onclick: () => this.set(c => { c.enabled = true; }) }, T('開啟')));
-    else if (!act.length) st.append(h('b', null, T('DSP 已開啟')), h('span', null, T('目前沒有任何效果在作用，聲音和原本一樣。')));
-    else st.append(h('b', null, T('處理中')), h('span', null, act.join('、')));
+    else if (!chain.length) st.append(h('b', null, T('DSP 已開啟')), h('span', null, T('目前沒有任何效果在作用，聲音和原本一樣。')));
+    else st.append(h('span', { class: 'dsp-flow-t' }, T('現在真的在改變聲音的（依處理順序，點一下跳到該項）')));
     // hold to hear the sound without DSP at the processed sound's loudness (compare: never saved; the engine fades between
     // the two, so no click); released, or the pointer lost: back
-    if (cfg.enabled && !dop) {
+    if (live) {
       const ab = h('button', { class: 'btn small dsp-ab', title: T('按住時暫時關掉所有效果，放開就回來') }, T('按住聽原音'));
       let held = false;
       const down = e => { e.preventDefault(); if (held) return; held = true; ab.classList.add('on'); st.classList.add('ab'); Host.call('dsp', { ...this.cfg, compare: true }); };
@@ -138,22 +175,42 @@ const Dsp = {
       ab.onblur = up;
       st.append(ab);
     }
+    if (chain.length) {
+      const flow = h('div', { class: 'dsp-flow' });
+      chain.forEach((x, i) => {
+        if (i) flow.append(h('span', { class: 'dsp-arrow', 'aria-hidden': 'true' }, '→'));
+        flow.append(x.key ? h('button', { class: 'dsp-step', onclick: () => this.jump(x.key) }, x.text) : h('span', { class: 'dsp-step' }, x.text));
+      });
+      st.append(flow);
+    }
     body.append(st);
 
-    /* ── a switch per effect ── */
-    const tile = (name, on, toggle, hint) => h('button', { class: 'chip dsp-tile' + (on ? ' on' : ''), title: hint, 'aria-pressed': on ? 'true' : 'false', onclick: () => this.set(toggle, !on) },
-      h('span', { class: 'switch' + (on ? ' on' : '') }), h('span', { class: 'dsp-tile-n' }, name));
-    body.append(h('div', { class: 'dsp-tiles' },
-      tile(T('等化器'), !!cfg.eqOn, c => { c.eqOn = !c.eqOn; }),
-      tile(T('響度補償'), !!cfg.loudnessOn, c => { c.loudnessOn = !c.loudnessOn; }, T('小聲聽時補一點低音和高音')),
-      tile('Crossfeed', !!cfg.crossfeed.on, c => { c.crossfeed.on = !c.crossfeed.on; }, T('模擬喇叭聆聽，減輕耳機的極端左右分離')),
-      tile(T('單聲道'), !!cfg.mono, c => { c.mono = !c.mono; }, T('把左右聲道混成單聲道，兩耳聽到相同的聲音')),
-      tile(T('左右互換'), !!cfg.swap, c => { c.swap = !c.swap; }, T('左右聲道對調')),
-      tile(T('限制器'), !!cfg.limiter, c => { c.limiter = !c.limiter; }, T('太大聲時柔和壓下，不會爆音'))));
-
-    const card = (on, title, sw, ...kids) => h('section', { class: 'dsp-card' + (on ? '' : ' off') }, h('h3', null, title, h('span', { class: 'grow' }), sw), ...kids);
+    /**
+     * A card: its name, what it is doing (作用中 / 沒有作用 and why / 關閉), its switch. Folded it shows one line of what
+     * it does; a click on its head unfolds the controls (remembered). The last of `kids` may be { key, summary, idle }
+     * (Dsp.v ≥ 2): idle = why an effect that is on changes nothing.
+     */
+    const card = (on, title, sw, ...kids) => {
+      let o = {};
+      kids = kids.filter(k => { if (k && typeof k === 'object' && !(k instanceof Node)) { o = k; return false; } return k != null && k !== false; });
+      const swOn = sw ? sw.classList.contains('on') : null;
+      const key = o.key || (typeof title === 'string' ? title : title.textContent.trim());
+      const state = swOn === false ? 'off' : !live ? 'paused' : o.idle ? 'idle' : on ? 'on' : 'none';
+      const isOpen = this.open.has(key);
+      const badge = h('span', { class: 'dsp-badge' }, { off: T('關閉', 'off'), paused: T('總開關已關'), idle: T('沒有作用'), on: T('作用中'), none: T('沒有改變') }[state]);
+      const head = h('h3', null, title, badge, h('span', { class: 'grow' }), h('span', { class: 'dsp-chev', 'aria-hidden': 'true' }), sw);
+      head.onclick = e => { if (!e.target.closest('.switch, button, a, select, input, label')) this.toggleOpen(key); };
+      // turned on: unfolded, to set it
+      if (sw && swOn === false) { const f = sw.onclick; sw.onclick = e => { this.setOpen(key, true); if (f) f.call(sw, e); }; }
+      const el = h('section', { class: `dsp-card s-${state}` + (swOn === false || state === 'paused' ? ' off' : '') + (isOpen ? ' open' : ''), 'data-key': key }, head);
+      if (state === 'idle') el.append(h('div', { class: 'dsp-why' }, o.idle));
+      if (isOpen) el.append(...kids);
+      else if (state !== 'off') el.append(h('button', { class: 'dsp-sum', onclick: () => this.toggleOpen(key) }, o.summary ? o.summary + ' ' : '', h('span', { class: 'dsp-more' }, T('（展開編輯 ▾）'))));
+      return el;
+    };
     const sw = (on, toggle, title) => h('span', { class: 'switch' + (on ? ' on' : ''), title, onclick: () => this.set(toggle, !on) });
-    const live = !!cfg.enabled;
+    const group = (label, ...kids) => h('div', { class: 'dsp-group' }, h('div', { class: 'dsp-group-h' }, h('span', { class: 'dsp-group-n' }, label)), ...kids);
+    const mikuCards = [];
 
     /* ── EQ ── */
     const allPresets = [...BUILTIN_PRESETS.map(p => ({ name: p.name, builtin: true, preampDb: 0, bands: p.bands.map(([type, fc, gain, q]) => ({ on: true, type, fc, gain, q })) })), ...(App.settings.presets || [])];
@@ -189,21 +246,35 @@ const Dsp = {
     if (!cfg.bands.length) eqKids.push(h('div', { class: 'dsp-hint' }, T('沒有頻段。按「新增頻段」或選一個預設。')));
     else if (this.list) eqKids.push(this.bandTable());
     else eqKids.push(this.bandEditor());
-
-    // preamp: automatic (lowers the volume ceiling as needed) or a fixed value
-    const preamp = h('input', { class: 'range', type: 'range', min: -24, max: 6, step: 0.1, value: cfg.preampDb || 0, disabled: cfg.autoPreamp });
-    const preampVal = h('span', { class: 'v num' }, cfg.autoPreamp ? autoPreampText(cfg) : `${(cfg.preampDb || 0).toFixed(1)} dB`);
-    preamp.oninput = () => { cfg.preampDb = +preamp.value; preampVal.textContent = `${cfg.preampDb.toFixed(1)} dB`; this.push(); this.graphSoon(); };
-    this.preampVal = preampVal;
-    eqKids.push(h('div', { class: 'dsp-row dsp-preamp' }, h('span', { class: 'dsp-lbl', title: T('自動前級增益（防止削波）') }, T('前級增益')),
-      seg([['auto', T('自動防削波')], ['man', T('手動')]], cfg.autoPreamp ? 'auto' : 'man', v => this.set(c => { c.autoPreamp = v === 'auto'; })),
-      preamp, preampVal));
     eqKids.push(h('div', { class: 'dsp-row dsp-actions' },
       h('button', { class: 'btn small', html: icon('check') + T('儲存預設'), onclick: () => this.savePreset() }),
       h('button', { class: 'btn small ghost', html: icon('import') + T('匯入 / 匯出文字'), title: T('Equalizer APO / AutoEq 格式'), onclick: () => this.importText() }),
       h('span', { class: 'grow' }),
       h('button', { class: 'btn small ghost', onclick: () => this.set(c => { c.bands = defaultBands(); c.presetName = ''; c.preampDb = 0; this.sel = 0; }) }, T('重設'))));
-    body.append(card(live && cfg.eqOn, T('參數等化器'), sw(!!cfg.eqOn, c => { c.eqOn = !c.eqOn; }, T('啟用 EQ')), ...eqKids));
+    const eqBands = cfg.bands.filter(b => b.on && !isIdentity(b));
+    const bandTxt = b => ['LP', 'HP'].includes(normType(b.type)) ? `${normType(b.type)} ${fmtHz(b.fc)}` : `${fmtHz(b.fc)} ${b.gain > 0 ? '+' : ''}${+(+b.gain).toFixed(1)} dB`;
+    const eqSum = (cfg.presetName ? cfg.presetName + ' · ' : '') + eqBands.slice(0, 4).map(bandTxt).join(' · ') + (eqBands.length > 4 ? ' …' : '');
+    mikuCards.push(card(live && cfg.eqOn && eqBands.length > 0, T('參數等化器'), sw(!!cfg.eqOn, c => { c.eqOn = !c.eqOn; }, T('啟用 EQ')), ...eqKids,
+      { key: 'eq', summary: eqSum, idle: cfg.eqOn && !eqBands.length ? T('所有頻段都是 0 dB，聲音和原本一樣。') : '' }));
+
+    /* ── preamp: automatic (lowers the volume ceiling as needed) or a fixed value ── */
+    const boost = eqMaxDb(cfg), daphne = (App.settings.audioCore || 'miku') === 'daphne', pre = cfg.preampDb || 0;
+    const preamp = h('input', { class: 'range', type: 'range', min: -24, max: 6, step: 0.1, value: pre, disabled: cfg.autoPreamp });
+    const preampVal = h('span', { class: 'v num' }, cfg.autoPreamp ? autoPreampText(cfg) : `${pre.toFixed(1)} dB`);
+    preamp.oninput = () => { cfg.preampDb = +preamp.value; preampVal.textContent = `${cfg.preampDb.toFixed(1)} dB`; this.push(); this.graphSoon(); };
+    preamp.onchange = () => this.render();
+    this.preampVal = preampVal;
+    let preIdle = '';
+    if (cfg.autoPreamp ? !cfg.eqOn && !cfg.loudnessOn : !cfg.eqOn) preIdle = T('等化器關著，前級增益不作用。');
+    else if (cfg.autoPreamp) { if (boost < 0.05) preIdle = T('EQ 沒有提升任何頻率，不需要降音量。'); }
+    else if (daphne && boost >= 0.05 && pre > -boost) preIdle = T`Daphne 核心一定防削波，實際仍會降 −${boost.toFixed(1)} dB；手動只能設得更低。`;
+    else if (Math.abs(pre) < 0.05) preIdle = boost >= 0.05 ? T`最大增益 +${boost.toFixed(1)} dB，可能削波；建議設 −${boost.toFixed(1)} dB 或改用自動。` : T('0 dB，不改變音量。');
+    mikuCards.push(card(!preIdle, cfg.autoPreamp ? T('前級增益：自動防削波') : T`前級增益：手動 ${pre.toFixed(1)} dB`, null,
+      h('div', { class: 'dsp-row dsp-preamp' },
+        seg([['auto', T('自動防削波')], ['man', T('手動')]], cfg.autoPreamp ? 'auto' : 'man', v => this.set(c => { c.autoPreamp = v === 'auto'; })),
+        preamp, preampVal),
+      h('div', { class: 'dsp-hint' }, T('EQ 提升的頻率可能讓聲音超過最大音量（削波）。自動：只在音量不夠空間時才壓低；手動：固定降低。')),
+      { key: 'preamp', summary: cfg.autoPreamp ? autoPreampText(cfg) : `${pre.toFixed(1)} dB`, idle: preIdle }));
 
     /** label | slider | value; a change redraws the panel when the slider is let go (the summary line follows). */
     const slide = (label, min, max, step, val, fmt, set, title) => {
@@ -215,9 +286,25 @@ const Dsp = {
     };
 
     /* ── loudness ── */
+    const loud = cfg.loudness ?? 50;
     const loudKids = [h('div', { class: 'dsp-hint', style: { marginTop: 0 } }, T('小聲聽的時候，人耳對低音和高音比較不敏感。打開後補一點回來，聲音比較飽滿；音量越小可以調越強。'))];
-    if (cfg.loudnessOn) loudKids.push(slide(T('強度'), 0, 100, 1, cfg.loudness ?? 50, v => `${Math.round(v)}%`, v => cfg.loudness = v, T('100% = 低音 +8 dB、高音 +4 dB')));
-    body.append(card(live && cfg.loudnessOn, T('響度補償'), sw(!!cfg.loudnessOn, c => { c.loudnessOn = !c.loudnessOn; }), ...loudKids));
+    if (cfg.loudnessOn) loudKids.push(slide(T('強度'), 0, 100, 1, loud, v => `${Math.round(v)}%`, v => cfg.loudness = v, T('100% = 低音 +8 dB、高音 +4 dB')));
+    mikuCards.push(card(live && cfg.loudnessOn && loud > 0, T('響度補償'), sw(!!cfg.loudnessOn, c => { c.loudnessOn = !c.loudnessOn; }), ...loudKids,
+      { key: 'loud', summary: T`強度 ${Math.round(loud)}%`, idle: cfg.loudnessOn && loud <= 0 ? T('強度 0%，聲音不變。') : '' }));
+
+    /* ── crossfeed ── */
+    const cf = cfg.crossfeed;
+    const cfKids = [h('div', { class: 'dsp-hint', style: { marginTop: 0 } }, T('模擬喇叭聆聽，減輕耳機的極端左右分離'))];
+    if (cf.on) {
+      const pc = h('div', { class: 'chips', style: { margin: '8px 0 4px' } });
+      CROSSFEED_PRESETS.forEach(([n, fc, feed]) => pc.append(h('button', { class: 'chip' + (cf.fc === fc && cf.feed === feed ? ' on' : ''), onclick: () => this.set(c => { c.crossfeed.fc = fc; c.crossfeed.feed = feed; }, true) }, n)));
+      cfKids.push(pc);
+      cfKids.push(slide(T('截止頻率'), 300, 2000, 10, cf.fc, v => `${v} Hz`, v => cf.fc = v));
+      cfKids.push(slide(T('交叉量'), 1, 15, 0.5, cf.feed, v => `${(+v).toFixed(1)} dB`, v => cf.feed = v));
+    }
+    const cfPreset = CROSSFEED_PRESETS.find(([, fc, feed]) => cf.fc === fc && cf.feed === feed);
+    mikuCards.push(card(live && cf.on, 'Crossfeed', sw(!!cf.on, c => { c.crossfeed.on = !c.crossfeed.on; }), ...cfKids,
+      { key: 'cf', summary: (cfPreset ? cfPreset[0] + ' · ' : '') + `${cf.fc} Hz · ${(+cf.feed).toFixed(1)} dB` }));
 
     /* ── channels: balance, width, mono, swap, polarity, delay ── */
     const balTxt = v => Math.abs(v) < 0.005 ? T('置中') : (v < 0 ? T`左 ${Math.round(-v * 100)}` : T`右 ${Math.round(v * 100)}`);
@@ -233,7 +320,8 @@ const Dsp = {
     const width = slide(T('立體聲寬度'), 0, 200, 5, cfg.width ?? 100, v => +v === 100 ? T('原始') : `${Math.round(v)}%`, v => { cfg.width = v; if (v !== 100) cfg.enabled = true; }, T('0% 是單聲道，100% 是原本的寬度，超過 100% 更寬'));
     if (cfg.mono) { width.classList.add('dsp-dim'); width.title = T('單聲道開著時不作用'); }
     const ms = v => `${(+v).toFixed(1)} ms`;
-    body.append(card(live, T('聲道'), null,
+    const chNow = this.chItems();
+    mikuCards.push(card(live && chNow.length > 0, chNow.length ? T`聲道：${chNow.join('、')}` : T('聲道'), null,
       h('div', { class: 'dsp-row' }, h('span', { class: 'dsp-lbl' }, T('左右平衡')), bal, balV),
       width,
       opt(T('單聲道'), T('左右混成一個聲道，適合只戴一耳或單顆喇叭'), !!cfg.mono, c => { c.mono = !c.mono; }),
@@ -241,28 +329,17 @@ const Dsp = {
       opt(T('極性反轉'), T('把波形上下翻轉。一般不需要，只有錄音極性相反時才用。'), !!cfg.invert, c => { c.invert = !c.invert; }),
       h('div', { class: 'dsp-sub' }, T('聲道延遲'), h('small', { class: 'muted' }, T('離你比較近的那顆喇叭加一點延遲。1 ms 大約是 34 公分。'))),
       slide(T('左聲道'), 0, 20, 0.1, cfg.delayL || 0, ms, v => { cfg.delayL = v; if (v) cfg.enabled = true; }),
-      slide(T('右聲道'), 0, 20, 0.1, cfg.delayR || 0, ms, v => { cfg.delayR = v; if (v) cfg.enabled = true; })));
+      slide(T('右聲道'), 0, 20, 0.1, cfg.delayR || 0, ms, v => { cfg.delayR = v; if (v) cfg.enabled = true; }),
+      { key: 'ch', summary: T('平衡、寬度、單聲道、互換、極性、延遲') }));
 
-    /* ── crossfeed ── */
-    const cf = cfg.crossfeed;
-    const cfKids = [h('div', { class: 'dsp-hint', style: { marginTop: 0 } }, T('模擬喇叭聆聽，減輕耳機的極端左右分離'))];
-    if (cf.on) {
-      const pc = h('div', { class: 'chips', style: { margin: '8px 0 4px' } });
-      CROSSFEED_PRESETS.forEach(([n, fc, feed]) => pc.append(h('button', { class: 'chip' + (cf.fc === fc && cf.feed === feed ? ' on' : ''), onclick: () => this.set(c => { c.crossfeed.fc = fc; c.crossfeed.feed = feed; }, true) }, n)));
-      cfKids.push(pc);
-      const kv = (label, min, max, step, val, fmt, set) => {
-        const r = h('input', { class: 'range', type: 'range', min, max, step, value: val });
-        const v = h('span', { class: 'v num' }, fmt(val));
-        r.oninput = () => { set(+r.value); v.textContent = fmt(+r.value); this.push(); };
-        r.onchange = () => this.render();
-        return h('div', { class: 'dsp-row' }, h('span', { class: 'dsp-lbl' }, label), r, v);
-      };
-      cfKids.push(kv(T('截止頻率'), 300, 2000, 10, cf.fc, v => `${v} Hz`, v => cf.fc = v));
-      cfKids.push(kv(T('交叉量'), 1, 15, 0.5, cf.feed, v => `${(+v).toFixed(1)} dB`, v => cf.feed = v));
-    }
-    body.append(card(live && cf.on, 'Crossfeed', sw(!!cf.on, c => { c.crossfeed.on = !c.crossfeed.on; }), ...cfKids));
+    /* ── limiter ── */
+    mikuCards.push(card(live && cfg.limiter, T('限制器'), sw(!!cfg.limiter, c => { c.limiter = !c.limiter; }),
+      h('div', { class: 'dsp-hint', style: { marginTop: 0 } }, T('聲音快要超過最大音量時，柔和地壓下來，不會出現劈啪的爆音。平常聽不出差別。')),
+      { key: 'lim', summary: T('只在快要削波時才作用') }));
+    body.append(group(T('MIKU 基本 DSP'), ...mikuCards));
 
-    /* ── a module's stage: after the channel tools, before the volume and the limiter (MikuExt dspPanel) ── */
+    /* ── a module's stage, a group of its own (MikuExt dspPanel). It runs after the channel tools, before the volume and
+     * the limiter; the processing order line above says so. ── */
     const mods = Object.entries(MikuExt.dsp);
     if (mods.length) {
       // a module's sliders call its own set (it sends its own settings); let go, the panel is drawn again
@@ -274,16 +351,14 @@ const Dsp = {
         return h('div', { class: 'dsp-row' }, h('span', { class: 'dsp-lbl', title }, label), r, v);
       };
       const msw = (on, toggle, title) => h('span', { class: 'switch' + (on ? ' on' : ''), title, onclick: () => { toggle(!on); this.render(); } });
+      // the group's head: its name, a note (its delay), its own master switch
+      const ghead = (label, note, swEl) => h('div', { class: 'dsp-group-h' }, h('span', { class: 'dsp-group-n' }, label), note ? h('small', { class: 'muted' }, note) : null, h('span', { class: 'grow' }), swEl || null);
       for (const [id, m] of mods) {
-        const box = h('div', { class: 'dsp-ext', 'data-ext': id });
-        try { m.draw(box, { card, sw: msw, slide: mslide, live, redraw: () => this.render() }); } catch (e) { console.error('[ext] dsp', id, e); }
+        const box = h('div', { class: 'dsp-ext dsp-group', 'data-ext': id });
+        try { m.draw(box, { v: this.v, card, sw: msw, slide: mslide, head: ghead, live, redraw: () => this.render() }); } catch (e) { console.error('[ext] dsp', id, e); }
         body.append(box);
       }
     }
-
-    /* ── limiter ── */
-    body.append(card(live && cfg.limiter, T('限制器'), sw(!!cfg.limiter, c => { c.limiter = !c.limiter; }),
-      h('div', { class: 'dsp-hint', style: { marginTop: 0 } }, T('聲音快要超過最大音量時，柔和地壓下來，不會出現劈啪的爆音。平常聽不出差別。'))));
 
     // no module with a stage: where the heavier tools come from
     if (!mods.length) body.append(h('div', { class: 'dsp-foot' }, T('線性相位 EQ、IR 摺積、分聲道 EQ 和多頻段壓縮在「De-Asspy」擴充套件裡。'),
