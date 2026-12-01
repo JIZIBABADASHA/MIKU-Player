@@ -1810,7 +1810,7 @@ select.sel option { background: var(--surface-2); color: var(--text); }
 .geq-track:hover .geq-thumb, .geq-track.drag .geq-thumb, .geq-track:focus-visible .geq-thumb { box-shadow: 0 0 0 5px rgba(var(--teal-rgb), .35), 0 2px 6px rgba(0, 0, 0, .3); }
 .geq-track:focus-visible::before { background: rgba(var(--teal-rgb), .35); }
 .geq-curve { position: absolute; left: 28px; top: 18px; width: calc(100% - 28px); height: var(--geq-h); pointer-events: none; overflow: visible; }
-.geq-curve path { fill: none; stroke: rgba(var(--teal-rgb), .55); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.geq-curve path { fill: none; stroke: rgba(var(--teal-rgb), .55); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .geq-curve .geq-zero-l { stroke: rgba(var(--ink), .1); stroke-dasharray: 3 4; }
 .geq-scale { position: absolute; left: 0; top: 18px; width: 22px; height: var(--geq-h); display: flex; flex-direction: column; justify-content: space-between; font-size: 10px; color: var(--text-3); text-align: right; }
 .geq-scale span { height: 0; line-height: 0; }

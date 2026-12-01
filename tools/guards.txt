@@ -188,3 +188,5 @@ dsp-fine-full      | windows/wwwroot/app.css | #dsp\.full \{ left: 10px; width: 
 dsp-fine-desc      | windows/wwwroot/dsp.js | class: 'dsp-hint dsp-desc'
 dsp-daphne-room    | windows/wwwroot/dsp.js | function daphneCut\(cfg\) \{ return Math\.max\(0, eqMaxDb\(cfg\) - volRoom\(\)\); \}
 adv-dsp-recheck-keep | De-Asspy/web/prodsp.js | an edit not sent yet is not put back
+dsp-fine-curve     | windows/wwwroot/dsp.js | const N = 96, x = \[\], y = \[\];
+dsp-fine-curve-raf | windows/wwwroot/dsp.js | if \(!curveRaf\) curveRaf = requestAnimationFrame

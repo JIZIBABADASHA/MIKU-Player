@@ -702,15 +702,26 @@ const Dsp = {
     svg.setAttribute('viewBox', '0 0 150 100'); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('class', 'geq-curve'); svg.setAttribute('aria-hidden', 'true');
     zero.setAttribute('d', 'M0 50H150'); zero.setAttribute('class', 'geq-zero-l');
     svg.append(zero, path);
-    const drawCurve = () => {
+    const drawNow = () => {
       const bands = isGraphic(cfg.bands) ? cfg.bands : geqBands(gains), L = Math.log(GEQ[14] / GEQ[0]);
-      let d = '';
-      for (let k = 0; k <= 60; k++) {
-        const x = k / 60 * 150, f = GEQ[0] * Math.exp(((x / 10) - 0.5) / 14 * L);
-        d += (k ? 'L' : 'M') + x.toFixed(1) + ' ' + pct(Math.max(-GEQ_MAX, Math.min(GEQ_MAX, curveDb(bands, f)))).toFixed(1);
+      // the response sampled on the log axis (96 points, about 7 a band; 11 px apart at 放大's width), drawn through them as
+      // a smooth curve (Catmull-Rom as cubic Béziers), so no straight pieces and kinks show
+      const N = 96, x = [], y = [];
+      for (let k = 0; k <= N; k++) {
+        x.push(k / N * 150);
+        y.push(pct(Math.max(-GEQ_MAX, Math.min(GEQ_MAX, curveDb(bands, GEQ[0] * Math.exp(((x[k] / 10) - 0.5) / 14 * L))))));
+      }
+      const r = v => v.toFixed(2);
+      let d = `M${r(x[0])} ${r(y[0])}`;
+      for (let k = 0; k < N; k++) {
+        const a = Math.max(0, k - 1), c = Math.min(N, k + 2);
+        d += `C${r(x[k] + (x[k + 1] - x[a]) / 6)} ${r(y[k] + (y[k + 1] - y[a]) / 6)} ${r(x[k + 1] - (x[c] - x[k]) / 6)} ${r(y[k + 1] - (y[c] - y[k]) / 6)} ${r(x[k + 1])} ${r(y[k + 1])}`;
       }
       path.setAttribute('d', d);
     };
+    // while a slider moves: drawn once a frame, however many moves come in it (a fast mouse sends several)
+    let curveRaf = 0;
+    const drawCurve = () => { if (!curveRaf) curveRaf = requestAnimationFrame(() => { curveRaf = 0; drawNow(); }); };
     let converted = false;
     // whether the EQ changes the sound, as the card's badge was drawn (作用中 / 沒有作用): redrawn when that changes
     const liveNow = () => !!cfg.eqOn && cfg.bands.some(b => b.on && !isIdentity(b)), drawnLive = liveNow();
@@ -801,7 +812,7 @@ const Dsp = {
       setters[i] = (v, q) => setV(v, q, true);
       cols.append(col);
     });
-    drawCurve();
+    drawNow();
     box.append(h('div', { class: 'geq-row' },
       h('div', { class: 'geq-plot' }, svg, h('div', { class: 'geq-scale num', 'aria-hidden': 'true' }, h('span', null, '+12'), h('span', null, '0'), h('span', null, '−12')), cols),
       this.geqAll(gains, setters, () => { drawCurve(); this.push(); this.graphSoon(); }, done)));
