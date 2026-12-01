@@ -102,6 +102,7 @@ dsp-space-M        | mac/native/audio.mm               | c\.hrtf_path = hrtf\.em
 dsp-space-M2       | mac/app/main/web-audio.js         | st\.hrtfBytes = fs\.readFileSync
 dsp-space-M3       | mac/app/engine/engine.js          | hrtfId: st\.hrtfId, hrtfBytes: sendH
 dsp-space-ui       | Extensions/De-Asspy/web/prodsp.js | const pickHead = async
+dsp-space-ui2      | Extensions/De-Asspy/web/prodsp.js | Host.on('devicesChanged'
 dsp-fx-warm-W      | windows/Audio/Dsp.cs              | _warmup = pending\.DelayFrames
 dsp-fx-warm-M      | mac/native/audio.mm               | class DspTransition
 dsp-fx-warm-M2     | mac/app/engine/dsp-worklet.js     | this\.warmup = Math\.max
