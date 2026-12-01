@@ -261,6 +261,7 @@ public sealed class DspProcessor : IDisposable
             if (_stage != null) { _prov = prov; prov.SettingsChanged += OnStageSettings; }
         }
         _graph = Build(cfg);
+        if (_stage != null && _stageBypass) _bypFrames = rate;   // a new stage starts at its bypass (no fade to wait for)
         _gain = _target = gain;
         _ramp = 1 - Math.Exp(-1.0 / (0.025 * rate)); // ~25 ms time constant
         _kin = new KMeter(rate); _kout = new KMeter(rate);

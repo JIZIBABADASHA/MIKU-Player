@@ -159,7 +159,7 @@
 | AU-11 | **按住聽原音時響度一樣**：按住時所有效果暫停（`compare`，不存檔，DSP 總開關不變），原音用處理後的響度播（K-weighting 約 3 秒的響度比，±24 dB 內，約 25 ms 平滑，不爆音）；放開回到處理後的聲音。MIKU 三份 DSP（`Dsp.cs`、`audio.mm`、`dsp-worklet.js`）和 Daphne（`match` 設定，`dsp/match.h`）都要有；De-Asspy 在比較時只 bypass，不重建 kernel。沒按時不影響 Bit-perfect | W+M | auto:guard `dsp-ab-*` + manual（開 +9 dB 低頻 EQ，按住比較時大小聲接近） | 12-01 |
 | AU-12 | **DSP 面板底下的「前往」真的會跳到設定**（Bit-perfect →「設定 › 音訊」；DSP 模組 →「設定 › 其他」）：面板關閉時的上一頁不能把跳轉蓋掉（用 `go()`） | W+M | auto:guard `dsp-goto-*` + manual（點一次） | 12-01 |
 | AU-13 | **Daphne 核心的手動前級說清楚**：Daphne 的 EQ 一定防削波（前級取手動值和自動值較低的那個），所以 Daphne 核心下 EQ 增益超過前級時，提示寫「會自動再降到 −X dB（手動只能設得更低）」而不是「建議前級」 | W+M | auto:guard `dsp-daphne-preamp-*` | 12-01 |
-| AU-14 | **裝了 De-Asspy、DSP 全關時仍是 Bit-perfect**：只有 De-Asspy 階段在 bypass（只剩它的延遲）時，Windows 不加 dither（`Dsp.Unchanged`；階段淡入 bypass 的 10 ms 內照常 dither，50 ms 後才算原樣）。Mac 原生沒有 dither，bypass 的階段輸出就是延遲後的原樣本 | W（Mac 本來就沒有這個問題） | auto:guard `dsp-stage-bp-W*` + manual（獨佔 16/24-bit、DSP 全關，引擎測試比對輸出和原檔取樣一致） | 12-01 |
+| AU-14 | **裝了 De-Asspy、DSP 全關時仍是 Bit-perfect**：只有 De-Asspy 階段在 bypass（只剩它的延遲）時，Windows 不加 dither（`Dsp.Unchanged`；DSP 剛關時階段淡入 bypass，照常 dither 50 ms；新串流一開始就在 bypass 時從第一個取樣起就是原樣，De-Asspy 的 stage 也不再從處理後的聲音淡入）。Mac 原生沒有 dither，bypass 的階段輸出就是延遲後的原樣本 | W+M（dither 只有 Windows 有；stage 的淡入修正在共用核心，Mac 原生與 Web Audio 也一樣） | auto:guard `dsp-stage-bp-W*` + manual（獨佔 16/24-bit、DSP 全關，引擎測試比對輸出和原檔取樣一致） | 12-01 |
 
 ## 9. 流程規則（每次改動都要）
 
