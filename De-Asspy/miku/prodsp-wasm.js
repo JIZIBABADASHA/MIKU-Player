@@ -144,8 +144,8 @@ class ConfigBlock {
       new Uint8Array(x.memory.buffer, hAt, hl).set(hrtf);
       dv.setInt32(base + 184, 1, true); dv.setInt32(base + 188, sp.timbre === 'speakers' ? 1 : 0, true);
       dv.setInt32(base + 196, hAt, true); dv.setInt32(base + 200, hl, true);
-      dv.setFloat64(base + 208, +sp.angle || 30, true); dv.setFloat64(base + 216, sp.room ?? 0.3, true);
-      dv.setFloat64(base + 224, sp.amount ?? 0.4, true); dv.setFloat64(base + 232, +sp.size || 1, true);
+      dv.setFloat64(base + 208, +sp.angle || 30, true); dv.setFloat64(base + 216, sp.room ?? 0.2, true);
+      dv.setFloat64(base + 224, sp.amount ?? 0.3, true); dv.setFloat64(base + 232, +sp.size || 1, true);
     }
     return { base, errAt };
   }

@@ -506,8 +506,8 @@ std::string space_key(const prodsp_config &c) {
 }
 SpaceParams space_params(const prodsp_config &c) {
     SpaceParams sp;
-    sp.angle = clean(c.space_angle, 10.0, 60.0, 30.0); sp.room = clean(c.space_room, 0.0, 1.0, 0.3);
-    sp.amount = clean(c.space_amount, 0.0, 1.0, 0.4); sp.head = clean(c.space_head, 0.8, 1.2, 1.0);
+    sp.angle = clean(c.space_angle, 10.0, 60.0, 30.0); sp.room = clean(c.space_room, 0.0, 1.0, 0.2);
+    sp.amount = clean(c.space_amount, 0.0, 1.0, 0.3); sp.head = clean(c.space_head, 0.8, 1.2, 1.0);
     sp.timbre = c.space_timbre == 1 ? 1 : 0;
     return sp;
 }

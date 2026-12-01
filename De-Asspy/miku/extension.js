@@ -16,7 +16,7 @@ const defaults = () => ({
           bands: [{ threshold: -24, ratio: 2, makeup: 0 }, { threshold: -24, ratio: 2, makeup: 0 }, { threshold: -24, ratio: 2, makeup: 0 }] },
   autoPreamp: true,
   // virtual speakers for headphones: the head (a built-in set or 'user:<name>'), each speaker's angle, the room
-  space: { on: false, head: 'sadie-d1', angle: 30, room: 0.3, amount: 0.4, size: 1, timbre: 'original' },
+  space: { on: false, head: 'sadie-d1', angle: 30, room: 0.2, amount: 0.3, size: 1, timbre: 'original' },
 });
 
 // the built-in heads (hrtf/<id>.dahrtf beside the module); imported ones live in the data folder (hrtf/<name>.dahrtf)
@@ -57,8 +57,8 @@ function clean(s) {
     space: (() => {
       const sp = o.space && typeof o.space === 'object' ? o.space : {};
       return {
-        on: !!sp.on, head: headOk(sp.head) ? sp.head : d.space.head, angle: num(sp.angle, 10, 60, 30), room: num(sp.room, 0, 1, 0.3),
-        amount: num(sp.amount, 0, 1, 0.4), size: num(sp.size, 0.8, 1.2, 1), timbre: sp.timbre === 'speakers' ? 'speakers' : 'original',
+        on: !!sp.on, head: headOk(sp.head) ? sp.head : d.space.head, angle: num(sp.angle, 10, 60, 30), room: num(sp.room, 0, 1, 0.2),
+        amount: num(sp.amount, 0, 1, 0.3), size: num(sp.size, 0.8, 1.2, 1), timbre: sp.timbre === 'speakers' ? 'speakers' : 'original',
       };
     })(),
   };

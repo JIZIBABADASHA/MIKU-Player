@@ -63,6 +63,13 @@ echo "== 2d. 進階 DSP on the Mac: De-Asspy loaded only when on, the built-in c
 if node "$ROOT/tools/mac-ext-test.js" >"$OUT/macext.log" 2>&1; then echo "  pass"
 else echo "  FAIL: see $OUT/macext.log"; tail -8 "$OUT/macext.log"; fail=1; fi
 
+echo "== 2e. virtual speakers keep the head's cues (De-Asspy/tools/space-check.cpp)"
+CXX_=$(command -v c++ || command -v g++ || command -v clang++ || true)
+if [ -z "$CXX_" ]; then echo "  (no C++ compiler: skipped)"
+elif "$CXX_" -O2 -std=c++17 -I De-Asspy/native De-Asspy/tools/space-check.cpp -o "$OUT/space-check" >"$OUT/space.log" 2>&1 &&
+     "$OUT/space-check" De-Asspy/data/hrtf >>"$OUT/space.log" 2>&1; then echo "  pass"
+else echo "  FAIL: see $OUT/space.log"; tail -8 "$OUT/space.log"; fail=1; fi
+
 echo "== 3. layout checker on the new version"
 : >"$OUT/sweep.log"
 if run_sweep "$ROOT/windows/wwwroot" "$OUT/sweep"; then

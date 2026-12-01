@@ -2,6 +2,9 @@
 /* De-Asspy: its card in MIKU's DSP panel (MikuExt dspPanel). The stage runs after MIKU's channel tools, before
  * the volume and the limiter; its settings are the module's own (ext.prodsp.get / set). */
 (() => {
+  // the virtual speakers' settings (情境): the speakers' angle, the room's size and how much of it is heard
+  const SPACE_PRESETS = [{ name: '自然', angle: 30, room: 0.2, amount: 0.3 }, { name: '近場', angle: 30, room: 0, amount: 0.12 },
+    { name: '客廳', angle: 30, room: 0.5, amount: 0.45 }, { name: '寬闊', angle: 40, room: 0.8, amount: 0.55 }];
   const TR = {
     en: {
       '線性相位 EQ': 'Linear-phase EQ', '分聲道 EQ': 'Per-channel EQ', 'IR 摺積': 'IR convolution', '多頻段壓縮': 'Multiband compressor',
@@ -64,6 +67,8 @@
       '中': 'Medium',
       '大': 'Large',
       '只有喇叭': 'Speakers only',
+      '情境': 'Setting', '自然': 'Natural', '近場': 'Near-field', '客廳': 'Living room', '寬闊': 'Spacious', '自訂': 'Custom', '細調': 'Fine-tune',
+      '先選一個情境，再用「空間感」調多少；其他的在「細調」裡。': 'Pick a setting, then set how much with Spaciousness; the rest is under Fine-tune.',
       '用 iPhone 掃描自己的頭型？': 'Scan your own head with an iPhone?',
       '刪除這個頭型': 'Remove this head',
       '已匯入 {0}（{1} 個方向）': 'Imported {0} ({1} directions)',
@@ -149,6 +154,8 @@
       '中': '中',
       '大': '大',
       '只有喇叭': '只有音箱',
+      '情境': '情境', '自然': '自然', '近場': '近场', '客廳': '客厅', '寬闊': '宽阔', '自訂': '自定', '細調': '细调',
+      '先選一個情境，再用「空間感」調多少；其他的在「細調」裡。': '先选一个情境，再用「空间感」调多少；其他的在「细调」里。',
       '用 iPhone 掃描自己的頭型？': '用 iPhone 扫描自己的头型？',
       '刪除這個頭型': '删除这个头型',
       '已匯入 {0}（{1} 個方向）': '已导入 {0}（{1} 个方向）',
@@ -235,6 +242,8 @@
       '中': '中',
       '大': '大',
       '只有喇叭': 'スピーカーのみ',
+      '情境': 'シーン', '自然': 'ナチュラル', '近場': 'ニアフィールド', '客廳': 'リビング', '寬闊': '広め', '自訂': 'カスタム', '細調': '微調整',
+      '先選一個情境，再用「空間感」調多少；其他的在「細調」裡。': 'シーンを選び、「空間の量」で量を調整。そのほかは「微調整」に。',
       '用 iPhone 掃描自己的頭型？': 'iPhone で自分の頭をスキャンするには？',
       '刪除這個頭型': 'この頭部を削除',
       '已匯入 {0}（{1} 個方向）': '{0} を読み込みました（{1} 方向）',
@@ -477,25 +486,37 @@
           /* virtual speakers */
           const sp = s.space, spKids = [h('div', { class: 'dsp-hint', style: { marginTop: 0 } }, T('戴耳機時，讓聲音像從你面前的兩支喇叭傳來：空間變大，人聲仍在正中央、音色不變。'))];
           if (sp.on) {
+            // the settings first (one tap), how much with one slider; the head, the angle, the room and the tone under 細調
+            const pct = v => `${Math.round(v)}%`, preset = SPACE_PRESETS.find(x => x.angle === Math.round(sp.angle) && Math.abs(x.room - sp.room) < 0.005);
+            spKids.push(h('div', { class: 'dsp-row' }, h('span', { class: 'dsp-lbl' }, T('情境')),
+              h('div', { class: 'chips' }, ...SPACE_PRESETS.map(x => h('button', { class: 'chip' + (preset === x ? ' on' : ''),
+                onclick: () => set(y => { Object.assign(y.space, { angle: x.angle, room: x.room, amount: x.amount }); }, true) }, T(x.name))),
+                preset ? null : h('span', { class: 'chip on', style: { cursor: 'default' } }, T('自訂')))));
+            spKids.push(ui.slide(T('空間感'), 0, 100, 1, Math.round(sp.amount * 100), v => +v === 0 ? T('只有喇叭') : pct(v), v => { sp.amount = v / 100; send(); }, undefined, { def: Math.round((preset || SPACE_PRESETS[0]).amount * 100), snaps: [10, 20, 30, 45] }));
+            spKids.push(h('div', { class: 'dsp-hint' }, T('先選一個情境，再用「空間感」調多少；其他的在「細調」裡。')));
+            const more = h('details', { class: 'prodsp-more' }, h('summary', null, T('細調')));
+            try { more.open = localStorage.getItem('prodsp.space.more') === '1'; } catch { }
+            more.ontoggle = () => { try { localStorage.setItem('prodsp.space.more', more.open ? '1' : '0'); } catch { } };
+            spKids.push(more);
+            const fine = [];
             const sel = h('select', { class: 'sel grow', onchange: () => set(x => { x.space.head = sel.value; }, true) });
             const list = heads.length ? heads : [{ id: sp.head, name: sp.head }];
             for (const hd of list) sel.append(h('option', { value: hd.id, selected: hd.id === sp.head }, hd.name));
             const cur = list.find(x => x.id === sp.head);
-            spKids.push(h('div', { class: 'dsp-row prodsp-head' }, h('span', { class: 'dsp-lbl' }, T('頭型')), sel,
+            fine.push(h('div', { class: 'dsp-row prodsp-head' }, h('span', { class: 'dsp-lbl' }, T('頭型')), sel,
               h('button', { class: 'btn small', onclick: () => pickHead() }, T('幫我挑')),
               h('button', { class: 'btn small ghost', onclick: () => importSofa() }, T('匯入 SOFA')),
               cur && cur.builtIn === false ? h('button', { class: 'btn small ghost', title: T('刪除這個頭型'), onclick: async () => {
                 try { const r = await api.rpc('deleteHead', { id: sp.head }); heads = r.heads || heads; if (r.settings) s = r.settings; ui.redraw(); } catch (e) { console.error('[prodsp]', e); }
               } }, T('刪除')) : null));
-            const pct = v => `${Math.round(v)}%`;
-            spKids.push(ui.slide(T('喇叭角度'), 10, 60, 1, sp.angle, v => `±${Math.round(v)}°`, v => { sp.angle = v; send(); }, undefined, { def: 30, snaps: [20, 40, 45] }),
-              ui.slide(T('房間大小'), 0, 100, 1, Math.round(sp.room * 100), v => v < 34 ? T('小') : v < 67 ? T('中') : T('大'), v => { sp.room = v / 100; send(); }, undefined, { def: 30, snaps: [50, 70] }),
-              ui.slide(T('空間感'), 0, 100, 1, Math.round(sp.amount * 100), v => +v === 0 ? T('只有喇叭') : pct(v), v => { sp.amount = v / 100; send(); }, undefined, { def: 40, snaps: [20, 30, 50] }),
+            fine.push(ui.slide(T('喇叭角度'), 10, 60, 1, sp.angle, v => `±${Math.round(v)}°`, v => { sp.angle = v; send(); }, undefined, { def: 30, snaps: [20, 40, 45] }),
+              ui.slide(T('房間大小'), 0, 100, 1, Math.round(sp.room * 100), v => v < 34 ? T('小') : v < 67 ? T('中') : T('大'), v => { sp.room = v / 100; send(); }, undefined, { def: 20, snaps: [50, 80] }),
               ui.slide(T('頭圍'), 80, 120, 1, Math.round(sp.size * 100), pct, v => { sp.size = v / 100; send(); }, undefined, { def: 100 }));
-            spKids.push(h('div', { class: 'dsp-row' }, h('span', { class: 'dsp-lbl' }, T('音色')),
+            fine.push(h('div', { class: 'dsp-row' }, h('span', { class: 'dsp-lbl' }, T('音色')),
               h('div', { class: 'chips' }, ...[['original', T('保留原音色')], ['speakers', T('真實喇叭')]].map(([k, n]) =>
                 h('button', { class: 'chip' + (sp.timbre === k ? ' on' : ''), onclick: () => set(x => { x.space.timbre = k; }, true) }, n)))));
-            spKids.push(h('div', { class: 'dsp-hint' }, h('a', { href: '#', onclick: e => { e.preventDefault(); scanHelp(); } }, T('用 iPhone 掃描自己的頭型？'))));
+            fine.push(h('div', { class: 'dsp-hint' }, h('a', { href: '#', onclick: e => { e.preventDefault(); scanHelp(); } }, T('用 iPhone 掃描自己的頭型？'))));
+            more.append(...fine);
           }
 
           const lat = st.latency > 0 ? Math.round(1000 * st.latency / rate()) : 0;
@@ -532,7 +553,7 @@
           box.append(ui.card(on && s.ir.on && !!irName, irName ? T`IR 摺積：${irName}` : T('IR 摺積'), ui.sw(s.ir.on, v => set(x => { x.ir.on = v; if (v) x.on = true; })), ...irKids,
             { key: 'prodsp.ir', summary: T`增益 ${db(s.ir.gain)}`, idle: why(irName ? '' : T('還沒選擇 IR 檔。')) }));
           box.append(ui.card(on && sp.on, T('虛擬喇叭'), ui.sw(sp.on, v => set(x => { x.space.on = v; if (v) x.on = true; }, true)), ...spKids,
-            { key: 'prodsp.space', summary: `${headName} · ±${Math.round(sp.angle)}° · ${T('空間感')} ${Math.round(sp.amount * 100)}%`, idle: why('') }));
+            { key: 'prodsp.space', summary: `${T((SPACE_PRESETS.find(x => x.angle === Math.round(sp.angle) && Math.abs(x.room - sp.room) < 0.005) || { name: '自訂' }).name)} · ${T('空間感')} ${Math.round(sp.amount * 100)}% · ${headName}`, idle: why('') }));
           box.append(ui.card(on && c.on, T('多頻段壓縮'), ui.sw(c.on, v => set(x => { x.comp.on = v; if (v) x.on = true; })), ...compKids,
             { key: 'prodsp.comp', summary: `${hz(c.lo)} / ${hz(c.hi)}`, idle: why('') }));
           box.append(h('div', { class: 'dsp-row dsp-opt prodsp-auto' }, h('div', { class: 'dsp-opt-t' }, h('span', { class: 'dsp-opt-n' }, T('自動防削波')),

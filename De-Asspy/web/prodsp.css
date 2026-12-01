@@ -38,3 +38,10 @@
 .pq-row { gap: 10px; flex-wrap: wrap; }
 .pq-ch button { min-width: 40px; }
 .pq-slopes .chip { height: 26px; padding: 0 9px; }
+/* 虛擬喇叭 → 細調: the head, the angle, the room and the tone, folded */
+.prodsp-more { margin: 4px 0 0; }
+.prodsp-more > summary { display: flex; align-items: center; gap: 6px; padding: 6px 2px; cursor: pointer; list-style: none; font-size: 12.5px; color: var(--text-2); }
+.prodsp-more > summary::-webkit-details-marker { display: none; }
+.prodsp-more > summary::before { content: ""; width: 0; height: 0; border-left: 5px solid currentColor; border-top: 4px solid transparent; border-bottom: 4px solid transparent; transition: transform .15s; }
+.prodsp-more[open] > summary::before { transform: rotate(90deg); }
+.prodsp-more > summary:hover { color: var(--text); }

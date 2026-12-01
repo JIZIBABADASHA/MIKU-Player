@@ -29,8 +29,8 @@ public sealed class SpaceSettings
     /// <summary>A built-in head (hrtf\&lt;id&gt;.dahrtf beside the module) or "user:&lt;name&gt;" (imported, in the data folder).</summary>
     public string Head { get; set; } = "sadie-d1";
     public double Angle { get; set; } = 30;
-    public double Room { get; set; } = 0.3;
-    public double Amount { get; set; } = 0.4;
+    public double Room { get; set; } = 0.2;
+    public double Amount { get; set; } = 0.3;
     /// <summary>Head size (the interaural time difference) 0.8 .. 1.2.</summary>
     public double Size { get; set; } = 1;
     /// <summary>"original": the centre keeps its tone; "speakers": real loudspeakers' tone.</summary>

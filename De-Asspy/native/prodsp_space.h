@@ -50,8 +50,8 @@ inline bool parseHrtf(const uint8_t *b, size_t len, HrtfSet &o, std::string &err
 
 struct SpaceParams {
     double angle = 30;    // each speaker's angle from the front, degrees (10 .. 60)
-    double room = 0.3;    // room size 0 (small, ~4 x 5 m) .. 1 (large, ~10 x 12 m)
-    double amount = 0.4;  // how much room: 0 = the speakers alone (anechoic) .. 1 = a lively room
+    double room = 0.2;    // room size 0 (small, ~4 x 5 m) .. 1 (large, ~10 x 12 m)
+    double amount = 0.3;  // how much room: 0 = the speakers alone (anechoic) .. 1 = a lively room
     double head = 1.0;    // head size (scales the interaural time difference) 0.8 .. 1.2
     int timbre = 0;       // 0: the centre keeps the original tone; 1: real loudspeakers' tone (diffuse-field)
 };
@@ -141,6 +141,33 @@ inline void addDelayed(std::vector<double> &out, const double *src, int len, dou
     }
 }
 
+// the lag of b behind a (frames, interpolated) where their cross-correlation below 1.5 kHz peaks, within +-1.1 ms:
+// how far apart the ears hear a source (the interaural time difference), measured the same way on the measured set
+// and on the responses made from it
+inline double bandLag(const double *a, const double *b, int taps, double rate) {
+    const int ns = std::max(1024, fftSize(size_t(4 * taps)));
+    std::vector<double> ar(size_t(ns), 0.0), ai(size_t(ns), 0.0), br(size_t(ns), 0.0), bi(size_t(ns), 0.0);
+    std::copy(a, a + std::min(taps, ns), ar.begin()); std::copy(b, b + std::min(taps, ns), br.begin());
+    auto fs = FftTables::get(ns);
+    fs->transform(ar.data(), ai.data(), false); fs->transform(br.data(), bi.data(), false);
+    const int up = 8, N = ns * up;
+    std::vector<double> cr(size_t(N), 0.0), ci(size_t(N), 0.0);
+    const int top = std::min(ns / 2, int(1500.0 * ns / rate));
+    for (int i = 0; i <= top; ++i) {   // conj(A) B, upsampled by zero padding
+        const double re = ar[size_t(i)] * br[size_t(i)] + ai[size_t(i)] * bi[size_t(i)], im = ar[size_t(i)] * bi[size_t(i)] - ai[size_t(i)] * br[size_t(i)];
+        const double w = 0.5 + 0.5 * std::cos(M_PI * i / (top + 1));
+        cr[size_t(i)] = re * w; ci[size_t(i)] = im * w;
+        if (i > 0) { cr[size_t(N - i)] = re * w; ci[size_t(N - i)] = -im * w; }
+    }
+    FftTables::get(N)->transform(cr.data(), ci.data(), true);
+    const int lim = int(std::ceil(0.0011 * rate * up));
+    int best = 0; double bv = -1e300;
+    for (int k = -lim; k <= lim; ++k) { const double v = cr[size_t((k + N) % N)]; if (v > bv) { bv = v; best = k; } }
+    double frac = 0;
+    { const double l = cr[size_t((best - 1 + N) % N)], r = cr[size_t((best + 1 + N) % N)], den = l - 2 * bv + r; if (den < 0) frac = 0.5 * (l - r) / den; }
+    return (best + frac) / up;
+}
+
 // a set ready for one stream rate: per direction and ear a minimum-phase response and its onset (frames)
 struct Prepared {
     double rate = 0;
@@ -180,25 +207,7 @@ inline std::shared_ptr<Prepared> prepare(const HrtfSet &s, double rate) {
             std::copy(s.h(d, e), s.h(d, e) + std::min(s.taps, ns), sr_[e].begin());
             fs->transform(sr_[e].data(), si_[e].data(), false);
         }
-        {
-            const int up = 8, N = ns * up;
-            std::vector<double> cr(size_t(N), 0.0), ci(size_t(N), 0.0);
-            const int top = std::min(ns / 2, int(1500.0 * ns / s.rate));
-            for (int i = 0; i <= top; ++i) {   // conj(L) R, upsampled by zero padding
-                const double lr = sr_[0][size_t(i)], li = si_[0][size_t(i)], rr = sr_[1][size_t(i)], ri = si_[1][size_t(i)];
-                const double re = lr * rr + li * ri, im = lr * ri - li * rr, w = 0.5 + 0.5 * std::cos(M_PI * i / (top + 1));
-                cr[size_t(i)] = re * w; ci[size_t(i)] = im * w;
-                if (i > 0) { cr[size_t(N - i)] = re * w; ci[size_t(N - i)] = -im * w; }
-            }
-            FftTables::get(N)->transform(cr.data(), ci.data(), true);
-            const int lim = int(std::ceil(0.0011 * s.rate * up));   // |ITD| <= 1.1 ms
-            int best = 0; double bv = -1e300;
-            for (int k = -lim; k <= lim; ++k) { const double v = cr[size_t((k + N) % N)]; if (v > bv) { bv = v; best = k; } }
-            double frac = 0;
-            { const double a = cr[size_t((best - 1 + N) % N)], c = cr[size_t((best + 1 + N) % N)], den = a - 2 * bv + c; if (den < 0) frac = 0.5 * (a - c) / den; }
-            const double itd = (best + frac) / up * rate / s.rate;   // frames at the stream's rate; positive: the right ear later
-            p->onset[size_t(d) * 2] = -itd / 2; p->onset[size_t(d) * 2 + 1] = itd / 2;
-        }
+        const double itd = bandLag(s.h(d, 0), s.h(d, 1), s.taps, s.rate) * rate / s.rate;   // frames at the stream's rate; positive: the right ear later
         // the magnitudes at the stream's rate (interpolated; above the set's Nyquist frequency rolled off), then minimum phase
         for (int e = 0; e < 2; ++e) {
             std::vector<double> ms(size_t(ns / 2 + 1));
@@ -214,6 +223,11 @@ inline std::shared_ptr<Prepared> prepare(const HrtfSet &s, double rate) {
             auto mp = minPhase(mag, p->nfft, p->len);
             std::copy(mp.begin(), mp.end(), p->mp.begin() + std::ptrdiff_t((size_t(d) * 2 + size_t(e)) * size_t(p->len)));
         }
+        // a minimum-phase response is itself a little late where the head shadows it (the far ear: duller, more delay
+        // in the low mids), so the pair already has part of the time difference: only the rest is added (else the
+        // ears end up ~0.1 ms further apart than the measured head, a third too wide at +-30 degrees)
+        const double own = bandLag(p->h(d, 0), p->h(d, 1), p->len, rate);
+        p->onset[size_t(d) * 2] = -(itd - own) / 2; p->onset[size_t(d) * 2 + 1] = (itd - own) / 2;
         wsum += 2 * w;
     }
     for (double &v : p->df) v /= std::max(wsum, 1e-12);
@@ -413,8 +427,11 @@ inline SpaceIrs synthesize(const space::Prepared &P, const SpaceParams &sp) {
             v.resize(total);
             for (size_t i = 0; i < total; ++i) { v[i] = dir[in][e][i] + roomv[i]; if (v[i] != 0) used = std::max(used, i + 1); }
         }
-    // the bass: below ~150 Hz each channel goes to its own ear as it was (a Linkwitz-Riley crossover, so the two
-    // parts sum flat): speakers at +-30 degrees would cancel the bass that differs between the channels at the ears
+    // the bass: below ~150 Hz without the speakers' delays (a Linkwitz-Riley crossover, so the two parts sum flat):
+    // speakers at +-30 degrees would cancel the bass that differs between the channels at the ears. Each channel
+    // reaches its own ear and, as much quieter as just above the crossover, the other one, in phase: the centre stays
+    // flat and a bass panned to one side keeps the level it has above the crossover (all of it in one ear made a
+    // panned bass ~4 dB louder than its low mids)
     {
         double c[5]; highpass(150.0, rate, c);
         double l[5];
@@ -433,6 +450,20 @@ inline SpaceIrs synthesize(const space::Prepared &P, const SpaceParams &sp) {
             for (int i = int(250.0 * nn / rate); i <= int(800.0 * nn / rate); ++i) { acc += (ml[size_t(i)] * ml[size_t(i)] + mr[size_t(i)] * mr[size_t(i)]) / 2; ++cnt; }
             if (cnt && acc > 0) G = std::sqrt(acc / cnt);
         }
+        double r = 0;   // the far ear's level against the near ear's, 180 - 350 Hz
+        {
+            const int nn = fftSize(used * 2);
+            std::vector<double> a(o.ll.begin(), o.ll.begin() + std::ptrdiff_t(used)), b(o.lr.begin(), o.lr.begin() + std::ptrdiff_t(used));
+            std::vector<double> a2(o.rr.begin(), o.rr.begin() + std::ptrdiff_t(used)), b2(o.rl.begin(), o.rl.begin() + std::ptrdiff_t(used));
+            auto ma = magnitude(a, nn), mb = magnitude(b, nn), ma2 = magnitude(a2, nn), mb2 = magnitude(b2, nn);
+            double pn = 0, pf = 0;
+            for (int i = int(180.0 * nn / rate); i <= int(350.0 * nn / rate); ++i) {
+                pn += ma[size_t(i)] * ma[size_t(i)] + ma2[size_t(i)] * ma2[size_t(i)]; pf += mb[size_t(i)] * mb[size_t(i)] + mb2[size_t(i)] * mb2[size_t(i)];
+            }
+            // (at most half: the far ear 6 dB down, so a bass that differs between the channels keeps most of its width)
+            if (pn > 0) r = std::clamp(std::sqrt(pf / pn), 0.0, 0.5);
+        }
+        const double gNear = G / (1 + r), gFar = G * r / (1 + r);
         std::vector<double> lp(used + size_t(rate * 0.05), 0.0);
         const double one = 1.0;
         addDelayed(lp, &one, 1, tc, G);
@@ -442,7 +473,8 @@ inline SpaceIrs synthesize(const space::Prepared &P, const SpaceParams &sp) {
                 auto &v = *outs[in][e];
                 v.resize(lp.size(), 0.0);
                 runBiquad(v, c); runBiquad(v, c);
-                if (in == e) for (size_t i = 0; i < v.size(); ++i) v[i] += lp[i];
+                const double g = in == e ? gNear / G : gFar / G;
+                for (size_t i = 0; i < v.size(); ++i) v[i] += lp[i] * g;
             }
         used = lp.size();
     }
@@ -480,33 +512,9 @@ inline SpaceIrs synthesize(const space::Prepared &P, const SpaceParams &sp) {
     // "speakers" mode keeps the centre's loudness: the correction scaled so a mono signal plays at the same level
     auto fix = minPhase(corr, nf, corrLen);
     for (auto *pv : {&o.ll, &o.rl, &o.lr, &o.rr}) { pv->resize(used); *pv = convolve(*pv, fix, used + size_t(corrLen)); }
-    // what differs between the channels (width, ambience) meets the crosstalk comb of two speakers (+4..5 dB near
-    // 1.5 kHz at +-30 degrees, a boxy colour on wide recordings): in "original tone" mode it is evened out too,
-    // gently (70 %, at most -4 / +6 dB), so the sides keep their tone as well
-    if (sp.timbre == 0) {
-        const size_t len = o.ll.size();
-        std::vector<double> dl(len), dr(len);
-        for (size_t i = 0; i < len; ++i) { dl[i] = o.ll[i] - o.rl[i]; dr[i] = o.lr[i] - o.rr[i]; }
-        auto ml = magnitude(dl, nf), mr = magnitude(dr, nf);
-        std::vector<double> pw(static_cast<size_t>(nf / 2 + 1));
-        for (int i = 0; i <= nf / 2; ++i) pw[size_t(i)] = (ml[size_t(i)] * ml[size_t(i)] + mr[size_t(i)] * mr[size_t(i)]) / 2;
-        pw = smoothPower(pw, 3);
-        std::vector<double> eq(pw.size());
-        const int a0 = int(std::ceil(180.0 * nf / rate)), a1 = std::min(nf / 2, int(std::floor(12000.0 * nf / rate)));
-        for (int i = 0; i <= nf / 2; ++i) {
-            const int j = std::clamp(i, a0, a1);
-            const double f = double(i) * rate / nf, k = std::clamp((f - 110.0) / 70.0, 0.0, 1.0);   // the bass (as it was) untouched
-            eq[size_t(i)] = std::pow(10, -k * std::clamp(0.7 * 10 * std::log10(pw[size_t(j)] + 1e-30), -4.0, 6.0) / 20);
-        }
-        auto e = minPhase(eq, nf, corrLen);
-        auto sl = convolve(dl, e, len + size_t(corrLen)), sr = convolve(dr, e, len + size_t(corrLen));
-        for (auto *pv : {&o.ll, &o.rl, &o.lr, &o.rr}) pv->resize(sl.size(), 0.0);
-        for (size_t i = 0; i < sl.size(); ++i) {
-            const double ml_ = (o.ll[i] + o.rl[i]) / 2, mr_ = (o.lr[i] + o.rr[i]) / 2;
-            o.ll[i] = ml_ + sl[i] / 2; o.rl[i] = ml_ - sl[i] / 2;
-            o.lr[i] = mr_ + sr[i] / 2; o.rr[i] = mr_ - sr[i] / 2;
-        }
-    }
+    // (no separate EQ of what differs between the channels: any EQ that is not the same on all four responses changes
+    // the level difference between the ears; a side EQ made it twice the head's at 1 - 4 kHz, the speakers no longer
+    // where the time difference puts them: in the head and unnatural)
     if (sp.timbre == 1) {
         std::vector<double> cl(o.ll.size()), cr(o.ll.size());
         for (size_t i = 0; i < o.ll.size(); ++i) { cl[i] = o.ll[i] + o.rl[i]; cr[i] = o.lr[i] + o.rr[i]; }
