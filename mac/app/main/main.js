@@ -472,6 +472,12 @@ function loadExtensions() {
     return {
       dataDir, extensionDir: dir,
       get ffmpegPath() { return ff.Ffmpeg.available ? ff.Ffmpeg.path : null; },
+      // a DSP stage module: whether the playback in use can run its stage now (null: it can), else why not. MIKU's own
+      // core on Web Audio needs its WebAssembly build; the native core and the other cores need its library
+      dspStageBlocked: () => {
+        const D = require('./dsp-stage'), web = engine.coreId === 'miku' && engine.backend && !engine.nativeAvailable;
+        return web ? (D.web() ? null : 'web') : (D.native() ? null : 'native');
+      },
       get tracks() { return lib.allTracks; },
       get isPlaying() { return engine.isPlaying; },
       // the track playing and the ones after it (a module analyses what is about to play first)

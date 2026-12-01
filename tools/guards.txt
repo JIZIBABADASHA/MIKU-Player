@@ -144,10 +144,15 @@ adv-dsp-lock       | windows/wwwroot/dsp.js | const advOk = !!App\.settings\.adv
 adv-dsp-load-W     | windows/Host/Extensions.cs | if \(Advanced \|\| !IsAdvanced\(dir\)\) LoadDir\(dir\);
 adv-dsp-stage-W    | windows/Host/Extensions.cs | public IDspStageProvider DspStage => Active\.Select
 adv-dsp-switch-W   | windows/Host/MainForm.cs | if \(pi\.Name == nameof\(Settings\.AdvancedDsp\)\)
-adv-dsp-load-M     | mac/app/main/extensions.js | if \(isAdvanced\(dir\)\) \{ this\.advancedDir = this\.advancedDir \|\| dir; if \(!this\.advanced\) continue; \}
-adv-dsp-switch-M   | mac/app/main/main.js | if \(k === 'advancedDsp'\) \{ exts\.advanced = !!v; if \(v\) exts\.loadAdvanced\(\);
+adv-dsp-load-M     | mac/app/main/extensions.js | if \(isAdvanced\(dir\)\) \{ adv\.push\(\{ dir, user: root === userRoot \}\); continue; \}
+adv-dsp-switch-M   | mac/app/main/main.js | if \(k === 'advancedDsp'\) \{ S\.advancedDspChosen = true; exts\.advanced = !!v; if \(v\) exts\.loadAdvanced\(\);
 adv-dsp-build-W    | windows/MIKU.csproj | \.\.\\De-Asspy\\src\\ProDsp\\ProDsp\.Extension\.csproj
 adv-dsp-build-M    | mac/build/build.sh | bash \.\./\.\./De-Asspy/miku/pack-mac\.sh
+adv-dsp-builtin-M  | mac/app/main/extensions.js | const best = adv\.find\(c => !c\.user\) \|\| adv\[0\];
+adv-dsp-noupd-M    | mac/app/main/updater.js | ids\.delete\('prodsp'\);
+adv-dsp-noupd-W    | windows/Host/Updater.cs | ids\.Remove\(ExtensionManager\.AdvancedDir\);
+adv-dsp-webblock   | mac/app/main/web-audio.js | stage = D\.web\(\) \? D\.summary\(\) : null;
+adv-dsp-blocked    | De-Asspy/web/prodsp.js | if \(!s \|\| !s\.on \|\| !ready\) return \[\];
 dsp-eq-trial-mac   | mac/app/main/main.js | const trial = dspTrial\.apply\(S, a, defaults\(\)\.dsp\);
 dsp-eq-trial-save  | mac/app/main/main.js | Json\.saveAtomic\(AppPaths\.Settings, dspTrial\.forSave\(S\)\)
 dsp-eq-trial-win   | windows/Host/MainForm.cs | if \(trial\) _dspKept \?\?= _s\.Dsp;

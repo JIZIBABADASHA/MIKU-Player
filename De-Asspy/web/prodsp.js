@@ -39,7 +39,7 @@
       '低通': 'Low pass',
       '高通': 'High pass',
       '延遲 {0} ms（播放時間和歌詞已扣除）': 'Delay {0} ms (taken off the playback time and lyrics)',
-      'De-Asspy 核心沒有載入。': 'The De-Asspy core is not loaded.',
+      'De-Asspy 核心沒有載入。': 'The De-Asspy core is not loaded.', '目前的輸出方式（Web Audio）沒有 De-Asspy 的 WebAssembly 版本，它不會作用。': 'The way MIKU plays now (Web Audio) has no WebAssembly build of De-Asspy, so it does nothing.',
       'De-Asspy 總開關關著。': 'De-Asspy is switched off.',
       '延遲約 {0} ms': 'About {0} ms delay',
       '上面的參數等化器關著或沒有頻段，線性相位沒有東西可做。': 'The parametric EQ above is off or has no bands, so there is nothing to run in linear phase.',
@@ -124,7 +124,7 @@
       '低通': '低通',
       '高通': '高通',
       '延遲 {0} ms（播放時間和歌詞已扣除）': '延迟 {0} ms（播放时间和歌词已扣除）',
-      'De-Asspy 核心沒有載入。': 'De-Asspy 核心没有加载。',
+      'De-Asspy 核心沒有載入。': 'De-Asspy 核心没有加载。', '目前的輸出方式（Web Audio）沒有 De-Asspy 的 WebAssembly 版本，它不會作用。': '当前的输出方式（Web Audio）没有 De-Asspy 的 WebAssembly 版本，它不会起作用。',
       'De-Asspy 總開關關著。': 'De-Asspy 总开关关着。',
       '延遲約 {0} ms': '延迟约 {0} ms',
       '上面的參數等化器關著或沒有頻段，線性相位沒有東西可做。': '上面的参数均衡器关着或没有频段，线性相位没有东西可做。',
@@ -210,7 +210,7 @@
       '低通': 'ローパス',
       '高通': 'ハイパス',
       '延遲 {0} ms（播放時間和歌詞已扣除）': '遅延 {0} ms（再生時間と歌詞は補正済み）',
-      'De-Asspy 核心沒有載入。': 'De-Asspy のコアが読み込まれていません。',
+      'De-Asspy 核心沒有載入。': 'De-Asspy のコアが読み込まれていません。', '目前的輸出方式（Web Audio）沒有 De-Asspy 的 WebAssembly 版本，它不會作用。': '現在の出力方式（Web Audio）には De-Asspy の WebAssembly 版がないため、効きません。',
       'De-Asspy 總開關關著。': 'De-Asspy がオフです。',
       '延遲約 {0} ms': '遅延 約 {0} ms',
       '上面的參數等化器關著或沒有頻段，線性相位沒有東西可做。': '上のパラメトリック EQ がオフかバンドがないため、リニアフェーズで処理するものがありません。',
@@ -318,8 +318,8 @@
   MikuExt.register({
     id: 'prodsp',
     async init(api) {
-      let s = null, status = [], ready = false;
-      const load = async () => { const r = await api.rpc('get'); s = r.settings; ready = r.ready !== false; status = r.status || []; };
+      let s = null, status = [], ready = false, blocked = null;
+      const load = async () => { const r = await api.rpc('get'); s = r.settings; ready = r.ready !== false; blocked = r.blocked || null; status = r.status || []; };
       try { await load(); } catch (e) { console.error('[prodsp]', e); return; }
       let heads = [];
       const loadHeads = async () => { try { const r = await api.rpc('heads'); heads = (r && r.heads) || []; } catch (e) { console.error('[prodsp]', e); } };
@@ -365,7 +365,7 @@
           return bands.length;
         },
         active() {
-          if (!s || !s.on) return [];
+          if (!s || !s.on || !ready) return [];   // (not shown as working where the playback cannot run it)
           const r = [], n = activeBands();
           // a v2 panel: each step opens its card
           const v2 = typeof Dsp !== 'undefined' && Dsp.v >= 2, v3 = v2 && Dsp.v >= 3;
@@ -421,7 +421,9 @@
           const lpSw = v => { s.linearPhase = v; if (v) s.on = true; send(); ui.render(); };
           const lp = h('div', { class: 'dsp-row dsp-opt' }, h('div', { class: 'dsp-opt-t' }, h('span', { class: 'dsp-opt-n' }, T('線性相位')),
             h('small', { class: 'muted' }, T`不改變相位，但聲音會晚約 ${lpMs()} ms 出來。分聲道、陷波這些頻段仍是一般的（最小相位）。`)), ui.sw(!!s.linearPhase, lpSw));
-          return h('div', { class: 'prodsp-eq' }, node, lp);
+          // where the playback cannot run the stage, its bands (one channel, notch…) and linear phase do nothing: say so
+          const off = ready ? null : h('div', { class: 'dsp-why' }, blocked === 'web' ? T('目前的輸出方式（Web Audio）沒有 De-Asspy 的 WebAssembly 版本，它不會作用。') : T('De-Asspy 核心沒有載入。'));
+          return h('div', { class: 'prodsp-eq' }, off, node, lp);
         },
         draw(box, ui) {
           if (!(window.DeAsspyEq && DeAsspyEq.holding())) pvEnd();
@@ -513,7 +515,7 @@
           /* a group of its own: the module's switch on its head, a card per tool, each saying whether it changes the sound */
           box.append(ui.head('De-Asspy', lat ? T`延遲 ${lat} ms（播放時間和歌詞已扣除）` : '', masterSw));
           kids.forEach(k => box.append(k));   // an error from the stage
-          const why = x => !ready ? T('De-Asspy 核心沒有載入。') : !s.on ? T('De-Asspy 總開關關著。') : x || '';
+          const why = x => !ready ? (blocked === 'web' ? T('目前的輸出方式（Web Audio）沒有 De-Asspy 的 WebAssembly 版本，它不會作用。') : T('De-Asspy 核心沒有載入。')) : !s.on ? T('De-Asspy 總開關關著。') : x || '';
           const eqLive = hostEqLive(), n = activeBands(), irName = s.ir.path ? s.ir.path.split(/[\\/]/).pop() : '';
           const headName = ((heads.find(x => x.id === sp.head) || {}).name) || sp.head;
           if (ui.v >= 3) {

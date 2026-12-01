@@ -129,6 +129,7 @@ class Updater {
     const bundled = new Set(this.bundled ? dirs(this.bundled).filter(id => validId(id) && isModule(path.join(this.bundled, id))) : []);
     const pending = new Map(this.pendingIds().map(p => [p.id, p.op]));
     const ids = new Set([...installed, ...bundled, ...pending.keys(), ...(this.own ? this.own.moduleIds() : [])]);
+    ids.delete('prodsp');   // De-Asspy comes with MIKU now (設定 → 音訊 → 進階 DSP), no longer a module of its own
     return [...ids].sort().map(id => ({
       id,
       installed: installed.has(id) || bundled.has(id),

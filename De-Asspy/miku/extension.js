@@ -98,7 +98,12 @@ module.exports = {
   stop() { listeners.clear(); },
   async handleRpc(method, args) {
     switch (method) {
-      case 'get': return { settings, ready: fs.existsSync(module.exports.dsp.library) };
+      // ready: the playback in use can run the stage now; blocked: why not ('web': MIKU's Web Audio output and no
+      // prodsp.wasm; 'native': no library), so the page never shows it as working when it is not
+      case 'get': {
+        const blocked = host && typeof host.dspStageBlocked === 'function' ? host.dspStageBlocked() : (fs.existsSync(module.exports.dsp.library) ? null : 'native');
+        return { settings, ready: !blocked, blocked };
+      }
       case 'set':
         settings = clean(args && args.settings);
         host.setSetting('settings', settings);

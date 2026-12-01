@@ -45,16 +45,22 @@ class ExtensionManager {
   /** Loads and starts every module found; hostFor(id, dir) builds the host object for one. */
   loadAll(hostFor) {
     this.hostFor = hostFor;
+    const userRoot = path.join(AppPaths.Root, 'extensions'), adv = [];
     for (const { dir: root, sub, only } of this.roots()) {
       let names = [];
       try { names = only ? [only] : fs.readdirSync(root).sort(); } catch { continue; }
       for (const name of names) {
         const dir = path.join(root, name, sub);
         if (!fs.existsSync(path.join(dir, 'extension.js'))) continue;
-        if (isAdvanced(dir)) { this.advancedDir = this.advancedDir || dir; if (!this.advanced) continue; }
+        if (isAdvanced(dir)) { adv.push({ dir, user: root === userRoot }); continue; }
         this.loadDir(dir);
       }
     }
+    // De-Asspy comes with MIKU: the copy inside the app wins over one an older MIKU installed as a module in the user's
+    // folder (its settings and imported heads are kept apart, under ext/prodsp, either way)
+    const best = adv.find(c => !c.user) || adv[0];
+    this.advancedDir = best ? best.dir : null;
+    if (this.advanced && best) this.loadDir(best.dir);
   }
   /** 進階 DSP switched on: De-Asspy now, if it was left out at the start. */
   loadAdvanced() {

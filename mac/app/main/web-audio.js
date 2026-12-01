@@ -266,7 +266,8 @@ class WebAudioEngine extends EventEmitter {
     if (d.swap) parts.push('左右互換');
     if ((d.delayL || 0) > 0.01 || (d.delayR || 0) > 0.01) parts.push('聲道延遲');
     if (d.invert) parts.push('反相');
-    const stage = require('./dsp-stage').summary();   // an extension's stage (after the channel delay, before the volume)
+    // an extension's stage (after the channel delay, before the volume): only when this core can run it (its WebAssembly build)
+    const D = require('./dsp-stage'), stage = D.web() ? D.summary() : null;
     if (stage) parts.push(stage);
     return parts.length ? parts.join(' · ') : null;
   }
