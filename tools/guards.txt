@@ -154,6 +154,7 @@ adv-dsp-noupd-M    | mac/app/main/updater.js | ids\.delete\('prodsp'\);
 adv-dsp-noupd-W    | windows/Host/Updater.cs | ids\.Remove\(ExtensionManager\.AdvancedDir\);
 adv-dsp-webblock   | mac/app/main/web-audio.js | stage = D\.web\(\) \? D\.summary\(\) : null;
 adv-dsp-blocked    | De-Asspy/web/prodsp.js | if \(!s \|\| !s\.on \|\| !ready\) return \[\];
+adv-dsp-recheck    | De-Asspy/web/prodsp.js | Host\.on\('state', \(\) => setTimeout\(recheck\)\)
 dsp-eq-trial-mac   | mac/app/main/main.js | const trial = dspTrial\.apply\(S, a, defaults\(\)\.dsp\);
 dsp-eq-trial-save  | mac/app/main/main.js | Json\.saveAtomic\(AppPaths\.Settings, dspTrial\.forSave\(S\)\)
 dsp-eq-trial-win   | windows/Host/MainForm.cs | if \(trial\) _dspKept \?\?= _s\.Dsp;

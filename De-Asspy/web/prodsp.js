@@ -576,6 +576,20 @@
         } catch (e) { console.error('[prodsp]', e); toast(T`匯入失敗：${e.message || e}`); }
       };
       const redrawPanel = () => { try { typeof Dsp !== 'undefined' && Dsp.render && Dsp.render(); } catch { } };
+      // the playback in use changes (another core, output mode, Web Audio <-> native): ask the host again whether the stage
+      // runs there (ready / blocked) and redraw an open panel, which otherwise kept the old answer until a reload
+      const where = () => [App.settings.audioCore || 'miku', App.settings.outputMode || '', (App.state && App.state.signal && App.state.signal.mode) || ''].join('|');
+      let was = where(), recheckT = 0;
+      const recheck = () => {
+        if (where() === was) return;
+        was = where();
+        clearTimeout(recheckT);
+        recheckT = setTimeout(async () => {
+          try { await load(); } catch (e) { console.error('[prodsp]', e); return; }
+          if (typeof Drawer === 'undefined' || Drawer.open === 'dsp') redrawPanel();
+        }, 150);
+      };
+      if (typeof Host !== 'undefined' && Host.on) { Host.on('settings', () => setTimeout(recheck)); Host.on('state', () => setTimeout(recheck)); }
 
       /* 「幫我挑」: the heads against each other, two at a time, on what is playing. The candidates only preview (never
        * saved); closing, or a choice not applied, puts the settings back as they were. A and B are shuffled each round. */
