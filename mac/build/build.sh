@@ -42,7 +42,12 @@ if [ "$(uname)" = "Darwin" ]; then
   echo "Packing De-Asspy…"
   t=$(mktemp -d)
   if bash ../../De-Asspy/miku/pack-mac.sh "$t"; then mkdir -p ext && cp -R "$t"/. ext/
-  else echo "⚠️  De-Asspy did not pack (see the messages above); this installer is made without the advanced DSP." >&2; fi
+  elif [ "${MIKU_ALLOW_NO_PRODSP:-}" = 1 ]; then echo "⚠️  De-Asspy did not pack (see the messages above); this installer is made without the advanced DSP (MIKU_ALLOW_NO_PRODSP=1)." >&2
+  else
+    # an installer without it would drop 設定 → 進階 DSP for everyone who installs it: stop instead
+    echo "❌  De-Asspy did not pack (see the messages above). Fix that, or build without the advanced DSP on purpose with MIKU_ALLOW_NO_PRODSP=1." >&2
+    rm -rf "$t"; exit 1
+  fi
   rm -rf "$t"
 else
   echo "De-Asspy is built on a Mac (De-Asspy/miku/pack-mac.sh); this installer is made without the advanced DSP." >&2

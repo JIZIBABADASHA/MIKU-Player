@@ -172,15 +172,7 @@ function fineRange(r, { def, snaps = [] } = {}) {
   });
   // the mouse's compatibility events are not used (pointerdown took them): the native drag stays out
   r.addEventListener('mousedown', e => e.preventDefault());
-  let wheelT = 0;
-  r.addEventListener('wheel', e => {
-    if (r.disabled) return;
-    e.preventDefault();
-    const d = e.deltaY || (e.shiftKey ? e.deltaX : 0);
-    if (!d) return;
-    put(onStep(+r.value + (d < 0 ? 1 : -1) * step * (e.shiftKey ? 10 : 1)));
-    clearTimeout(wheelT); wheelT = setTimeout(change, 450);
-  }, { passive: false });
+  // (no wheel: over a slider the wheel scrolls the panel, 12-01)
   r.addEventListener('keydown', e => {
     if (!e.shiftKey || !/^Arrow/.test(e.key)) return;
     e.preventDefault();
@@ -903,22 +895,7 @@ const Dsp = {
         };
       };
       col.ondblclick = e => { if (!e.target.closest('.geq-v')) { setV(0); done(); } };
-      // wheel: a mouse notch (or a wheel event after a pause) is one step; a trackpad's stream of small moves adds up
-      // (50 px a step), so a swipe is not a jump to the end
-      let acc = 0, lastW = 0;
-      col.onwheel = e => {
-        if (e.target.closest('.typein-box')) return;
-        e.preventDefault();
-        const d = (e.deltaY || (e.shiftKey ? e.deltaX : 0)) * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 400 : 1), now = performance.now(), gap = now - lastW;
-        lastW = now;
-        if (!d) return;
-        let n;
-        if (Math.abs(d) >= 50 || gap > 150) { acc = 0; n = d < 0 ? 1 : -1; } else { acc += d; n = -Math.trunc(acc / 50); acc += n * 50; }
-        if (!n) return;
-        const fine = e.shiftKey || e.altKey;
-        setV(gains[i] + n * (fine ? 0.1 : 0.5), fine ? 0.1 : 0.5);
-        clearTimeout(this.geqT); this.geqT = setTimeout(done, 400);
-      };
+      // (no wheel: over the faders the wheel scrolls the panel, 12-01)
       // the value: typed (a click on it, or Enter on the slider)
       const typeVal = typeIn(val, n => { setV(n, 0.1); done(); }, { tab: false });
       track.onkeydown = e => {
@@ -983,15 +960,6 @@ const Dsp = {
         shift(from, acc, fine ? 0.1 : 0.5);
       };
       col.onpointerup = col.onpointercancel = () => { col.onpointermove = col.onpointerup = col.onpointercancel = null; track.classList.remove('drag'); done(); };
-    };
-    let wT = 0;
-    col.onwheel = e => {
-      if (e.target.closest('.typein-box')) return;
-      e.preventDefault();
-      const d = e.deltaY || (e.shiftKey ? e.deltaX : 0);
-      if (!d) return;
-      shift(gains.slice(), (d < 0 ? 1 : -1) * (e.shiftKey ? 0.1 : 0.5), e.shiftKey ? 0.1 : 0.5);
-      clearTimeout(wT); wT = setTimeout(done, 400);
     };
     const typeVal = typeIn(val, n => { shift(gains.slice(), n - mean(), 0.1); done(); }, { tab: false });
     track.onkeydown = e => {

@@ -9,6 +9,13 @@ set -euo pipefail
 out=${1:?usage: pack-mac.sh <out> [arch ...]}; shift
 archs=("$@"); [ ${#archs[@]} -gt 0 ] || archs=(arm64 x86_64)
 here=$(cd "$(dirname "$0")/.." && pwd)
+# CMake: on PATH, else the usual places (CMake.app, Homebrew, the one Daphne's build downloads into the repo's .tools)
+if ! command -v cmake >/dev/null 2>&1; then
+  for c in /Applications/CMake.app/Contents/bin /opt/homebrew/bin /usr/local/bin "$here"/../Extensions/Daphne/.tools/cmake-*/CMake.app/Contents/bin "$here"/../.tools/cmake-*/CMake.app/Contents/bin; do
+    if [ -x "$c/cmake" ]; then PATH="$c:$PATH"; break; fi
+  done
+fi
+command -v cmake >/dev/null 2>&1 || { echo "prodsp: CMake not found (brew install cmake, or CMake.app in /Applications)" >&2; exit 1; }
 b=$(mktemp -d); trap 'rm -rf "$b"' EXIT
 wasm=""
 if bash "$here/native/build-wasm.sh" "$b/prodsp.wasm" >"$b/wasm.log" 2>&1; then wasm="$b/prodsp.wasm"

@@ -88,16 +88,15 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   s = await st();
   const fineWant = 20 * 24 / c7.r.height / 4;
   check(Math.abs(s.gains[7] - fineWant) <= 0.15 && Math.round(s.gains[7] * 2) !== s.gains[7] * 2, 'Shift: 0.1 dB steps at a quarter of the speed', `${s.gains[7]} (want ≈ ${fineWant.toFixed(2)})`);
-  // the wheel: a notch is 0.5 dB; a trackpad's stream of small moves adds up instead of jumping
+  // the wheel over a fader scrolls the panel, the value stays (user 12-01: 「這裡不應該可以用滾輪拖動條」)
   c5 = await col(9);
   await page.mouse.move(c5.r.x + c5.r.width / 2, c5.r.y + c5.r.height / 2);
   const g9 = (await st()).gains[9];
-  await page.mouse.wheel(0, -100); await page.waitForTimeout(250);
-  const g9a = (await st()).gains[9];
-  for (let k = 0; k < 12; k++) await page.mouse.wheel(0, -4);
-  await page.waitForTimeout(500);
-  const g9b = (await st()).gains[9];
-  check(g9a - g9 === 0.5 && g9b - g9a <= 1, 'wheel: a notch is +0.5 dB; 12 small trackpad moves are at most +1 dB', `${g9} → ${g9a} → ${g9b}`);
+  const sc9 = await page.evaluate(() => document.querySelector('#dsp-body').scrollTop);
+  await page.mouse.wheel(0, 100); await page.waitForTimeout(500);
+  const g9a = (await st()).gains[9], sc9a = await page.evaluate(() => document.querySelector('#dsp-body').scrollTop);
+  check(g9a === g9 && sc9a > sc9, 'wheel over a fader: the panel scrolls, the value stays', `${g9} → ${g9a}, scroll ${sc9} → ${sc9a}`);
+  await page.evaluate(() => { document.querySelector('#dsp-body').scrollTop = 0; }); await page.waitForTimeout(200);
   // a typed value: Enter takes it (0.1 dB, held to ±12), Esc keeps the old one
   const typeAt = async (k, text, key) => {
     await (await page.$$('.geq-v'))[k].click();
@@ -195,7 +194,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   const pk = await knob(ps, -4.5);
   await page.mouse.move(pk.x, pk.y); await page.mouse.wheel(0, -100); await page.waitForTimeout(700);
   const pW = await page.evaluate(() => Dsp.cfg.preampDb);
-  check(pW === -4.4, 'wheel over a slider: one step', String(pW));
+  check(pW === -4.5, 'wheel over a slider: the value stays (the panel scrolls)', String(pW));
   await page.evaluate(() => { Dsp.cfg.autoPreamp = true; Dsp.cfg.preampDb = 0; Dsp.setOpen('preamp', false); Dsp.render(); });
   await page.waitForTimeout(300);
   // 整體 (beside the 15 sliders): the whole curve up or down, its shape kept (as far as the ends allow: none at +12 here)

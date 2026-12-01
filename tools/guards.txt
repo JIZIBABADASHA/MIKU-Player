@@ -164,7 +164,6 @@ dsp-eq-preset-ext  | windows/wwwroot/dsp.js | \(p\.ext = p\.ext \|\| \{\}\)\[id\
 dsp-eq-reset-ext   | windows/wwwroot/dsp.js | for \(const \[id, m\] of this\.eqExts\(\)\) this\.extApply\(id, m, null\);
 dsp-easy-rel       | windows/wwwroot/dsp.js | cur = Math\.max\(-GEQ_MAX, Math\.min\(GEQ_MAX, base \+ \(by - ev\.clientY\)
 dsp-easy-col       | windows/wwwroot/dsp.js | col\.onpointerdown = e =>
-dsp-easy-wheel     | windows/wwwroot/dsp.js | acc \+= d; n = -Math\.trunc\(acc / 50\)
 dsp-easy-type-W    | windows/wwwroot/dsp.js | typeIn\(v, n => \{ set\(typedPos
 dsp-easy-type-M    | mac/app/wwwroot/dsp.js | typeIn\(v, n => \{ set\(typedPos
 dsp-easy-geqtype   | windows/wwwroot/dsp.js | const typeVal = typeIn\(val
@@ -206,3 +205,5 @@ slider-range-hit   | windows/wwwroot/app.css | \.range::-webkit-slider-runnable-
 slider-bar-hit     | windows/wwwroot/app.css | \.slider::before \{ content: ""; position: absolute; left: 0; right: 0; top: -5px; bottom: -5px; \}
 slider-settings    | windows/wwwroot/settings.js | fineSlider\(h\('input', \{ class: 'range', type: 'range', min: 40, max: 200
 slider-font        | windows/wwwroot/fontscale.js | r = fineSlider\(r, 1\)
+prodsp-mac-cmake   | De-Asspy/miku/pack-mac.sh | command -v cmake >/dev/null 2>&1 \|\| \{ echo "prodsp: CMake not found
+prodsp-mac-must   | mac/build/build.sh | MIKU_ALLOW_NO_PRODSP
