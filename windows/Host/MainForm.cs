@@ -39,7 +39,7 @@ public sealed class MainForm : Form
     readonly System.Windows.Forms.Timer _tick;
     readonly System.Windows.Forms.Timer _saveTimer;
     bool _ready;
-    bool _closing;
+    volatile bool _closing;
     long _lastWebRecovery;
     CancellationTokenSource _artJob;
     CancellationTokenSource _artSearch;
@@ -681,6 +681,24 @@ public sealed class MainForm : Form
     /// <summary>What was playing when the core switch started; the state shows it until the new core has loaded it.</summary>
     sealed record CoreSwitch(Track Track, bool Playing, double Pos, SignalInfo Signal);
     volatile CoreSwitch _switching;
+    readonly SemaphoreSlim _coreSwitchGate = new(1, 1);
+    int _coreSwitchRequest;
+
+    async Task SwitchCoreAsync(int request)
+    {
+        await _coreSwitchGate.WaitAsync();
+        try
+        {
+            if (!_closing && request == Volatile.Read(ref _coreSwitchRequest))
+                await SwitchCoreOnceAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Switch core", ex);
+            if (!_closing) Post("error", new { message = "切換播放內核失敗：" + ex.Message });
+        }
+        finally { _coreSwitchGate.Release(); }
+    }
 
     /// <summary>
     /// 設定切換了播放內核：短暫停頓後從同一個位置繼續（原本在播就繼續播，YouTube Music 也接著播）。
@@ -688,7 +706,7 @@ public sealed class MainForm : Form
     /// 2. 舊內核放開 DAC 之後才開新的：回收殘留的 WASAPI / COM 物件，再等一下（獨佔模式、ASIO 都需要時間交接）
     /// 3. 新內核開不到裝置時重試幾次
     /// </summary>
-    async Task SwitchCoreAsync()
+    async Task SwitchCoreOnceAsync()
     {
         var old = _engine;
         var t = old.Track;
@@ -715,7 +733,7 @@ public sealed class MainForm : Form
 
             if (t != null)
             {
-                for (int attempt = 1; attempt <= 3; attempt++)
+                for (int attempt = 1; !_closing && attempt <= 3; attempt++)
                 {
                     await engine.LoadAsync(t, isLive ? 0 : pos, play);
                     if (!play || engine.IsLoaded || !engine.LastFailureWasDevice) break;
@@ -725,7 +743,7 @@ public sealed class MainForm : Form
             }
         }
         finally { _switching = null; }
-        PostSoon("state");
+        if (!_closing) PostSoon("state");
     }
 
     // ───────────────────────────── full screen (F11) ─────────────────────────────
@@ -959,7 +977,8 @@ public sealed class MainForm : Form
             _player.Continuation = (played, source, chosen) => cp.Continue(new Miku.Extensibility.ExtContinue(played, source, chosen));
         }
         // the chosen core came with a module: switch to it now that it is there (nothing is playing yet)
-        if (_engine is AudioEngine && CoreProvider() != null) _ = SwitchCoreAsync();
+        if (_engine is AudioEngine && CoreProvider() != null)
+            _ = SwitchCoreAsync(Interlocked.Increment(ref _coreSwitchRequest));
     }
 
     void RaiseExt(bool library)
@@ -2463,7 +2482,11 @@ public sealed class MainForm : Form
         if (yt && LiveActive && YtOutput(_engine.Track)) reconfigure = true;
         SaveSoon();
         if (remote) StartRemote();
-        if (core) _ = Task.Run(async () => { try { await SwitchCoreAsync(); } catch (Exception ex) { Log.Error("Switch core", ex); Post("error", new { message = "切換播放內核失敗：" + ex.Message }); } });
+        if (core)
+        {
+            int request = Interlocked.Increment(ref _coreSwitchRequest);
+            _ = Task.Run(() => SwitchCoreAsync(request));
+        }
         else if (reconfigure)
         {
             // a device that failed in exclusive mode gets another try after the user changes the output settings

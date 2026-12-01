@@ -81,7 +81,6 @@ function buildGraph(cfg, rate) {
   const nl = Math.round(Math.min(20, Math.max(0, cfg.delayL || 0)) * rate / 1000), nr = Math.round(Math.min(20, Math.max(0, cfg.delayR || 0)) * rate / 1000);
   if (nl) g.dl = new Float64Array(nl);
   if (nr) g.dr = new Float64Array(nr);
-  // the limiter alone changes nothing below full scale, so it does not make the stage active (bit-perfect stays)
   g.active = g.filters.length > 0 || !!g.cf || Math.abs(pre) > 1e-9 || bal !== 0 || g.inv || g.mono || Math.abs(g.width - 1) > 1e-9 || g.swap || nl > 0 || nr > 0;
   return g;
 }
@@ -112,10 +111,12 @@ function run(g, o) {
 }
 
 const FADE = 2048;
+const LIMIT_AT = 0.8912509381337456; // −1 dBFS
 class MikuDsp extends AudioWorkletProcessor {
   constructor() {
     super();
     this.graph = buildGraph(null, sampleRate); this.old = null; this.fade = 0;
+    this.pending = null; this.next = null; this.warmup = 0;
     this.gain = 1; this.target = 1;
     this.ramp = 1 - Math.exp(-1 / (0.025 * sampleRate));
     this.lim = 1; this.limRel = 1 - Math.exp(-1 / (0.06 * sampleRate));   // limiter: down at once, back up with ~60 ms
@@ -123,7 +124,7 @@ class MikuDsp extends AudioWorkletProcessor {
     this.o = { l: 0, r: 0 }; this.o2 = { l: 0, r: 0 };
     this.port.onmessage = e => {
       const m = e.data;
-      if (m.cfg !== undefined) { this.old = this.graph; this.graph = buildGraph(m.cfg, sampleRate); this.fade = FADE; }
+      if (m.cfg !== undefined) this.pending = buildGraph(m.cfg, sampleRate);
       if (m.gain !== undefined) { this.target = Math.max(0, m.gain); if (m.instant) this.gain = this.target; }
     };
   }
@@ -131,6 +132,14 @@ class MikuDsp extends AudioWorkletProcessor {
     const inp = inputs[0], out = outputs[0];
     const L = out[0], R = out[1] || out[0];
     if (!inp || inp.length === 0) { L.fill(0); if (R !== L) R.fill(0); return true; }
+    // Finish the live mix before switching to the most recent setting.
+    if (!this.old && this.pending) {
+      this.next = this.pending; this.pending = null;
+      this.warmup = Math.max(this.next.dl?.length || 0, this.next.dr?.length || 0);
+    }
+    if (this.next && this.warmup === 0) {
+      this.old = this.graph; this.graph = this.next; this.next = null; this.fade = FADE;
+    }
     const iL = inp[0], iR = inp[1] || inp[0];
     const g = this.graph;
     let target = this.target;
@@ -138,6 +147,13 @@ class MikuDsp extends AudioWorkletProcessor {
     const active = g.active || this.old, lim = g.limiter;
     let pl = this.pl, pr = this.pr;
     const o = this.o, o2 = this.o2;
+    // Fill a new delay line with real audio before fading it in.
+    if (this.next) {
+      for (let i = 0; i < L.length; i++) {
+        o2.l = iL[i]; o2.r = iR[i]; run(this.next, o2);
+      }
+      this.warmup = Math.max(0, this.warmup - L.length);
+    }
     for (let i = 0; i < L.length; i++) {
       o.l = iL[i]; o.r = iR[i];
       if (active) {
@@ -155,12 +171,15 @@ class MikuDsp extends AudioWorkletProcessor {
         if (Math.abs(this.gain - target) < 1e-7) this.gain = target;
       }
       let l = o.l * this.gain, r = o.r * this.gain;
-      if (lim) {
-        if (this.lim < 1) { this.lim += (1 - this.lim) * this.limRel; if (this.lim > 0.999999) this.lim = 1; }   // never past the ceiling below
-        const pk = Math.max(Math.abs(l), Math.abs(r));
-        if (pk * this.lim > 0.891) this.lim = 0.891 / pk;
-        l *= this.lim; r *= this.lim;
+      if (this.lim < 1) {
+        this.lim += (1 - this.lim) * this.limRel;
+        if (this.lim > 0.999999) this.lim = 1;
       }
+      if (lim) {
+        const pk = Math.max(Math.abs(l), Math.abs(r));
+        if (pk * this.lim > LIMIT_AT) this.lim = LIMIT_AT / pk;
+      }
+      l *= this.lim; r *= this.lim;
       const al = Math.abs(l), ar = Math.abs(r);
       if (al > pl) pl = al;
       if (ar > pr) pr = ar;
