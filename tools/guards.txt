@@ -232,3 +232,7 @@ dsp-width-room-M   | mac/native/audio.mm               | boost \+= 20\*log10\(wi
 dsp-width-room-M2  | mac/app/engine/dsp-worklet.js     | g\.boost \+= 20 \* Math\.log10\(wide\)
 dsp-space-room-N   | De-Asspy/native/prodsp_space.h | pDir \* std::pow\(10, -10\.0 / 10\) \* amount \* amount
 dsp-space-room-N2  | De-Asspy/native/prodsp_space.h | lim\[i\] = pr\[i\] > cap \* pd\[i\]
+dsp-cf-presets     | windows/wwwroot/dsp.js | const CROSSFEED_PRESETS = \[\[T\('輕微'\), 650, 9\.5\], \[T\('自然'\), 700, 6\.0\], \[T\('喇叭感'\), 700, 4\.5\]\];
+dsp-cf-other-ear   | windows/wwwroot/dsp.js | slide\(T\('對側音量'\), -15, -1, 0\.5, -cf\.feed
+dsp-cf-default-W   | windows/Models.cs | public double Feed \{ get; set; \} = 6;
+dsp-cf-default-M   | mac/app/main/main.js | crossfeed: \{ on: false, fc: 700, feed: 6 \}

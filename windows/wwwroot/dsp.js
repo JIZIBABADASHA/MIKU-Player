@@ -8,7 +8,9 @@ const BUILTIN_PRESETS = [
   { name: T('高頻柔和'), bands: [['PK', 6000, -2.0, 2.0], ['HSC', 10000, -2.5, 0.7]] },
   { name: T('V 型'), bands: [['LSC', 100, 4, 0.7], ['PK', 1000, -2, 0.8], ['HSC', 9000, 3.5, 0.7]] },
 ];
-const CROSSFEED_PRESETS = [[T('預設'), 700, 4.5], ['Chu Moy', 700, 6.0], ['Jan Meier', 650, 9.5]];
+// bs2b's three settings, named for how they sound: Jan Meier 650 Hz / 9.5 dB, Chu Moy 700 / 6 (MIKU's default since
+// 12-02), bs2b's own default 700 / 4.5
+const CROSSFEED_PRESETS = [[T('輕微'), 650, 9.5], [T('自然'), 700, 6.0], [T('喇叭感'), 700, 4.5]];
 
 /* RBJ biquad magnitude, mirrored from the engine for drawing */
 function biquadMag(b, f, fs = 48000) {
@@ -233,7 +235,7 @@ function typedPos(n, min, max, step, fmt) {
  * dragging touch just their own numbers and the curve. */
 /** MIKU's DSP settings as a new install has them (Models.cs DspConfig, main.js): a save keeps every one, so going back
  * to it also sets back what was still at its default then. */
-const DSP_DEFAULTS = { enabled: false, eqOn: true, preampDb: 0, autoPreamp: true, bands: [], presetName: '', crossfeed: { on: false, fc: 700, feed: 4.5 },
+const DSP_DEFAULTS = { enabled: false, eqOn: true, preampDb: 0, autoPreamp: true, bands: [], presetName: '', crossfeed: { on: false, fc: 700, feed: 6 },
   balance: 0, invert: false, mono: false, width: 100, swap: false, loudnessOn: false, loudness: 50, limiter: false, delayL: 0, delayR: 0 };
 
 const Dsp = {
@@ -562,7 +564,7 @@ const Dsp = {
     if (enter && !still) { this.enterT = setTimeout(() => body.classList.remove('dsp-enter'), 1600); this.watchFrames(); }
     let ci = 0;   // the cards' order, for the entrance's stagger (only the first ones come up: the rest are below the fold)
     const vi = (el, i) => { el.style.setProperty('--i', i); if (i < 9) el.classList.add('dsp-in'); return el; };
-    if (!cfg.crossfeed) cfg.crossfeed = { on: false, fc: 700, feed: 4.5 };
+    if (!cfg.crossfeed) cfg.crossfeed = { ...DSP_DEFAULTS.crossfeed };
     if (!cfg.bands) cfg.bands = defaultBands();
     const top = body.scrollTop;
     const master = $('#dsp-master');
@@ -796,12 +798,15 @@ const Dsp = {
       CROSSFEED_PRESETS.forEach(([n, fc, feed]) => pc.append(h('button', { class: 'chip' + (cf.fc === fc && cf.feed === feed ? ' on' : ''), onclick: () => this.set(c => { c.crossfeed.fc = fc; c.crossfeed.feed = feed; }, true) }, n)));
       cfKids.push(pc);
       cfKids.push(slide(T('截止頻率'), 300, 2000, 10, cf.fc, v => `${v} Hz`, v => cf.fc = v, '', { def: 700, snaps: [500, 1000, 1500] }));
-      cfKids.push(slide(T('交叉量'), 1, 15, 0.5, cf.feed, v => `${(+v).toFixed(1)} dB`, v => cf.feed = v, '', { def: 4.5, snaps: [3, 6, 9] }));
+      // how much the other ear hears (dB below this one, in the lows): more to the right is more, like speakers
+      // (the stored `feed` is that attenuation, so a larger number was less crossfeed: the slider shows it as -dB)
+      cfKids.push(slide(T('對側音量'), -15, -1, 0.5, -cf.feed, v => `−${Math.abs(+v).toFixed(1)} dB`, v => cf.feed = -v,
+        T('另一耳聽到的低頻比這一耳小多少：越往右越多、越像喇叭'), { def: -6, snaps: [-9.5, -6, -4.5] }));
     }
     cfKids.push(this.slotBar('cf', () => ({ ...DSP_DEFAULTS.crossfeed, ...cf }), v => { cfg.crossfeed = { ...cfg.crossfeed, ...v }; if (v.on) cfg.enabled = true; }));
     const cfPreset = CROSSFEED_PRESETS.find(([, fc, feed]) => cf.fc === fc && cf.feed === feed);
     mikuCards.push(card(live && cf.on, 'Crossfeed', sw(!!cf.on, c => { c.crossfeed.on = !c.crossfeed.on; }), ...cfKids,
-      { key: 'cf', summary: (cfPreset ? cfPreset[0] + ' · ' : '') + `${cf.fc} Hz · ${(+cf.feed).toFixed(1)} dB` }));
+      { key: 'cf', summary: (cfPreset ? cfPreset[0] + ' · ' : '') + `${cf.fc} Hz · −${(+cf.feed).toFixed(1)} dB` }));
 
     /* ── channels: balance, width, mono, swap, polarity, delay ── */
     const balTxt = v => Math.abs(v) < 0.005 ? T('置中') : (v < 0 ? T`左 ${Math.round(-v * 100)}` : T`右 ${Math.round(v * 100)}`);

@@ -77,7 +77,7 @@ public sealed class CrossfeedConfig
 {
     public bool On { get; set; }
     public double Fc { get; set; } = 700;
-    public double Feed { get; set; } = 4.5;
+    public double Feed { get; set; } = 6;
 }
 
 public sealed class DspConfig

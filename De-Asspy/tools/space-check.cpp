@@ -78,22 +78,25 @@ int main(int argc, char **argv) {
         check(worst <= 1.5, "mono: the tone 63 Hz - 6 kHz, worst band against 1 kHz (dB)", worst, 0);
         const double bassStep = level(o.ll, 63, rate) - level(o.ll, 250, rate);
         check(std::abs(bassStep) <= 2.5, "L speaker, its own ear: 63 Hz against 250 Hz (dB)", bassStep, 0);
-        // the room: from nothing, then the shipped settings (De-Asspy/web/prodsp.js SPACE_PRESETS)
+        // the room: from nothing, then the shipped settings (De-Asspy/web/prodsp.js SPACE_PRESETS), at the usual rates
         struct Preset { const char *name; double angle, room, amount, most; };
+        for (const double r : {44100.0, 48000.0, 96000.0}) {
+        const auto Pr = r == rate ? P : space::prepare(s, r);
         for (const Preset &pr : {Preset{"a touch (amount .001)", 30, 0.2, 0.001, 0.05}, Preset{"Natural", 30, 0.2, 0.3, 4.0},
                                  Preset{"Near-field", 30, 0, 0.12, 3.0}, Preset{"Living room", 30, 0.5, 0.45, 7.0},
                                  Preset{"Spacious", 40, 0.8, 0.55, 7.5}}) {
             SpaceParams a; a.angle = pr.angle; a.room = pr.room; a.amount = 0;
-            const auto dry = synthesize(*P, a);
+            const auto dry = synthesize(*Pr, a);
             a.amount = pr.amount;
-            const auto wet = synthesize(*P, a);
+            const auto wet = synthesize(*Pr, a);
             double worst = 0, loud = 0;
-            room_vs_dry(wet, dry, rate, worst, loud);
+            room_vs_dry(wet, dry, r, worst, loud);
             char what[96];
-            std::snprintf(what, sizeof what, "%s: centred tone vs the speakers alone, worst (dB)", pr.name);
+            std::snprintf(what, sizeof what, "%s %g kHz: centred tone vs the speakers alone, worst (dB)", pr.name, r / 1000);
             check(worst <= pr.most, what, worst, pr.most);
-            std::snprintf(what, sizeof what, "%s: pink-noise loudness vs the speakers alone (dB)", pr.name);
+            std::snprintf(what, sizeof what, "%s %g kHz: pink-noise loudness vs the speakers alone (dB)", pr.name, r / 1000);
             check(std::abs(loud) <= 0.5, what, loud, 0);
+        }
         }
     }
     std::printf(fails ? "FAIL (%d)\n" : "PASS\n", fails);
