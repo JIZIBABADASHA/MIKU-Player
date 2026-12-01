@@ -49,7 +49,7 @@ MIKU 編譯（build）與發佈（publish）時，都會對每個模組執行 `M
 
 ## DSP 階段
 
-模組可以在 MIKU 的 DSP 鏈裡加一段處理：`IMikuExtension` 同時實作 `IDspStageProvider`（Mac：`extension.js` 的 `dsp`），例如 MIKU 專業 DSP（`Extensions/De-Asspy`）。
+模組可以在 MIKU 的 DSP 鏈裡加一段處理：`IMikuExtension` 同時實作 `IDspStageProvider`（Mac：`extension.js` 的 `dsp`），例如 De-Asspy（`Extensions/De-Asspy`）。
 
 - 位置在每個核心都一樣：EQ、響度、Crossfeed、聲道矩陣、聲道延遲之後，音量和限制器之前
 - Windows 用 `CreateStage(rate, maxFrames)` 的 `IDspStage`；Mac 原生核心載入 `library`（`prodsp.h` 的 C ABI 版本 1），Web Audio 用 `wasm` + `wasmScript` + `builderScript`；Daphne 播放內核用同一個 library（設定的 `stage`）

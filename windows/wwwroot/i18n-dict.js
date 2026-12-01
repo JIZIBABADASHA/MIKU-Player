@@ -1754,7 +1754,7 @@ Object.assign(I18N_DICT["ja"], {
   "(L + R) / 2，送到左右兩邊": "(L + R) / 2 を左右両方へ"
 });
 
-/* The DSP panel's pointer to the MIKU Pro DSP extension. */
-Object.assign(I18N_DICT["zh-Hans"], { "線性相位 EQ、IR 摺積、分聲道 EQ 和多頻段壓縮在「MIKU 專業 DSP」擴充套件裡。": "线性相位 EQ、IR 卷积、分声道 EQ 和多频段压缩在「MIKU 专业 DSP」扩展套件里。" });
-Object.assign(I18N_DICT["en"], { "線性相位 EQ、IR 摺積、分聲道 EQ 和多頻段壓縮在「MIKU 專業 DSP」擴充套件裡。": "Linear-phase EQ, IR convolution, per-channel EQ and multiband compression come with the MIKU Pro DSP extension." });
-Object.assign(I18N_DICT["ja"], { "線性相位 EQ、IR 摺積、分聲道 EQ 和多頻段壓縮在「MIKU 專業 DSP」擴充套件裡。": "リニアフェーズ EQ、IR 畳み込み、チャンネル別 EQ、マルチバンドコンプは拡張機能「MIKU Pro DSP」にあります。" });
+/* The DSP panel's pointer to the De-Asspy extension. */
+Object.assign(I18N_DICT["zh-Hans"], { "線性相位 EQ、IR 摺積、分聲道 EQ 和多頻段壓縮在「De-Asspy」擴充套件裡。": "线性相位 EQ、IR 卷积、分声道 EQ 和多频段压缩在「De-Asspy」扩展套件里。" });
+Object.assign(I18N_DICT["en"], { "線性相位 EQ、IR 摺積、分聲道 EQ 和多頻段壓縮在「De-Asspy」擴充套件裡。": "Linear-phase EQ, IR convolution, per-channel EQ and multiband compression come with the De-Asspy extension." });
+Object.assign(I18N_DICT["ja"], { "線性相位 EQ、IR 摺積、分聲道 EQ 和多頻段壓縮在「De-Asspy」擴充套件裡。": "リニアフェーズ EQ、IR 畳み込み、チャンネル別 EQ、マルチバンドコンプは拡張機能「De-Asspy」にあります。" });

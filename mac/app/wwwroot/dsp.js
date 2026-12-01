@@ -285,7 +285,7 @@ const Dsp = {
       h('div', { class: 'dsp-hint', style: { marginTop: 0 } }, T('聲音快要超過最大音量時，柔和地壓下來，不會出現劈啪的爆音。平常聽不出差別。'))));
 
     // no module with a stage: where the heavier tools come from
-    if (!mods.length) body.append(h('div', { class: 'dsp-foot' }, T('線性相位 EQ、IR 摺積、分聲道 EQ 和多頻段壓縮在「MIKU 專業 DSP」擴充套件裡。'),
+    if (!mods.length) body.append(h('div', { class: 'dsp-foot' }, T('線性相位 EQ、IR 摺積、分聲道 EQ 和多頻段壓縮在「De-Asspy」擴充套件裡。'),
       h('button', { class: 'btn small ghost', onclick: () => { Drawer.close(); location.hash = '#/settings/other'; } }, T('前往'))));
     // the Bit-perfect switch lives with the output settings: say where, since it also turns DSP off
     body.append(h('div', { class: 'dsp-foot' }, T('要完全原音輸出（Bit-perfect），到「設定 › 音訊」按「套用 Bit-perfect 設定」。'),
