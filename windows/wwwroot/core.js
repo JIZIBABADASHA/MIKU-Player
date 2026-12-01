@@ -1285,7 +1285,7 @@ const App = {
       if (Keys.recording) return;
       const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
       if (e.key === 'F12') { Host.call('devtools'); return; }
-      if (e.key === 'Escape' && !typing) { if (CoverView.close()) return; if (ArtPicker.close()) return; if (Popover.close()) return; if (Drawer.open) return Drawer.close(); if (NowPlaying.open) return NowPlaying.hide(); if (this.fullscreen) return Host.call('fullscreen', { on: false }); return; }
+      if (e.key === 'Escape' && !typing) { if (CoverView.close()) return; if (ArtPicker.close()) return; if (Popover.close()) return; if (Drawer.open === 'dsp' && Dsp.full) return Dsp.setFull(false); if (Drawer.open) return Drawer.close(); if (NowPlaying.open) return NowPlaying.hide(); if (this.fullscreen) return Host.call('fullscreen', { on: false }); return; }
       Keys.handle(e, typing);
     });
     // mouse side buttons are handled natively by WebView2 (history back / forward)

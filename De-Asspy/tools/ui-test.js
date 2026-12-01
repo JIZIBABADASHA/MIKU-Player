@@ -177,6 +177,18 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   console.log(`${zOk ? 'ok  ' : 'FAIL'} 基礎 全部歸零 clears the stage's bands too (${zs || '(not sent)'}${more ? ', hint shown' : ', no hint'}), 復原 brings them back (${us}, ${u.host}, linear phase ${u.lp})`);
   await page.evaluate(() => { Dsp.setEqView('adv'); Dsp.render(); });
   await page.waitForTimeout(300);
+  // a typed frequency (a click on the value): that exact frequency, though the slider moves in log steps
+  const fRow = await page.evaluateHandle(() => [...document.querySelectorAll('.pq-ed .dsp-row')].find(r => r.querySelector('.dsp-lbl') && r.querySelector('.dsp-lbl').textContent === '頻率'));
+  let tf = null;
+  if (fRow.asElement()) {
+    await (await fRow.asElement().$('.v')).click();
+    await page.waitForSelector('.pq-ed .typein-box');
+    await page.fill('.pq-ed .typein-box', '1234'); await page.keyboard.press('Enter');
+    await page.waitForTimeout(300);
+    tf = await page.evaluate(() => [...Dsp.cfg.bands, ...((MikuExt.dsp.prodsp.eqState() || {}).bands || [])].some(b => b.fc === 1234));
+  }
+  if (!tf) bad++;
+  console.log(`${tf ? 'ok  ' : 'FAIL'} 進階: a typed frequency (1234) is taken exactly`);
   // the card's switch is the bands' switch
   await page.evaluate(() => { window.__calls = []; document.querySelector('.dsp-card[data-key="eq"] h3 .switch').click(); });
   await page.waitForTimeout(300);

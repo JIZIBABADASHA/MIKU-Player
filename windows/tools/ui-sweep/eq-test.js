@@ -59,6 +59,90 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   await page.mouse.dblclick(r12.x + r12.width / 2, r12.y + r12.height / 2); await page.waitForTimeout(300);
   s = await st();
   check(s.gains[12] === 0, 'double-click: back to 0', String(s.gains[12]));
+  // easier sliders: grabbed a little off the knob, a drag moves it from where it was (no jump); the whole column takes
+  // the pointer (here: the frequency under the track); held at 0 for the first pixels; Shift: 0.1 dB at a quarter speed
+  const col = async k => { const t = (await page.$$('.geq-track'))[k]; return { r: await t.boundingBox(), f: await (await page.$$('.geq-f'))[k].boundingBox() }; };
+  const drag = async (x, y, dy, mods = []) => {
+    await page.mouse.move(x, y); for (const m of mods) await page.keyboard.down(m);
+    await page.mouse.down(); await page.mouse.move(x, y - dy, { steps: 5 }); await page.mouse.up();
+    for (const m of mods) await page.keyboard.up(m);
+    await page.waitForTimeout(250);
+  };
+  await page.evaluate(() => document.querySelectorAll('.geq-track')[5].focus());
+  await page.keyboard.press('PageUp'); await page.keyboard.press('PageUp'); await page.waitForTimeout(250);   // 250 Hz at +6
+  let c5 = await col(5);
+  const knobY = c5.r.y + c5.r.height / 2 - 6 / 12 * c5.r.height / 2;
+  await drag(c5.r.x + c5.r.width / 2, knobY + 8, 17);
+  s = await st();
+  const want = 6 + 17 * 24 / c5.r.height;
+  check(Math.abs(s.gains[5] - want) <= 0.5, 'grabbed off-centre and dragged: moves from where it was, no jump', `${s.gains[5]} (want ≈ ${want.toFixed(1)})`);
+  const c6 = await col(6);
+  await drag(c6.f.x + c6.f.width / 2, c6.f.y + c6.f.height / 2, 35);
+  s = await st();
+  check(s.gains[6] >= 5.5 && s.gains[6] <= 6.5, 'the whole column takes the pointer (dragged from its frequency label)', String(s.gains[6]));
+  const c7 = await col(7);
+  await drag(c7.r.x + c7.r.width / 2, c7.r.y + c7.r.height / 2, 3.4);
+  s = await st();
+  check(s.gains[7] === 0, 'held at 0 for the first pixels', String(s.gains[7]));
+  await drag(c7.r.x + c7.r.width / 2, c7.r.y + c7.r.height / 2, 20, ['Shift']);
+  s = await st();
+  const fineWant = 20 * 24 / c7.r.height / 4;
+  check(Math.abs(s.gains[7] - fineWant) <= 0.15 && Math.round(s.gains[7] * 2) !== s.gains[7] * 2, 'Shift: 0.1 dB steps at a quarter of the speed', `${s.gains[7]} (want ≈ ${fineWant.toFixed(2)})`);
+  // the wheel: a notch is 0.5 dB; a trackpad's stream of small moves adds up instead of jumping
+  c5 = await col(9);
+  await page.mouse.move(c5.r.x + c5.r.width / 2, c5.r.y + c5.r.height / 2);
+  const g9 = (await st()).gains[9];
+  await page.mouse.wheel(0, -100); await page.waitForTimeout(250);
+  const g9a = (await st()).gains[9];
+  for (let k = 0; k < 12; k++) await page.mouse.wheel(0, -4);
+  await page.waitForTimeout(500);
+  const g9b = (await st()).gains[9];
+  check(g9a - g9 === 0.5 && g9b - g9a <= 1, 'wheel: a notch is +0.5 dB; 12 small trackpad moves are at most +1 dB', `${g9} → ${g9a} → ${g9b}`);
+  // a typed value: Enter takes it (0.1 dB, held to ±12), Esc keeps the old one
+  const typeAt = async (k, text, key) => {
+    await (await page.$$('.geq-v'))[k].click();
+    await page.waitForSelector('.geq-v .typein-box');
+    await page.fill('.geq-v .typein-box', text); await page.keyboard.press(key);
+    await page.waitForTimeout(300);
+  };
+  await typeAt(10, '-3.7', 'Enter');
+  s = await st();
+  check(s.gains[10] === -3.7, 'typed −3.7 + Enter: −3.7 dB', String(s.gains[10]));
+  await typeAt(10, '5', 'Escape');
+  s = await st();
+  check(s.gains[10] === -3.7 && !(await page.$('.typein-box')), 'typed + Esc: unchanged', String(s.gains[10]));
+  await typeAt(11, '30', 'Enter');
+  s = await st();
+  check(s.gains[11] === 12, 'typed 30: held to +12', String(s.gains[11]));
+  // the other sliders' values take typed numbers too (on their steps; a slider showing a word at some point: still)
+  await page.evaluate(() => { Dsp.cfg.crossfeed.on = true; Dsp.cfg.width = 150; Dsp.setOpen('cf', true); Dsp.setOpen('ch', true); Dsp.render(); });
+  await page.waitForTimeout(300);
+  const typeRow = async (sel, text) => {
+    await page.click(sel);
+    await page.waitForSelector('.dsp-row .typein-box');
+    await page.fill('.dsp-row .typein-box', text); await page.keyboard.press('Enter');
+    await page.waitForTimeout(300);
+  };
+  await typeRow('.dsp-card[data-key="cf"] .dsp-row .v.typein', '1234');
+  const cfFc = await page.evaluate(() => Dsp.cfg.crossfeed.fc);
+  check(cfFc === 1230, 'Crossfeed frequency typed 1234: 1230 Hz (its 10 Hz steps)', String(cfFc));
+  const wRow = await page.evaluateHandle(() => [...document.querySelectorAll('.dsp-card[data-key="ch"] .dsp-row')].find(r => r.querySelector('.dsp-lbl').textContent === '立體聲寬度').querySelector('.v'));
+  await wRow.click(); await page.waitForSelector('.dsp-row .typein-box');
+  await page.fill('.dsp-row .typein-box', '100'); await page.keyboard.press('Enter'); await page.waitForTimeout(300);
+  const wid = await page.evaluate(() => Dsp.cfg.width);
+  check(wid === 100, 'width typed 100 (shown as 原始): 100%', String(wid));
+  await page.evaluate(() => { Dsp.cfg.crossfeed.on = false; Dsp.setOpen('cf', false); Dsp.setOpen('ch', false); Dsp.render(); });
+  // 放大: the panel over the window, the sliders taller; Esc: back to the side (still open); remembered
+  await page.click('#dsp-full'); await page.waitForTimeout(400);
+  const big = await page.evaluate(() => ({ full: document.querySelector('#dsp').classList.contains('full'), w: document.querySelector('#dsp').getBoundingClientRect().width, h: document.querySelector('.geq-track').getBoundingClientRect().height, mem: localStorage.getItem('miku.dsp.full') }));
+  check(big.full && big.w > 1200 && big.h >= 290 && big.mem === '1', '放大: the whole window, sliders 300 px', JSON.stringify(big));
+  const c2 = await col(2), g2 = (await st()).gains[2];
+  await drag(c2.r.x + c2.r.width / 2, c2.r.y + c2.r.height / 2 - g2 / 12 * c2.r.height / 2, 50);
+  s = await st();
+  check(Math.abs(s.gains[2] - (g2 + 50 * 24 / c2.r.height)) <= 0.5, '放大: a drag follows the taller track', String(s.gains[2]));
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+  const small = await page.evaluate(() => ({ full: document.querySelector('#dsp').classList.contains('full'), open: Drawer.open, w: document.querySelector('#dsp').getBoundingClientRect().width, h: document.querySelector('.geq-track').getBoundingClientRect().height, mem: localStorage.getItem('miku.dsp.full') }));
+  check(!small.full && small.open === 'dsp' && small.w < 700 && small.h === 140 && small.mem === '0', 'Esc: back to the side panel, still open', JSON.stringify(small));
   // 全部歸零 → 沒有作用; a slider pulled down → 作用中 at once (the badge follows the sliders), and the panel does not
   // scroll with the drag (dragscroll.js leaves the sliders alone)
   const badge = () => page.evaluate(() => document.querySelector('.dsp-card[data-key="eq"] .dsp-badge').textContent);

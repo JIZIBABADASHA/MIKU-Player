@@ -82,6 +82,58 @@ const fToPos = f => Math.round(Math.log(Math.min(F_MAX, Math.max(F_MIN, f)) / F_
 const posToF = p => Math.round(F_MIN * Math.pow(F_MAX / F_MIN, p / 1000));
 const fmtHz = f => f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 1 : 2).replace(/\.?0+$/, '') + ' kHz' : Math.round(f) + ' Hz';
 
+/** The number in a typed or shown value ("−3.5 dB", "1.2k", "2k Hz": 2000), or null. */
+const parseNum = s => {
+  const m = String(s).replace(/[−–]/g, '-').replace(/[０-９．]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).match(/([+-]?\d*\.?\d+)\s*(k)?/i);
+  return m ? +m[1] * (m[2] ? 1000 : 1) : null;
+};
+/**
+ * A value label that takes a typed number: a click (or `open()`) puts a box over it; Enter or clicking away takes the
+ * number, Esc keeps the old value. take(n) gets the number; the label shows its old text until take draws the new one.
+ */
+function typeIn(label, take, { tab = true } = {}) {
+  label.classList.add('typein');
+  label.title = T('點一下輸入數值');
+  if (tab) label.tabIndex = 0;
+  const open = e => {
+    if (e) { e.preventDefault(); e.stopPropagation(); }
+    if (label.querySelector('input')) return;
+    const n = parseNum(label.textContent);
+    const x = h('input', { class: 'typein-box num', type: 'text', inputmode: 'decimal', spellcheck: false, value: n == null ? '' : String(+n.toFixed(2)) });
+    let gone = false;
+    const end = ok => {
+      if (gone) return; gone = true;
+      const v = parseNum(x.value);
+      x.remove(); label.classList.remove('typing');
+      if (ok && v != null && isFinite(v)) take(v);
+    };
+    x.onkeydown = ev => {
+      ev.stopPropagation();   // not the player's keys (space, Esc closing the panel)
+      if (ev.key === 'Enter') { ev.preventDefault(); end(true); } else if (ev.key === 'Escape') { ev.preventDefault(); end(false); label.focus({ preventScroll: true }); }
+    };
+    x.onblur = () => end(true);
+    x.onpointerdown = ev => ev.stopPropagation();
+    label.classList.add('typing'); label.append(x);
+    x.focus({ preventScroll: true }); x.select();
+  };
+  label.onclick = open;
+  if (tab) label.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') open(e); };
+  return open;
+}
+/** A slider's value for a typed number: the number itself when the slider shows its own value, else the position whose
+ * shown value comes closest (a slider showing words only: the number as a position). On the slider's steps, in range. */
+function typedPos(n, min, max, step, fmt) {
+  const dec = (String(step).split('.')[1] || '').length, onStep = v => +(Math.round((Math.max(min, Math.min(max, v)) - min) / step) * step + min).toFixed(dec);
+  // (a point shown as a word, e.g. 原始 at 100%, says nothing either way)
+  const pts = [min, max, (min + max) / 2, min + (max - min) / 4].map(x => [x, parseNum(fmt(x))]).filter(([, p]) => p != null);
+  const same = pts.length >= 2 && pts.every(([x, p]) => Math.abs(p - x) <= step + 1e-9);
+  if (same) return onStep(n);
+  let best = null, bd = Infinity;
+  const k = Math.max(1, Math.ceil((max - min) / step / 4000));
+  for (let v = min; v <= max + 1e-9; v += step * k) { const p = parseNum(fmt(v)); if (p != null && Math.abs(p - n) < bd) { bd = Math.abs(p - n); best = v; } }
+  return onStep(best == null ? n : best);
+}
+
 /* The panel, top to bottom: what DSP is doing now (one line, and the master switch beside the title), a switch for each
  * effect, then a card per effect: EQ (presets, the curve, one band at a time or every band as a list, preamp), the
  * channel tools (balance, mono, polarity) and Crossfeed (its settings only while it is on). Turning any effect on turns
@@ -114,6 +166,21 @@ const Dsp = {
   },
   toggleOpen(key) { this.setOpen(key, !this.open.has(key)); this.render(); },
   /** The EQ card's view: 'basic' (15 sliders) or 'adv' (every band), kept between visits. */
+  /** 放大: the panel over the whole window (remembered); the button beside the master switch, Esc or the button: back. */
+  get full() { try { return localStorage.getItem('miku.dsp.full') === '1'; } catch { return false; } },
+  setFull(on) {
+    try { localStorage.setItem('miku.dsp.full', on ? '1' : '0'); } catch { }
+    this.render();
+    return true;
+  },
+  fullBtn() {
+    const on = this.full, b = $('#dsp-full');
+    $('#dsp').classList.toggle('full', on);
+    if (!b) return;
+    b.title = on ? T('縮小（Esc）') : T('放大');
+    b.firstElementChild.firstElementChild.setAttribute('href', on ? '#i-shrink' : '#i-expand');
+    b.onclick = () => this.setFull(!this.full);
+  },
   eqView() { try { return localStorage.getItem('miku.dsp.eqView') === 'adv' ? 'adv' : 'basic'; } catch { return 'basic'; } },
   setEqView(v) { try { localStorage.setItem('miku.dsp.eqView', v); } catch { } this.eqUndo = null; },
   /** Modules that keep EQ bands of their own (dspPanel eqState / eqApply): one EQ, so presets and 全部歸零 carry them. */
@@ -228,6 +295,7 @@ const Dsp = {
     master.classList.toggle('on', !!cfg.enabled);
     master.title = cfg.enabled ? T('關閉 DSP') : T('啟用 DSP');
     master.onclick = () => this.set(c => { c.enabled = !c.enabled; });
+    this.fullBtn();
     body.textContent = '';
 
     /* ── what is changing the sound now, in the order it is processed (a step opens its card) ── */
@@ -299,11 +367,14 @@ const Dsp = {
     };
     const sw = (on, toggle, title) => h('span', { class: 'switch' + (on ? ' on' : ''), title, onclick: () => this.set(toggle, !on) });
     // a module's sliders and switches call its own set (it sends its own settings); let go / switched, the panel is drawn again
-    const modSlide = (label, min, max, step, val, fmt, set, title) => {
+    // the value can be typed (a click on it); opt.typed: the slider position for a typed number, when it shows another
+    // unit (a frequency on a log slider)
+    const modSlide = (label, min, max, step, val, fmt, set, title, opt) => {
       const r = h('input', { class: 'range', type: 'range', min, max, step, value: val });
       const v = h('span', { class: 'v num' }, fmt(val));
       r.oninput = () => { set(+r.value); v.textContent = fmt(+r.value); };
       r.onchange = () => this.render();
+      typeIn(v, n => { set(opt && opt.typed ? Math.max(min, Math.min(max, opt.typed(n))) : typedPos(n, min, max, step, fmt)); this.render(); });
       return h('div', { class: 'dsp-row' }, h('span', { class: 'dsp-lbl', title }, label), r, v);
     };
     const modSw = (on, toggle, title) => h('span', { class: 'switch' + (on ? ' on' : ''), title, onclick: () => { toggle(!on); this.render(); } });
@@ -407,6 +478,7 @@ const Dsp = {
       const v = h('span', { class: 'v num' }, fmt(val));
       r.oninput = () => { set(+r.value); v.textContent = fmt(+r.value); this.push(); };
       r.onchange = () => this.render();
+      typeIn(v, n => { set(typedPos(n, min, max, step, fmt)); this.push(); this.render(); });
       return h('div', { class: 'dsp-row' }, h('span', { class: 'dsp-lbl', title }, label), r, v);
     };
 
@@ -537,36 +609,72 @@ const Dsp = {
     GEQ.forEach((f, i) => {
       const val = h('span', { class: 'geq-v num' }), fill = h('b', { class: 'geq-fill' }), thumb = h('i', { class: 'geq-thumb' });
       const track = h('div', { class: 'geq-track', tabindex: 0, role: 'slider', 'aria-label': fmtHz(f), 'aria-valuemin': -GEQ_MAX, 'aria-valuemax': GEQ_MAX }, h('span', { class: 'geq-mid' }), fill, thumb);
-      // moved by transforms only (no layout while dragging): the thumb from the middle, the bar scaled from the middle
+      // moved by transforms only (no layout while dragging): the thumb from the middle, the bar scaled from the middle;
+      // the track's height is the stylesheet's (--geq-h: taller in the full-size panel)
       const place = v => {
-        thumb.style.transform = `translate(-50%, -50%) translateY(${(-v / GEQ_MAX * 70).toFixed(2)}px)`;
+        thumb.style.setProperty('--v', (v / GEQ_MAX).toFixed(4));
         fill.style.transform = `scaleY(${(Math.abs(v) / GEQ_MAX).toFixed(4)})`;
         fill.classList.toggle('cut', v < 0);
         setText(val, Math.abs(v) < 0.05 ? '0' : fmt(v)); track.setAttribute('aria-valuenow', v);
       };
-      const setV = v => {
-        v = Math.round(Math.max(-GEQ_MAX, Math.min(GEQ_MAX, v)) * 2) / 2 || 0;
+      // on the slider's steps: 0.5 dB, 0.1 dB fine (Shift / Alt) or typed
+      const setV = (v, q = 0.5) => {
+        v = +(Math.round(Math.max(-GEQ_MAX, Math.min(GEQ_MAX, v)) / q) * q).toFixed(1) || 0;
         if (v === gains[i] && isGraphic(cfg.bands)) return;
         own(); gains[i] = v; cfg.bands[i].gain = v; place(v); drawCurve();
         cfg.presetName = ''; this.push(); this.graphSoon();   // (the preset chips follow when let go)
       };
-      track.onpointerdown = e => {
-        e.preventDefault(); track.focus(); track.setPointerCapture(e.pointerId); track.classList.add('drag');
-        const r = track.getBoundingClientRect();
-        const mv = ev => setV(GEQ_MAX - (ev.clientY - r.top) / r.height * 2 * GEQ_MAX);
-        mv(e);
-        track.onpointermove = mv;
-        track.onpointerup = track.onpointercancel = () => { track.onpointermove = track.onpointerup = track.onpointercancel = null; track.classList.remove('drag'); done(); };
+      const col = h('div', { class: 'geq-col' }, val, track, h('span', { class: 'geq-f num' }, lbl(f)));
+      // the whole column takes the pointer. A drag moves the slider from where it is (no jump when it is grabbed), held
+      // near 0 for a moment; Shift / Alt: a quarter of the speed, 0.1 dB. A click on the track without moving: there.
+      col.onpointerdown = e => {
+        if (e.button !== 0 || e.target.closest('.geq-v')) return;
+        e.preventDefault(); track.focus({ preventScroll: true }); col.setPointerCapture(e.pointerId); track.classList.add('drag');
+        const r = track.getBoundingClientRect(), per = 2 * GEQ_MAX / r.height, y0 = e.clientY;
+        const onKnob = Math.abs(y0 - (r.top + (GEQ_MAX - gains[i]) / (2 * GEQ_MAX) * r.height)) <= 10;
+        let moved = false, fine = e.shiftKey || e.altKey, base = gains[i], by = y0, cur = base;
+        col.onpointermove = ev => {
+          if (!moved && Math.abs(ev.clientY - y0) < 3) return;
+          moved = true;
+          const f2 = ev.shiftKey || ev.altKey;
+          if (f2 !== fine) { fine = f2; base = cur; by = ev.clientY; }   // Shift pressed or let go mid-drag: on from here
+          cur = Math.max(-GEQ_MAX, Math.min(GEQ_MAX, base + (by - ev.clientY) * per * (fine ? 0.25 : 1)));
+          setV(!fine && Math.abs(cur) < 0.6 ? 0 : cur, fine ? 0.1 : 0.5);
+        };
+        col.onpointerup = col.onpointercancel = ev => {
+          col.onpointermove = col.onpointerup = col.onpointercancel = null; track.classList.remove('drag');
+          if (!moved && ev.type === 'pointerup' && !onKnob && e.target.closest('.geq-track')) setV(GEQ_MAX - (y0 - r.top) / r.height * 2 * GEQ_MAX);
+          done();
+        };
       };
-      track.ondblclick = () => { setV(0); done(); };
-      track.onwheel = e => { e.preventDefault(); setV(gains[i] + (e.deltaY < 0 ? 0.5 : -0.5)); clearTimeout(this.geqT); this.geqT = setTimeout(done, 400); };
+      col.ondblclick = e => { if (!e.target.closest('.geq-v')) { setV(0); done(); } };
+      // wheel: a mouse notch (or a wheel event after a pause) is one step; a trackpad's stream of small moves adds up
+      // (50 px a step), so a swipe is not a jump to the end
+      let acc = 0, lastW = 0;
+      col.onwheel = e => {
+        if (e.target.closest('.typein-box')) return;
+        e.preventDefault();
+        const d = (e.deltaY || (e.shiftKey ? e.deltaX : 0)) * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 400 : 1), now = performance.now(), gap = now - lastW;
+        lastW = now;
+        if (!d) return;
+        let n;
+        if (Math.abs(d) >= 50 || gap > 150) { acc = 0; n = d < 0 ? 1 : -1; } else { acc += d; n = -Math.trunc(acc / 50); acc += n * 50; }
+        if (!n) return;
+        const fine = e.shiftKey || e.altKey;
+        setV(gains[i] + n * (fine ? 0.1 : 0.5), fine ? 0.1 : 0.5);
+        clearTimeout(this.geqT); this.geqT = setTimeout(done, 400);
+      };
+      // the value: typed (a click on it, or Enter on the slider)
+      const typeVal = typeIn(val, n => { setV(n, 0.1); done(); }, { tab: false });
       track.onkeydown = e => {
+        if (e.key === 'Enter') return typeVal(e);
         const d = { ArrowUp: 0.5, ArrowRight: 0.5, ArrowDown: -0.5, ArrowLeft: -0.5, PageUp: 3, PageDown: -3 }[e.key];
         if (d == null && e.key !== 'Home' && e.key !== '0') return;
-        e.preventDefault(); setV(d == null ? 0 : gains[i] + d); done();
+        const fine = e.shiftKey && Math.abs(d) === 0.5;
+        e.preventDefault(); setV(d == null ? 0 : gains[i] + (fine ? d / 5 : d), fine ? 0.1 : 0.5); done();
       };
       place(gains[i]);
-      cols.append(h('div', { class: 'geq-col' }, val, track, h('span', { class: 'geq-f num' }, lbl(f))));
+      cols.append(col);
     });
     drawCurve();
     box.append(h('div', { class: 'geq-plot' }, svg, h('div', { class: 'geq-scale num', 'aria-hidden': 'true' }, h('span', null, '+12'), h('span', null, '0'), h('span', null, '−12')), cols));
@@ -832,4 +940,10 @@ function autoPreampText(cfg) {
 }
 function defaultBands() {
   return [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000].map((fc, i) => ({ on: true, type: i === 0 ? 'LSC' : i === 9 ? 'HSC' : 'PK', fc, gain: 0, q: 1 }));
+}
+// the full-size panel follows the window: its curves drawn again for the new size once the resize rests (the drawer at its
+// usual width does not change with the window)
+{
+  let t = 0;
+  window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (Drawer.open === 'dsp' && Dsp.full) Dsp.render(); }, 200); });
 }

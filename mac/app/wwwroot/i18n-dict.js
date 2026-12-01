@@ -1772,6 +1772,9 @@ Object.assign(I18N_DICT["ja"], {"已全部歸零。": "すべて 0 に戻しま�
 Object.assign(I18N_DICT["zh-Hans"], {"先到「設定 → 音訊」打開「進階 DSP」，就能用進階 EQ": "先到「设置 → 音频」打开「进阶 DSP」，就能用进阶 EQ", "進階 DSP": "进阶 DSP", "分聲道 EQ、線性相位、IR 摺積、虛擬喇叭、多頻段壓縮，還有 EQ 的「進階」模式。關閉時完全不載入，不佔任何資源。": "分声道 EQ、线性相位、IR 卷积、虚拟音箱、多频段压缩，还有 EQ 的「进阶」模式。关闭时完全不加载，不占任何资源。"});
 Object.assign(I18N_DICT["en"], {"先到「設定 → 音訊」打開「進階 DSP」，就能用進階 EQ": "Turn on Advanced DSP in Settings → Audio to use the advanced EQ", "進階 DSP": "Advanced DSP", "分聲道 EQ、線性相位、IR 摺積、虛擬喇叭、多頻段壓縮，還有 EQ 的「進階」模式。關閉時完全不載入，不佔任何資源。": "Per-channel EQ, linear phase, IR convolution, virtual speakers, a multiband compressor, and the EQ’s Advanced view. Off, none of it is loaded and it uses nothing."});
 Object.assign(I18N_DICT["ja"], {"先到「設定 → 音訊」打開「進階 DSP」，就能用進階 EQ": "「設定 → オーディオ」で「アドバンス DSP」をオンにすると、アドバンス EQ が使えます", "進階 DSP": "アドバンス DSP", "分聲道 EQ、線性相位、IR 摺積、虛擬喇叭、多頻段壓縮，還有 EQ 的「進階」模式。關閉時完全不載入，不佔任何資源。": "チャンネル別 EQ、リニアフェーズ、IR 畳み込み、バーチャルスピーカー、マルチバンドコンプレッサー、EQ の「アドバンス」表示。オフのときは一切読み込まれず、リソースを使いません。"});
+Object.assign(I18N_DICT["zh-Hans"], {"點一下輸入數值": "点一下输入数值", "放大": "放大", "縮小（Esc）": "缩小（Esc）"});
+Object.assign(I18N_DICT["en"], {"點一下輸入數值": "Click to type a value", "放大": "Full size", "縮小（Esc）": "Back to the side panel (Esc)"});
+Object.assign(I18N_DICT["ja"], {"點一下輸入數值": "クリックして数値を入力", "放大": "拡大", "縮小（Esc）": "元のサイズに戻す（Esc）"});
 
 // Mac-native audio additions survive Windows UI synchronization.
 Object.assign(I18N_DICT.en, {

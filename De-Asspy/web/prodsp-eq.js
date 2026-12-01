@@ -257,7 +257,9 @@
         H('small', { class: 'muted' }, 'dB/oct')));
     const toPos = f => Math.round(Math.log(Math.min(22000, Math.max(10, f)) / 10) / Math.log(2200) * 1000), toF = p => Math.round(10 * Math.pow(2200, p / 1000));
     const live = () => { ctx.live(); drawSoon(); };
-    ed.append(ctx.slide(T('頻率'), 0, 1000, 1, toPos(b.fc), v => `${hz(toF(v))}Hz`, v => { b.fc = toF(v); live(); }));
+    ed.append(ctx.slide(T('頻率'), 0, 1000, 1, toPos(b.fc), v => `${hz(toF(v))}Hz`, v => { b.fc = toF(v); live(); }, undefined,
+      // a typed frequency, exactly (MIKU's slide takes the slider position for it)
+      { typed: f => Math.log(Math.min(22000, Math.max(10, f)) / 10) / Math.log(2200) * 1000 }));
     if (hasGain(b)) ed.append(ctx.slide(b.type === 'TILT' ? T('傾斜') : T('增益'), -24, 24, 0.1, b.gain, v => `${v > 0 ? '+' : ''}${(+v).toFixed(1)} dB`, v => { b.gain = v; live(); }));
     if (hasQ(b)) ed.append(ctx.slide('Q', 0.1, 20, 0.01, b.q, v => (+v).toFixed(2), v => { b.q = v; live(); }, T('數值越大，影響的頻率範圍越窄')));
     box.append(ed);

@@ -161,3 +161,14 @@ dsp-eq-trial-wsave | windows/Host/MainForm.cs | node\["dsp"\] = JsonSerializer\.
 dsp-eq-solo-pv     | De-Asspy/web/prodsp.js | Host\.call\('dsp', \{ \.\.\.cfg, eqOn: false, preview: true \}\)
 dsp-eq-preset-ext  | windows/wwwroot/dsp.js | \(p\.ext = p\.ext \|\| \{\}\)\[id\] = st;
 dsp-eq-reset-ext   | windows/wwwroot/dsp.js | for \(const \[id, m\] of this\.eqExts\(\)\) this\.extApply\(id, m, null\);
+dsp-easy-rel       | windows/wwwroot/dsp.js | cur = Math\.max\(-GEQ_MAX, Math\.min\(GEQ_MAX, base \+ \(by - ev\.clientY\)
+dsp-easy-col       | windows/wwwroot/dsp.js | col\.onpointerdown = e =>
+dsp-easy-wheel     | windows/wwwroot/dsp.js | acc \+= d; n = -Math\.trunc\(acc / 50\)
+dsp-easy-type-W    | windows/wwwroot/dsp.js | typeIn\(v, n => \{ set\(typedPos
+dsp-easy-type-M    | mac/app/wwwroot/dsp.js | typeIn\(v, n => \{ set\(typedPos
+dsp-easy-geqtype   | windows/wwwroot/dsp.js | const typeVal = typeIn\(val
+dsp-easy-full-W    | windows/wwwroot/index.html | id="dsp-full"
+dsp-easy-full-M    | mac/app/wwwroot/index.html | id="dsp-full"
+dsp-easy-full-esc  | windows/wwwroot/core.js | Drawer\.open === 'dsp' && Dsp\.full\) return Dsp\.setFull\(false\)
+dsp-easy-full-css  | windows/wwwroot/app.css | #dsp\.full \.geq-plot \{ --geq-h: 300px; \}
+dsp-easy-freq      | De-Asspy/web/prodsp-eq.js | \{ typed: f => Math\.log
