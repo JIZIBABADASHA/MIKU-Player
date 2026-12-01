@@ -402,30 +402,76 @@ inline SpaceIrs synthesize(const space::Prepared &P, const SpaceParams &sp) {
             }
         }
     }
-    // levels: the room's energy (reflections + tail) against the direct sound's, set by `amount`
-    // (direct-to-reverberant ratio +12 dB at a touch of room .. -2 dB at the most)
-    auto energy = [&](std::vector<double> (&v)[2][2]) { double e = 0; for (auto &a : v) for (auto &x : a) for (double s : x) e += s * s; return e; };
-    const double eDir = energy(dir), eEarly = energy(early), eTail = energy(tail);
+    // levels: the room's energy (reflections + tail) against the direct sound's, set by `amount`, measured where the
+    // room colours the tone: the centre (what both speakers share) at the ears, 250 Hz - 4 kHz. (Over the whole band
+    // the head's treble made the room look 12 dB quieter than it is in the mids: at "a touch of room" the reflections
+    // were already as loud there as -8 dB under the direct sound, combing a centred tone by up to -15 dB.) The room's
+    // amplitude grows in proportion to `amount` from nothing, -10 dB under the direct sound at the most: a sustained
+    // centred tone stays within a few dB of the original (REGRESSION AU-30)
+    auto centreMids = [&](std::vector<double> (&v)[2][2]) {
+        const int nn = fftSize(total); double acc = 0;
+        std::vector<double> c(total);
+        for (int e = 0; e < 2; ++e) {
+            for (size_t i = 0; i < total; ++i) c[i] = v[0][e][i] + v[1][e][i];
+            const auto m = magnitude(c, nn);
+            for (int i = int(250.0 * nn / rate); i <= int(4000.0 * nn / rate); ++i) acc += m[size_t(i)] * m[size_t(i)];
+        }
+        return acc;
+    };
     double gEarly = 0, gTail = 0;
-    if (amount > 0 && eEarly > 0 && eTail > 0) {
-        const double drr = 12.0 - 14.0 * amount;
-        const double target = eDir * std::pow(10, -drr / 10);
+    if (amount > 0) {
+        const double pDir = centreMids(dir), pEarly = centreMids(early), pTail = centreMids(tail);
+        const double target = pDir * std::pow(10, -10.0 / 10) * amount * amount;
         const double tailShare = 0.45 + 0.35 * room;   // a larger room: more of it is the tail
-        gEarly = std::sqrt(target * (1 - tailShare) / eEarly);
-        gTail = std::sqrt(target * tailShare / eTail);
+        if (pEarly > 0) gEarly = std::sqrt(target * (1 - tailShare) / pEarly);
+        if (pTail > 0) gTail = std::sqrt(target * tailShare / pTail);
     }
     // the room part: nothing below ~120 Hz (no boom), then added to the direct sound
     double hp[5]; highpass(120.0, rate, hp);
+    std::vector<double> roomv[2][2];
+    for (int in = 0; in < 2; ++in)
+        for (int e = 0; e < 2; ++e) {
+            auto &r = roomv[in][e];
+            r.resize(total);
+            for (size_t i = 0; i < total; ++i) r[i] = early[in][e][i] * gEarly + tail[in][e][i] * gTail;
+            runBiquad(r, hp); runBiquad(r, hp);
+        }
+    // and nowhere much louder against the direct sound than that: where the two speakers' direct sounds partly cancel
+    // at the ears (around 1.5 - 2 kHz, the phantom centre's dip) a room of the same level combed the tone by 10 - 20 dB.
+    // In each sixth of an octave the centre's room is held to 3 dB over its overall share (a minimum-phase
+    // correction, only ever down, on all four, so the ears' differences are kept)
+    if (amount > 0) {
+        const int nn = fftSize(total);
+        std::vector<double> pd(size_t(nn / 2 + 1), 0.0), pr(size_t(nn / 2 + 1), 0.0), c(total);
+        for (int e = 0; e < 2; ++e) {
+            for (size_t i = 0; i < total; ++i) c[i] = dir[0][e][i] + dir[1][e][i];
+            const auto md = magnitude(c, nn);
+            for (size_t i = 0; i < total; ++i) c[i] = roomv[0][e][i] + roomv[1][e][i];
+            const auto mr = magnitude(c, nn);
+            for (size_t i = 0; i < pd.size(); ++i) { pd[i] += md[i] * md[i]; pr[i] += mr[i] * mr[i]; }
+        }
+        pd = smoothPower(pd, 6); pr = smoothPower(pr, 6);
+        const double cap = 2 * std::pow(10, -10.0 / 10) * amount * amount;
+        std::vector<double> lim(pd.size());
+        bool any = false;
+        for (size_t i = 0; i < lim.size(); ++i) {
+            lim[i] = pr[i] > cap * pd[i] ? std::sqrt(cap * pd[i] / pr[i]) : 1.0;
+            lim[i] = std::max(lim[i], 0.03);   // at most -30 dB
+            any = any || lim[i] < 0.999;
+        }
+        if (any) {
+            const int limLen = std::max(64, int(std::lround(512 * rate / 48000.0)));
+            const auto f = minPhase(lim, nn, limLen);
+            for (auto &a : roomv) for (auto &r : a) r = convolve(r, f, total);
+        }
+    }
     size_t used = 0;
     std::vector<double> *outs[2][2] = {{&o.ll, &o.lr}, {&o.rl, &o.rr}};
     for (int in = 0; in < 2; ++in)
         for (int e = 0; e < 2; ++e) {
-            std::vector<double> roomv(total);
-            for (size_t i = 0; i < total; ++i) roomv[i] = early[in][e][i] * gEarly + tail[in][e][i] * gTail;
-            runBiquad(roomv, hp); runBiquad(roomv, hp);
             auto &v = *outs[in][e];
             v.resize(total);
-            for (size_t i = 0; i < total; ++i) { v[i] = dir[in][e][i] + roomv[i]; if (v[i] != 0) used = std::max(used, i + 1); }
+            for (size_t i = 0; i < total; ++i) { v[i] = dir[in][e][i] + roomv[in][e][i]; if (v[i] != 0) used = std::max(used, i + 1); }
         }
     // the bass: below ~150 Hz without the speakers' delays (a Linkwitz-Riley crossover, so the two parts sum flat):
     // speakers at +-30 degrees would cancel the bass that differs between the channels at the ears. Each channel
@@ -442,7 +488,7 @@ inline SpaceIrs synthesize(const space::Prepared &P, const SpaceParams &sp) {
         // the bass at the level the speakers' centre has just above the crossover, so the two parts meet evenly
         double G = 1;
         {
-            const int nn = fftSize(used * 2);
+            const int nn = fftSize(total * 2);
             std::vector<double> cl(used), cr(used);
             for (size_t i = 0; i < used; ++i) { cl[i] = o.ll[i] + o.rl[i]; cr[i] = o.lr[i] + o.rr[i]; }
             auto ml = magnitude(cl, nn), mr = magnitude(cr, nn);
@@ -452,7 +498,7 @@ inline SpaceIrs synthesize(const space::Prepared &P, const SpaceParams &sp) {
         }
         double r = 0;   // the far ear's level against the near ear's, 180 - 350 Hz
         {
-            const int nn = fftSize(used * 2);
+            const int nn = fftSize(total * 2);
             std::vector<double> a(o.ll.begin(), o.ll.begin() + std::ptrdiff_t(used)), b(o.lr.begin(), o.lr.begin() + std::ptrdiff_t(used));
             std::vector<double> a2(o.rr.begin(), o.rr.begin() + std::ptrdiff_t(used)), b2(o.rl.begin(), o.rl.begin() + std::ptrdiff_t(used));
             auto ma = magnitude(a, nn), mb = magnitude(b, nn), ma2 = magnitude(a2, nn), mb2 = magnitude(b2, nn);
@@ -479,7 +525,9 @@ inline SpaceIrs synthesize(const space::Prepared &P, const SpaceParams &sp) {
         used = lp.size();
     }
     // timbre: a minimum-phase correction applied to all four
-    const int nf = fftSize(std::max<size_t>(used, size_t(P.nfft)) * 2);
+    // (the analysis as long as the room could be, whatever `amount`: the same resolution with a room of nothing and
+    // with a touch of one, so the tone does not step as the room comes in)
+    const int nf = fftSize(std::max({used, total, size_t(P.nfft)}) * 2);
     const int corrLen = std::max(64, int(std::lround(1024 * rate / 48000.0)));
     std::vector<double> want(static_cast<size_t>(nf / 2 + 1));
     if (sp.timbre == 1) {   // real loudspeakers: the head's diffuse-field response taken out (headphones aim at it)

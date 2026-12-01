@@ -1,6 +1,9 @@
 // The virtual speakers keep the measured head's cues (REGRESSION AU-26): for each built-in head, at +-30 degrees
 // without a room, the interaural time and level differences at the ears are the head's own, a mono signal keeps
 // its tone, and a bass panned to one side keeps its level.
+// The room (REGRESSION AU-30): it grows from nothing with "amount" (no jump as soon as it is above 0), and on the
+// shipped settings a sustained centred tone stays within a few dB of the speakers alone (no deep comb), at the same
+// loudness.
 //   g++ -O2 -std=c++17 -I De-Asspy/native De-Asspy/tools/space-check.cpp -o /tmp/space-check && /tmp/space-check De-Asspy/data/hrtf
 #include "prodsp_space.h"
 #include <cstdio>
@@ -20,6 +23,28 @@ static double level(const std::vector<double> &h, double f, double rate) {
     double acc = 0; int cnt = 0;
     for (int i = int(f / 1.12 * n / rate); i <= int(f * 1.12 * n / rate); ++i) { acc += m[size_t(i)] * m[size_t(i)]; ++cnt; }
     return 10 * std::log10(acc / std::max(cnt, 1) + 1e-30);
+}
+
+// the steady level (dB) of a sine of f through h
+static double tone(const std::vector<double> &h, double f, double rate) {
+    double re = 0, im = 0;
+    for (size_t i = 0; i < h.size(); ++i) { const double w = 2 * M_PI * f * double(i) / rate; re += h[i] * std::cos(w); im += h[i] * std::sin(w); }
+    return 20 * std::log10(std::hypot(re, im) + 1e-30);
+}
+// a centred sound at both ears against the speakers alone, 200 Hz - 6 kHz in 1/24 octaves: the worst difference,
+// and the loudness of pink noise (dB)
+static void room_vs_dry(const SpaceIrs &o, const SpaceIrs &o0, double rate, double &worst, double &loud) {
+    worst = 0; double pw = 0, p0 = 0;
+    for (int e = 0; e < 2; ++e) {
+        std::vector<double> c(o.ll.size()), c0(o0.ll.size());
+        for (size_t i = 0; i < c.size(); ++i) c[i] = e ? o.lr[i] + o.rr[i] : o.ll[i] + o.rl[i];
+        for (size_t i = 0; i < c0.size(); ++i) c0[i] = e ? o0.lr[i] + o0.rr[i] : o0.ll[i] + o0.rl[i];
+        for (double f = 200; f < 6000; f *= std::pow(2.0, 1 / 24.0)) {
+            const double a = tone(c, f, rate), z = tone(c0, f, rate);
+            worst = std::max(worst, std::abs(a - z)); pw += std::pow(10, a / 10) / f; p0 += std::pow(10, z / 10) / f;
+        }
+    }
+    loud = 10 * std::log10(pw / p0);
 }
 
 int main(int argc, char **argv) {
@@ -53,6 +78,23 @@ int main(int argc, char **argv) {
         check(worst <= 1.5, "mono: the tone 63 Hz - 6 kHz, worst band against 1 kHz (dB)", worst, 0);
         const double bassStep = level(o.ll, 63, rate) - level(o.ll, 250, rate);
         check(std::abs(bassStep) <= 2.5, "L speaker, its own ear: 63 Hz against 250 Hz (dB)", bassStep, 0);
+        // the room: from nothing, then the shipped settings (De-Asspy/web/prodsp.js SPACE_PRESETS)
+        struct Preset { const char *name; double angle, room, amount, most; };
+        for (const Preset &pr : {Preset{"a touch (amount .001)", 30, 0.2, 0.001, 0.05}, Preset{"Natural", 30, 0.2, 0.3, 4.0},
+                                 Preset{"Near-field", 30, 0, 0.12, 3.0}, Preset{"Living room", 30, 0.5, 0.45, 7.0},
+                                 Preset{"Spacious", 40, 0.8, 0.55, 7.5}}) {
+            SpaceParams a; a.angle = pr.angle; a.room = pr.room; a.amount = 0;
+            const auto dry = synthesize(*P, a);
+            a.amount = pr.amount;
+            const auto wet = synthesize(*P, a);
+            double worst = 0, loud = 0;
+            room_vs_dry(wet, dry, rate, worst, loud);
+            char what[96];
+            std::snprintf(what, sizeof what, "%s: centred tone vs the speakers alone, worst (dB)", pr.name);
+            check(worst <= pr.most, what, worst, pr.most);
+            std::snprintf(what, sizeof what, "%s: pink-noise loudness vs the speakers alone (dB)", pr.name);
+            check(std::abs(loud) <= 0.5, what, loud, 0);
+        }
     }
     std::printf(fails ? "FAIL (%d)\n" : "PASS\n", fails);
     return fails ? 1 : 0;

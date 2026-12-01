@@ -526,8 +526,12 @@ struct Graph {
             preDb = 0;
             for (int i = 0; i <= 240; ++i) { double f = 20*pow(1000, i/240.0); if (f >= rate*0.49) break;
                 double m = 1; for (const auto &b : filters) m *= b.magnitude(f, rate); boost = std::max(boost, 20*log10(m)); }
-            if (boost > 0) limit = pow(10, -(boost+0.1)/20);
         }
+        // a width above 100% gains up to the width itself (a signal opposite in the two channels): counted in the
+        // clipping protection too; 100% and below add nothing
+        const double wide = std::clamp(num(cfg[@"width"], 100), 0.0, 200.0) / 100;
+        if (autoPreamp && !flag(cfg[@"mono"]) && wide > 1) boost += 20*log10(wide);
+        if (autoPreamp && boost > 0) limit = pow(10, -(boost+0.1)/20);
         pre = pow(10, preDb/20); double bal = std::clamp(num(cfg[@"balance"]), -1.0, 1.0);
         gl = bal > 0 ? 1-bal : 1; gr = bal < 0 ? 1+bal : 1; invert = flag(cfg[@"invert"]); mono = flag(cfg[@"mono"]);
         NSDictionary *cross = dictOf(cfg[@"crossfeed"]); cf = flag(cross[@"on"]);

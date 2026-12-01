@@ -173,8 +173,12 @@ sealed class DspGraph
             // digital volume leaves enough headroom, and the overall gain is only capped when it would clip.
             pre = 0;
             g.BoostDb = Math.Max(0, Biquad.MaxBoostDb(g.Filters, rate));
-            g.GainLimit = g.BoostDb > 0 ? Math.Pow(10, -(g.BoostDb + 0.1) / 20) : 1;
         }
+        // a width above 100% gains up to the width itself (a signal opposite in the two channels): counted in the
+        // clipping protection too; 100% and below add nothing
+        double wide = Math.Clamp(cfg.Width, 0, 200) / 100;
+        if (cfg.AutoPreamp && !cfg.Mono && wide > 1) g.BoostDb += 20 * Math.Log10(wide);
+        if (cfg.AutoPreamp) g.GainLimit = g.BoostDb > 0 ? Math.Pow(10, -(g.BoostDb + 0.1) / 20) : 1;
         g.AutoPreamp = cfg.AutoPreamp;
         g.PreGain = Math.Pow(10, pre / 20);
         if (cfg.Crossfeed != null && cfg.Crossfeed.On) g.Crossfeed = new Crossfeed(cfg.Crossfeed.Fc, cfg.Crossfeed.Feed, rate);

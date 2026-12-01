@@ -76,8 +76,12 @@ function buildGraph(cfg, rate, eqToStage, stageGainDb) {
   if ((cfg.eqOn || cfg.loudnessOn) && cfg.autoPreamp) {
     pre = 0;
     g.boost = Math.max(0, maxBoostDb(g.filters, rate));
-    g.limit = g.boost > 0 ? Math.pow(10, -(g.boost + 0.1) / 20) : 1;
   }
+  // a width above 100% gains up to the width itself (a signal opposite in the two channels): counted in the clipping
+  // protection too; 100% and below add nothing
+  const wide = Math.min(200, Math.max(0, cfg.width ?? 100)) / 100;
+  if (cfg.autoPreamp && !cfg.mono && wide > 1) g.boost += 20 * Math.log10(wide);
+  if (cfg.autoPreamp) g.limit = g.boost > 0 ? Math.pow(10, -(g.boost + 0.1) / 20) : 1;
   stageLimit(g, stageGainDb);
   g.pre = Math.pow(10, pre / 20);
   if (cfg.crossfeed && cfg.crossfeed.on) g.cf = crossfeed(cfg.crossfeed.fc, cfg.crossfeed.feed, rate);

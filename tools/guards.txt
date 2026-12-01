@@ -227,3 +227,8 @@ dsp-slots-W2       | windows/Models.cs | public JsonElement\? DspSlots \{ get; s
 dsp-slots-W3       | windows/Models.cs | public JsonElement\? Ext \{ get; set; \}
 dsp-slots-M        | mac/app/main/main.js | case 'dspSlots':
 dsp-slots-name     | windows/wwwroot/dsp.js | this\.askName\(anchor \|\| \$\('#dsp-body'\), T\('預設名稱'\)
+dsp-width-room-W   | windows/Audio/Dsp.cs              | g\.BoostDb \+= 20 \* Math\.Log10\(wide\)
+dsp-width-room-M   | mac/native/audio.mm               | boost \+= 20\*log10\(wide\)
+dsp-width-room-M2  | mac/app/engine/dsp-worklet.js     | g\.boost \+= 20 \* Math\.log10\(wide\)
+dsp-space-room-N   | De-Asspy/native/prodsp_space.h | pDir \* std::pow\(10, -10\.0 / 10\) \* amount \* amount
+dsp-space-room-N2  | De-Asspy/native/prodsp_space.h | lim\[i\] = pr\[i\] > cap \* pd\[i\]
