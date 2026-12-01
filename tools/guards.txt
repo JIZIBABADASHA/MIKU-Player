@@ -128,3 +128,5 @@ dsp-proeq-ui       | Extensions/De-Asspy/web/prodsp-eq.js | window\.DeAsspyEq = 
 dsp-proeq-ui-tags  | Extensions/De-Asspy/web/prodsp-eq.js | t\.y < tags\[i - 1\]\.y \+ 15
 dsp-proeq-ui-man   | Extensions/De-Asspy/web/manifest.json | "prodsp-eq\.js"
 dsp-proeq-off      | Extensions/De-Asspy/miku/extension.js | bandsOn
+dsp-proeq-solo     | Extensions/De-Asspy/web/prodsp.js | draw\(box, ui\) \{\n\s*pvEnd\(\);
+dsp-proeq-solo-w   | Extensions/De-Asspy/web/prodsp-eq.js | if \(soloOff\) soloOff\(\);
