@@ -140,6 +140,7 @@ dsp-eq-ext-v3      | De-Asspy/web/prodsp.js | if \(ui\.v >= 3\) \{
 dsp-eq-noscroll    | windows/wwwroot/dragscroll.js | \.eq-handle, \.geq, \.pq-graph
 dsp-eq-badge       | windows/wwwroot/dsp.js | if \(!converted && liveNow\(\) === drawnLive\) return this\.markPreset\(\);
 adv-dsp-setting-W  | windows/wwwroot/settings.js | sw\(!!s\.advancedDsp, async v => \{ await this\.set\(\{ advancedDsp: v \}\); location\.reload\(\); \}\)
+adv-dsp-setting-M  | mac/app/wwwroot/settings.js | sw\(!!s\.advancedDsp, async v => \{ await this\.set\(\{ advancedDsp: v \}\); location\.reload\(\); \}\)
 adv-dsp-lock       | windows/wwwroot/dsp.js | const advOk = !!App\.settings\.advancedDsp, view = advOk \? this\.eqView\(\) : 'basic';
 adv-dsp-load-W     | windows/Host/Extensions.cs | if \(Advanced \|\| !IsAdvanced\(dir\)\) LoadDir\(dir\);
 adv-dsp-stage-W    | windows/Host/Extensions.cs | public IDspStageProvider DspStage => Active\.Select
