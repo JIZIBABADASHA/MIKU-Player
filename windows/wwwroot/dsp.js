@@ -120,6 +120,92 @@ function typeIn(label, take, { tab = true } = {}) {
   if (tab) label.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') open(e); };
   return open;
 }
+/** The standard frequencies (ISO 266 octaves and thirds a slider holds on), and the common widths (Q). */
+const ISO_F = [20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000];
+const Q_SNAPS = [0.5, 0.707, 1, 1.41, 2, 4, 8];
+/**
+ * Every DSP slider, the same feel: a drag moves it from where its knob is (a click beside the knob: there first), Shift a
+ * tenth of the speed, held at its snap points within 6 px (0 or the middle, its default, opt.snaps: a short flash says
+ * so; Alt: no snapping), the wheel one step (Shift: ten), a double-click back to the default. The input's own input /
+ * change events carry every move, so its handlers stay as they are. A snap point is in the slider's own units.
+ */
+function fineRange(r, { def, snaps = [] } = {}) {
+  const min = +r.min, max = +r.max, step = +r.step || 1, dec = (String(r.step || 1).split('.')[1] || '').length;
+  const pts = [...new Set([...snaps, ...(min < 0 && max > 0 ? [0] : []), ...(def != null ? [def] : [])])].filter(v => v >= min && v <= max);
+  const onStep = v => +(Math.round((Math.min(max, Math.max(min, v)) - min) / step) * step + min).toFixed(dec);
+  let held = null, flashT = 0;
+  const flash = () => {
+    const row = r.closest('.dsp-row') || r;
+    row.classList.add('snapped'); clearTimeout(flashT); flashT = setTimeout(() => row.classList.remove('snapped'), 260);
+  };
+  // r.exact: the value itself while its input event runs (a snap point between two steps, e.g. 1 kHz on a log slider)
+  const put = v => {
+    if (r.disabled) return;
+    r.value = v; r.exact = v;
+    try { r.dispatchEvent(new Event('input', { bubbles: true })); } finally { r.exact = null; }
+  };
+  const change = () => r.dispatchEvent(new Event('change', { bubbles: true }));
+  r.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || r.disabled) return;
+    e.preventDefault(); r.focus({ preventScroll: true });
+    try { r.setPointerCapture(e.pointerId); } catch { }
+    const rect = r.getBoundingClientRect(), TH = 16, span = Math.max(1, rect.width - TH), per = (max - min) / span;
+    const xOf = v => rect.left + TH / 2 + (v - min) / (max - min) * span;
+    let cur = +r.value, fine = e.shiftKey, bx = e.clientX, base = cur, moved = false;
+    const place = ev => {
+      let v = Math.min(max, Math.max(min, cur)), hit = null;
+      if (!ev.altKey) { const rad = 6 * per * (fine ? 0.1 : 1); for (const p of pts) if (Math.abs(p - v) <= rad && (hit == null || Math.abs(p - v) < Math.abs(hit - v))) hit = p; }
+      if (hit != null) { if (held !== hit) flash(); v = hit; }
+      held = hit;
+      v = hit != null ? hit : onStep(v);
+      if (+r.value !== v || hit != null) put(v);
+    };
+    if (Math.abs(e.clientX - xOf(cur)) > 10) { cur = base = min + (e.clientX - rect.left - TH / 2) * per; place(e); moved = true; }
+    r.classList.add('drag');
+    const mv = ev => {
+      if (ev.shiftKey !== fine) { fine = ev.shiftKey; base = cur; bx = ev.clientX; }
+      cur = Math.min(max, Math.max(min, base + (ev.clientX - bx) * per * (fine ? 0.1 : 1)));
+      moved = true; place(ev);
+    };
+    const up = () => { r.removeEventListener('pointermove', mv); r.removeEventListener('pointerup', up); r.removeEventListener('pointercancel', up); r.classList.remove('drag'); held = null; if (moved) change(); };
+    r.addEventListener('pointermove', mv); r.addEventListener('pointerup', up); r.addEventListener('pointercancel', up);
+  });
+  // the mouse's compatibility events are not used (pointerdown took them): the native drag stays out
+  r.addEventListener('mousedown', e => e.preventDefault());
+  let wheelT = 0;
+  r.addEventListener('wheel', e => {
+    if (r.disabled) return;
+    e.preventDefault();
+    const d = e.deltaY || (e.shiftKey ? e.deltaX : 0);
+    if (!d) return;
+    put(onStep(+r.value + (d < 0 ? 1 : -1) * step * (e.shiftKey ? 10 : 1)));
+    clearTimeout(wheelT); wheelT = setTimeout(change, 450);
+  }, { passive: false });
+  r.addEventListener('keydown', e => {
+    if (!e.shiftKey || !/^Arrow/.test(e.key)) return;
+    e.preventDefault();
+    put(onStep(+r.value + (/Up|Right/.test(e.key) ? 1 : -1) * step * 10)); change();
+  });
+  if (def != null) r.addEventListener('dblclick', () => { put(def); change(); flash(); });
+  /** − / ＋ beside the value: a step (Shift: ten), held: again and again; drawn again once let go. */
+  r.steppers = () => {
+    let rep = 0, end = 0;
+    const btn = (sign, label) => {
+      const b = h('button', { class: 'dsp-nudge', type: 'button', tabindex: -1, title: T('按住連續調整，Shift 一次十格'), 'aria-label': label }, sign > 0 ? '+' : '−');
+      const one = ev => put(onStep(+r.value + sign * step * (ev.shiftKey ? 10 : 1)));
+      b.onpointerdown = ev => {
+        if (ev.button !== 0 || r.disabled) return;
+        ev.preventDefault(); clearTimeout(end); one(ev);
+        let n = 0;
+        rep = setTimeout(function go() { one(ev); rep = setTimeout(go, ++n > 10 ? 40 : 90); }, 380);
+      };
+      b.onpointerup = b.onpointerleave = b.onpointercancel = () => { if (!rep) return; clearTimeout(rep); rep = 0; end = setTimeout(change, 500); };
+      return b;
+    };
+    return [btn(-1, T('減少')), btn(1, T('增加'))];
+  };
+  return r;
+}
 /** A slider's value for a typed number: the number itself when the slider shows its own value, else the position whose
  * shown value comes closest (a slider showing words only: the number as a position). On the slider's steps, in range. */
 function typedPos(n, min, max, step, fmt) {
@@ -267,8 +353,8 @@ const Dsp = {
     const c = this.cfg, r = [], daphne = (App.settings.audioCore || 'miku') === 'daphne';
     const bands = c.eqOn ? c.bands.filter(b => b.on && !isIdentity(b)) : [];
     const boost = eqMaxDb(c), pre = c.preampDb || 0;
-    // Daphne never lets its EQ clip: a manual preamp above its automatic one is lowered to it (stages.cpp make_peq_params)
-    const forced = daphne && c.eqOn && !c.autoPreamp && boost >= 0.05 && pre > -boost;
+    // Daphne never lets its EQ clip, the volume's headroom counted: a manual preamp above that is lowered to it
+    const dCut = daphne ? daphneCut(c) : 0, forced = daphne && c.eqOn && !c.autoPreamp && dCut >= 0.05 && pre > -dCut;
     if (c.eqOn && !c.autoPreamp && !forced && Math.abs(pre) >= 0.05) r.push({ key: 'preamp', text: T`前級 ${pre.toFixed(1)} dB` });
     if (bands.length) r.push({ key: 'eq', text: (c.presetName ? 'EQ · ' + c.presetName : T`EQ ${bands.length} 段`) + (boost >= 0.05 ? T`（最大 +${boost.toFixed(1)} dB）` : '') });
     if (c.loudnessOn && (c.loudness ?? 50) > 0) r.push({ key: 'loud', text: T('響度補償') });
@@ -278,7 +364,7 @@ const Dsp = {
     if (!this.lacks('stage')) for (const [id, m] of Object.entries(MikuExt.dsp)) if (m.active) try { for (const x of m.active() || []) r.push(typeof x === 'string' ? { text: x } : x); } catch (e) { console.error('[ext] dsp', id, e); }
     // the clipping protection works on the volume: only when the volume leaves too little room (autoPreampText)
     const st = App.state, vol = st.volumeMode === 'digital' && !st.muted ? (st.volumeDb ?? 0) : 0;
-    const cut = forced ? boost : c.autoPreamp && (c.eqOn || c.loudnessOn) && boost >= 0.05 ? boost + 0.1 + vol : 0;
+    const cut = forced ? dCut : c.autoPreamp && (c.eqOn || c.loudnessOn) && boost >= 0.05 ? boost + 0.1 + vol : 0;
     if (cut >= 0.05) r.push({ key: 'preamp', text: T`防削波 −${cut.toFixed(1)} dB` });
     if (vol <= -0.05) r.push({ text: T`音量 ${vol.toFixed(1)} dB` });
     if (c.limiter) r.push({ key: 'lim', text: T('限制器') });
@@ -313,7 +399,9 @@ const Dsp = {
     let ml = $('#dsp-master-l');
     if (!ml) { ml = h('span', { id: 'dsp-master-l', class: 'dsp-master-l' }); master.before(ml); }
     setText(ml, T('總開關'));
-    body.append(h('div', { class: 'dsp-lead' }, T('總開關關閉時，下面所有效果都不作用（各自的開關狀態會保留）。')));
+    body.append(h('div', { class: 'dsp-lead' }, T('總開關關閉時，下面所有效果都不作用（各自的開關狀態會保留）。'),
+      // how every slider works, said once
+      h('div', { class: 'dsp-tips' }, T('拉條：拖曳不會跳位，靠近 0、中間或常用值會吸住；按住 Shift 微調，Alt 不吸附；雙擊回預設；點右邊的數值可直接輸入，− / ＋ 一次一格。'))));
     const chain = live ? this.chain() : [];
     const st = h('div', { class: 'dsp-status' + (live ? ' on' : '') });
     if (dop) st.append(h('b', null, T('DSP 不作用')), h('span', null, T('目前以 DoP 輸出原生 DSD，DSP 不會作用在這首曲目。')));
@@ -348,7 +436,8 @@ const Dsp = {
     /**
      * A card: its name, what it is doing (作用中 / 沒有作用 and why / 關閉), its switch. Folded it shows one line of what
      * it does; a click on its head unfolds the controls (remembered). The last of `kids` may be { key, summary, idle }
-     * (Dsp.v ≥ 2): idle = why an effect that is on changes nothing.
+     * (Dsp.v ≥ 2): idle = why an effect that is on changes nothing; desc = what it does, said on the folded card in 放大
+   * (else its first hint).
      */
     let inMod = false;   // a module's group being drawn (its cards play in its stage)
     const card = (on, title, sw, ...kids) => {
@@ -376,23 +465,33 @@ const Dsp = {
       if (state === 'idle') el.append(h('div', { class: 'dsp-why' }, o.idle));
       if (state === 'unsup') el.append(h('div', { class: 'dsp-why' }, T`目前的播放方案「${lack}」不支援這項，開著也不會作用。要用它請到「設定 › 音訊」換成 FFmpeg 播放方案。`));
       if (isOpen) el.append(...kids);
-      else if (state !== 'off') el.append(h('button', { class: 'dsp-sum', onclick: () => this.toggleOpen(key) }, o.summary ? o.summary + ' ' : '', h('span', { class: 'dsp-more' }, T('（展開編輯 ▾）'))));
+      // 放大: a folded card says what it does (its first hint), so the columns read without opening each
+      else if (this.full) {
+        const d = o.desc || (kids.find(k => k instanceof Element && k.classList.contains('dsp-hint')) || {}).textContent;
+        if (d) el.append(h('div', { class: 'dsp-hint dsp-desc' }, d));
+      }
+      if (!isOpen && state !== 'off') el.append(h('button', { class: 'dsp-sum', onclick: () => this.toggleOpen(key) }, o.summary ? o.summary + ' ' : '', h('span', { class: 'dsp-more' }, T('（展開編輯 ▾）'))));
       return el;
     };
     const sw = (on, toggle, title) => h('span', { class: 'switch' + (on ? ' on' : ''), title, onclick: () => this.set(toggle, !on) });
     // a module's sliders and switches call its own set (it sends its own settings); let go / switched, the panel is drawn again
     // the value can be typed (a click on it); opt.typed: the slider position for a typed number, when it shows another
     // unit (a frequency on a log slider)
+    // opt: typed (the slider position for a typed number, when it shows another unit: a frequency on a log slider),
+    // def (a double-click), snaps (positions it holds on; 0 and def are always among them)
     const modSlide = (label, min, max, step, val, fmt, set, title, opt) => {
-      const r = h('input', { class: 'range', type: 'range', min, max, step, value: val });
+      const r = fineRange(h('input', { class: 'range', type: 'range', min, max, step, value: val }), opt || {});
       const v = h('span', { class: 'v num' }, fmt(val));
-      r.oninput = () => { set(+r.value); v.textContent = fmt(+r.value); };
+      r.oninput = () => { const x = r.exact != null ? r.exact : +r.value; set(x); v.textContent = fmt(x); };
       r.onchange = () => this.render();
       typeIn(v, n => { set(opt && opt.typed ? Math.max(min, Math.min(max, opt.typed(n))) : typedPos(n, min, max, step, fmt)); this.render(); });
-      return h('div', { class: 'dsp-row' }, h('span', { class: 'dsp-lbl', title }, label), r, v);
+      const [dn, up] = r.steppers();
+      return h('div', { class: 'dsp-row dsp-slide' }, h('span', { class: 'dsp-lbl', title }, label), r, h('span', { class: 'dsp-val' }, dn, v, up));
     };
     const modSw = (on, toggle, title) => h('span', { class: 'switch' + (on ? ' on' : ''), title, onclick: () => { toggle(!on); this.render(); } });
-    const group = (label, ...kids) => vi(h('div', { class: 'dsp-group' }, vi(h('div', { class: 'dsp-group-h' }, h('span', { class: 'dsp-group-n' }, label)), ci++), ...kids), ci - 1);
+    // a group: its name, a line on what it is, its cards
+    const group = (label, desc, ...kids) => vi(h('div', { class: 'dsp-group' }, vi(h('div', { class: 'dsp-group-h' }, h('span', { class: 'dsp-group-n' }, label)), ci++),
+      desc ? h('div', { class: 'dsp-group-d' }, desc) : null, ...kids), ci - 1);
     const mikuCards = [];
 
     /* ── EQ: one card, two views of the same bands. 基礎: 15 sliders. 進階: every band, in a module's editor when one
@@ -439,7 +538,7 @@ const Dsp = {
     let modEq = null;
     if (view === 'adv' && eqMod) try { modEq = eqMod[1].eq({ v: this.v, T, cfg, push: () => this.push(), edited: () => this.edited(), render: () => this.render(), sw: modSw, slide: modSlide, live }); } catch (e) { console.error('[ext] dsp eq', eqMod[0], e); }
     if (view === 'basic') eqKids.push(this.graphicEq(), this.clip, actions());
-    else if (modEq) eqKids.push(modEq, this.clip, actions(io()), ...[this.undoRow()].filter(Boolean));
+    else if (modEq) eqKids.push(modEq, this.shiftRow(), this.clip, actions(io()), ...[this.undoRow()].filter(Boolean));
     else {
       const graph = h('div', { class: 'eq-graph' }, h('canvas'));
       graph.ondblclick = e => {
@@ -450,7 +549,7 @@ const Dsp = {
         this.set(c => { c.bands.push({ on: true, type: 'PK', fc, gain, q: 1 }); c.presetName = ''; c.eqOn = true; this.sel = c.bands.length - 1; }, true);
       };
       this.graph = graph;
-      eqKids.push(graph, h('div', { class: 'dsp-hint' }, T('拖曳圓點調整頻率與增益，滾輪調 Q，在曲線空白處點兩下新增頻段。')), this.clip);
+      eqKids.push(graph, h('div', { class: 'dsp-hint' }, T('拖曳圓點調整頻率與增益，滾輪調 Q，在曲線空白處點兩下新增頻段。')), this.shiftRow(), this.clip);
       eqKids.push(h('div', { class: 'dsp-row dsp-bandbar' },
         h('span', { class: 'dsp-lbl' }, T('頻段')),
         seg([['one', T('逐一調整')], ['list', T('全部列出')]], this.list ? 'list' : 'one', v => { this.list = v === 'list'; this.render(); }),
@@ -469,37 +568,41 @@ const Dsp = {
 
     /* ── preamp: automatic (lowers the volume ceiling as needed) or a fixed value ── */
     const boost = eqMaxDb(cfg), daphne = (App.settings.audioCore || 'miku') === 'daphne', pre = cfg.preampDb || 0;
-    const preamp = h('input', { class: 'range', type: 'range', min: -24, max: 6, step: 0.1, value: pre, disabled: cfg.autoPreamp });
+    const preamp = fineRange(h('input', { class: 'range', type: 'range', min: -24, max: 6, step: 0.1, value: pre, disabled: cfg.autoPreamp }), { def: 0, snaps: [-3, -6, -9, -12] });
     const preampVal = h('span', { class: 'v num' }, cfg.autoPreamp ? autoPreampText(cfg) : `${pre.toFixed(1)} dB`);
-    preamp.oninput = () => { cfg.preampDb = +preamp.value; preampVal.textContent = `${cfg.preampDb.toFixed(1)} dB`; this.push(); this.graphSoon(); };
+    preamp.oninput = () => { cfg.preampDb = preamp.exact != null ? preamp.exact : +preamp.value; preampVal.textContent = `${cfg.preampDb.toFixed(1)} dB`; this.push(); this.graphSoon(); };
     preamp.onchange = () => this.render();
+    if (!cfg.autoPreamp) typeIn(preampVal, n => this.set(c => { c.preampDb = Math.max(-24, Math.min(6, Math.round(n * 10) / 10)); }));
     this.preampVal = preampVal;
     let preIdle = '';
     if (cfg.autoPreamp ? !cfg.eqOn && !cfg.loudnessOn : !cfg.eqOn) preIdle = T('等化器關著，前級增益不作用。');
     else if (cfg.autoPreamp) { if (boost < 0.05) preIdle = T('EQ 沒有提升任何頻率，不需要降音量。'); }
-    else if (daphne && boost >= 0.05 && pre > -boost) preIdle = T`Daphne 核心一定防削波，實際仍會降 −${boost.toFixed(1)} dB；手動只能設得更低。`;
-    else if (Math.abs(pre) < 0.05) preIdle = boost >= 0.05 ? T`最大增益 +${boost.toFixed(1)} dB，可能削波；建議設 −${boost.toFixed(1)} dB 或改用自動。` : T('0 dB，不改變音量。');
+    else if (daphne && daphneCut(cfg) >= 0.05 && pre > -daphneCut(cfg)) preIdle = T`Daphne 核心一定防削波，實際仍會降 −${daphneCut(cfg).toFixed(1)} dB（已扣掉音量留的空間）；手動只能設得更低。`;
+    else if (Math.abs(pre) < 0.05) preIdle = boost >= 0.05 && !daphne ? T`最大增益 +${boost.toFixed(1)} dB，可能削波；建議設 −${boost.toFixed(1)} dB 或改用自動。` : T('0 dB，不改變音量。');
     mikuCards.push(card(!preIdle, cfg.autoPreamp ? T('前級增益：自動防削波') : T`前級增益：手動 ${pre.toFixed(1)} dB`, null,
+      // the mode, then (manual) the slider with its value beside it, or (automatic) what it does now
       h('div', { class: 'dsp-row dsp-preamp' },
-        seg([['auto', T('自動防削波')], ['man', T('手動')]], cfg.autoPreamp ? 'auto' : 'man', v => this.set(c => { c.autoPreamp = v === 'auto'; })),
-        preamp, preampVal),
+        seg([['auto', T('自動防削波')], ['man', T('手動')]], cfg.autoPreamp ? 'auto' : 'man', v => this.set(c => { c.autoPreamp = v === 'auto'; }))),
+      cfg.autoPreamp ? h('div', { class: 'dsp-row dsp-preamp-now' }, h('span', { class: 'dsp-lbl' }, T('目前')), preampVal)
+        : h('div', { class: 'dsp-row dsp-slide' }, h('span', { class: 'dsp-lbl' }, T('降低')), preamp, h('span', { class: 'dsp-val' }, ...(([a, b]) => [a, preampVal, b])(preamp.steppers()))),
       h('div', { class: 'dsp-hint' }, T('EQ 提升的頻率可能讓聲音超過最大音量（削波）。自動：只在音量不夠空間時才壓低；手動：固定降低。')),
       { key: 'preamp', summary: cfg.autoPreamp ? autoPreampText(cfg) : `${pre.toFixed(1)} dB`, idle: preIdle }));
 
     /** label | slider | value; a change redraws the panel when the slider is let go (the summary line follows). */
-    const slide = (label, min, max, step, val, fmt, set, title) => {
-      const r = h('input', { class: 'range', type: 'range', min, max, step, value: val });
+    const slide = (label, min, max, step, val, fmt, set, title, opt) => {
+      const r = fineRange(h('input', { class: 'range', type: 'range', min, max, step, value: val }), opt || {});
       const v = h('span', { class: 'v num' }, fmt(val));
-      r.oninput = () => { set(+r.value); v.textContent = fmt(+r.value); this.push(); };
+      r.oninput = () => { const x = r.exact != null ? r.exact : +r.value; set(x); v.textContent = fmt(x); this.push(); };
       r.onchange = () => this.render();
       typeIn(v, n => { set(typedPos(n, min, max, step, fmt)); this.push(); this.render(); });
-      return h('div', { class: 'dsp-row' }, h('span', { class: 'dsp-lbl', title }, label), r, v);
+      const [dn, up] = r.steppers();
+      return h('div', { class: 'dsp-row dsp-slide' }, h('span', { class: 'dsp-lbl', title }, label), r, h('span', { class: 'dsp-val' }, dn, v, up));
     };
 
     /* ── loudness ── */
     const loud = cfg.loudness ?? 50;
     const loudKids = [h('div', { class: 'dsp-hint', style: { marginTop: 0 } }, T('小聲聽的時候，人耳對低音和高音比較不敏感。打開後補一點回來，聲音比較飽滿；音量越小可以調越強。'))];
-    if (cfg.loudnessOn) loudKids.push(slide(T('強度'), 0, 100, 1, loud, v => `${Math.round(v)}%`, v => cfg.loudness = v, T('100% = 低音 +8 dB、高音 +4 dB')));
+    if (cfg.loudnessOn) loudKids.push(slide(T('強度'), 0, 100, 1, loud, v => `${Math.round(v)}%`, v => cfg.loudness = v, T('100% = 低音 +8 dB、高音 +4 dB'), { def: 50, snaps: [25, 75, 100] }));
     mikuCards.push(card(live && cfg.loudnessOn && loud > 0, T('響度補償'), sw(!!cfg.loudnessOn, c => { c.loudnessOn = !c.loudnessOn; }), ...loudKids,
       { key: 'loud', summary: T`強度 ${Math.round(loud)}%`, idle: cfg.loudnessOn && loud <= 0 ? T('強度 0%，聲音不變。') : '' }));
 
@@ -510,8 +613,8 @@ const Dsp = {
       const pc = h('div', { class: 'chips', style: { margin: '8px 0 4px' } });
       CROSSFEED_PRESETS.forEach(([n, fc, feed]) => pc.append(h('button', { class: 'chip' + (cf.fc === fc && cf.feed === feed ? ' on' : ''), onclick: () => this.set(c => { c.crossfeed.fc = fc; c.crossfeed.feed = feed; }, true) }, n)));
       cfKids.push(pc);
-      cfKids.push(slide(T('截止頻率'), 300, 2000, 10, cf.fc, v => `${v} Hz`, v => cf.fc = v));
-      cfKids.push(slide(T('交叉量'), 1, 15, 0.5, cf.feed, v => `${(+v).toFixed(1)} dB`, v => cf.feed = v));
+      cfKids.push(slide(T('截止頻率'), 300, 2000, 10, cf.fc, v => `${v} Hz`, v => cf.fc = v, '', { def: 700, snaps: [500, 1000, 1500] }));
+      cfKids.push(slide(T('交叉量'), 1, 15, 0.5, cf.feed, v => `${(+v).toFixed(1)} dB`, v => cf.feed = v, '', { def: 4.5, snaps: [3, 6, 9] }));
     }
     const cfPreset = CROSSFEED_PRESETS.find(([, fc, feed]) => cf.fc === fc && cf.feed === feed);
     mikuCards.push(card(live && cf.on, 'Crossfeed', sw(!!cf.on, c => { c.crossfeed.on = !c.crossfeed.on; }), ...cfKids,
@@ -519,7 +622,7 @@ const Dsp = {
 
     /* ── channels: balance, width, mono, swap, polarity, delay ── */
     const balTxt = v => Math.abs(v) < 0.005 ? T('置中') : (v < 0 ? T`左 ${Math.round(-v * 100)}` : T`右 ${Math.round(v * 100)}`);
-    const bal = h('input', { class: 'range', type: 'range', min: -1, max: 1, step: 0.01, value: cfg.balance || 0 });
+    const bal = fineRange(h('input', { class: 'range', type: 'range', min: -1, max: 1, step: 0.01, value: cfg.balance || 0 }), { def: 0, snaps: [-0.5, 0.5] });
     // the value is also the way back to the middle: a click on it (or a double-click on the slider)
     const balV = h('button', { class: 'v num dsp-center', title: T('點一下回到中間'), onclick: () => this.set(c => { c.balance = 0; }) }, balTxt(cfg.balance || 0));
     bal.oninput = () => { const v = Math.abs(+bal.value) < 0.02 ? 0 : +bal.value; cfg.balance = v; balV.textContent = balTxt(v); if (v) cfg.enabled = true; this.push(); };
@@ -528,26 +631,26 @@ const Dsp = {
     const opt = (name, desc, on, toggle) => h('div', { class: 'dsp-row dsp-opt' }, h('div', { class: 'dsp-opt-t' }, h('span', { class: 'dsp-opt-n' }, name), h('small', { class: 'muted' }, desc)), sw(on, toggle));
     // mono downmix: (L+R)/2 on both sides, so the sum never clips. A DSP effect like the others: the master switch and
     // Bit-perfect (which turns DSP off) turn it off too.
-    const width = slide(T('立體聲寬度'), 0, 200, 5, cfg.width ?? 100, v => +v === 100 ? T('原始') : `${Math.round(v)}%`, v => { cfg.width = v; if (v !== 100) cfg.enabled = true; }, T('0% 是單聲道，100% 是原本的寬度，超過 100% 更寬'));
+    const width = slide(T('立體聲寬度'), 0, 200, 5, cfg.width ?? 100, v => +v === 100 ? T('原始') : `${Math.round(v)}%`, v => { cfg.width = v; if (v !== 100) cfg.enabled = true; }, T('0% 是單聲道，100% 是原本的寬度，超過 100% 更寬'), { def: 100, snaps: [0, 50, 150, 200] });
     if (cfg.mono) { width.classList.add('dsp-dim'); width.title = T('單聲道開著時不作用'); }
     const ms = v => `${(+v).toFixed(1)} ms`;
     const chNow = this.chItems();
     mikuCards.push(card(live && chNow.length > 0, chNow.length ? T`聲道：${chNow.join('、')}` : T('聲道'), null,
-      h('div', { class: 'dsp-row' }, h('span', { class: 'dsp-lbl' }, T('左右平衡')), bal, balV),
+      h('div', { class: 'dsp-row dsp-slide' }, h('span', { class: 'dsp-lbl' }, T('左右平衡')), bal, h('span', { class: 'dsp-val' }, ...(([a, b]) => [a, balV, b])(bal.steppers()))),
       width,
       opt(T('單聲道'), T('左右混成一個聲道，適合只戴一耳或單顆喇叭'), !!cfg.mono, c => { c.mono = !c.mono; }),
       opt(T('左右互換'), T('左右聲道對調，耳機或喇叭線接反時用'), !!cfg.swap, c => { c.swap = !c.swap; }),
       opt(T('極性反轉'), T('把波形上下翻轉。一般不需要，只有錄音極性相反時才用。'), !!cfg.invert, c => { c.invert = !c.invert; }),
       h('div', { class: 'dsp-sub' }, T('聲道延遲'), h('small', { class: 'muted' }, T('離你比較近的那顆喇叭加一點延遲。1 ms 大約是 34 公分。'))),
-      slide(T('左聲道'), 0, 20, 0.1, cfg.delayL || 0, ms, v => { cfg.delayL = v; if (v) cfg.enabled = true; }),
-      slide(T('右聲道'), 0, 20, 0.1, cfg.delayR || 0, ms, v => { cfg.delayR = v; if (v) cfg.enabled = true; }),
-      { key: 'ch', summary: T('平衡、寬度、單聲道、互換、極性、延遲') }));
+      slide(T('左聲道'), 0, 20, 0.1, cfg.delayL || 0, ms, v => { cfg.delayL = v; if (v) cfg.enabled = true; }, '', { def: 0, snaps: [1, 2, 5, 10] }),
+      slide(T('右聲道'), 0, 20, 0.1, cfg.delayR || 0, ms, v => { cfg.delayR = v; if (v) cfg.enabled = true; }, '', { def: 0, snaps: [1, 2, 5, 10] }),
+      { key: 'ch', summary: T('平衡、寬度、單聲道、互換、極性、延遲'), desc: T('調整左右聲道的平衡、寬度和延遲，或混成單聲道、左右互換、反轉極性。') }));
 
     /* ── limiter ── */
     mikuCards.push(card(live && cfg.limiter, T('限制器'), sw(!!cfg.limiter, c => { c.limiter = !c.limiter; }),
       h('div', { class: 'dsp-hint', style: { marginTop: 0 } }, T('聲音快要超過最大音量時，柔和地壓下來，不會出現劈啪的爆音。平常聽不出差別。')),
       { key: 'lim', summary: T('只在快要削波時才作用') }));
-    body.append(group(T('MIKU 基本 DSP'), ...mikuCards));
+    body.append(group(T('MIKU 基本 DSP'), T('MIKU 內建的效果，從上到下就是處理順序。'), ...mikuCards));
 
     /* ── a module's stage, a group of its own (MikuExt dspPanel). It runs after the channel tools, before the volume and
      * the limiter; the processing order line above says so. ── */
@@ -561,6 +664,9 @@ const Dsp = {
         inMod = true;
         try { m.draw(box, { v: this.v, card, sw: msw, slide: mslide, head: ghead, live, redraw: () => this.render() }); } catch (e) { console.error('[ext] dsp', id, e); }
         inMod = false;
+        // under its head: where it runs
+        const hd = box.querySelector(':scope > .dsp-group-h');
+        if (hd) hd.after(h('div', { class: 'dsp-group-d' }, T('擴充的進階效果，在 MIKU 基本 DSP 之後、音量之前處理。')));
         body.append(box);
       }
     }
@@ -621,7 +727,7 @@ const Dsp = {
       this.render();
       if (fi >= 0) { const t = document.querySelectorAll('.dsp-card[data-key="eq"] .geq-track')[fi]; if (t) t.focus({ preventScroll: true }); }
     };
-    const cols = h('div', { class: 'geq-cols' });
+    const cols = h('div', { class: 'geq-cols' }), setters = [], placeAll = [];
     GEQ.forEach((f, i) => {
       const val = h('span', { class: 'geq-v num' }), fill = h('b', { class: 'geq-fill' }), thumb = h('i', { class: 'geq-thumb' });
       const track = h('div', { class: 'geq-track', tabindex: 0, role: 'slider', 'aria-label': fmtHz(f), 'aria-valuemin': -GEQ_MAX, 'aria-valuemax': GEQ_MAX }, h('span', { class: 'geq-mid' }), fill, thumb);
@@ -634,11 +740,13 @@ const Dsp = {
         setText(val, Math.abs(v) < 0.05 ? '0' : fmt(v)); track.setAttribute('aria-valuenow', v);
       };
       // on the slider's steps: 0.5 dB, 0.1 dB fine (Shift / Alt) or typed
-      const setV = (v, q = 0.5) => {
+      // quiet: one of many moved together (整體): the curve and the engine once, after them all
+      const setV = (v, q = 0.5, quiet) => {
         v = +(Math.round(Math.max(-GEQ_MAX, Math.min(GEQ_MAX, v)) / q) * q).toFixed(1) || 0;
         if (v === gains[i] && isGraphic(cfg.bands)) return;
-        own(); gains[i] = v; cfg.bands[i].gain = v; place(v); drawCurve();
-        cfg.presetName = ''; this.push(); this.graphSoon();   // (the preset chips follow when let go)
+        own(); gains[i] = v; cfg.bands[i].gain = v; place(v);
+        cfg.presetName = '';
+        if (!quiet) { drawCurve(); this.push(); this.graphSoon(); }   // (the preset chips follow when let go)
       };
       const col = h('div', { class: 'geq-col' }, val, track, h('span', { class: 'geq-f num' }, lbl(f)));
       // the whole column takes the pointer. A drag moves the slider from where it is (no jump when it is grabbed), held
@@ -690,10 +798,13 @@ const Dsp = {
         e.preventDefault(); setV(d == null ? 0 : gains[i] + (fine ? d / 5 : d), fine ? 0.1 : 0.5); done();
       };
       place(gains[i]);
+      setters[i] = (v, q) => setV(v, q, true);
       cols.append(col);
     });
     drawCurve();
-    box.append(h('div', { class: 'geq-plot' }, svg, h('div', { class: 'geq-scale num', 'aria-hidden': 'true' }, h('span', null, '+12'), h('span', null, '0'), h('span', null, '−12')), cols));
+    box.append(h('div', { class: 'geq-row' },
+      h('div', { class: 'geq-plot' }, svg, h('div', { class: 'geq-scale num', 'aria-hidden': 'true' }, h('span', null, '+12'), h('span', null, '0'), h('span', null, '−12')), cols),
+      this.geqAll(gains, setters, () => { drawCurve(); this.push(); this.graphSoon(); }, done)));
     const kids = [box];
     if (this.eqUndo) kids.push(this.undoRow());
     else if (custom) kids.push(h('div', { class: 'dsp-hint' }, T('目前是進階的自訂設定，推桿顯示的是最接近的樣子；推動任一個就會換成 15 段推桿（可以復原）。')));
@@ -703,6 +814,87 @@ const Dsp = {
     if (more) kids.push(h('div', { class: 'dsp-hint geq-more' }, T`另外還有 ${more} 段進階頻段（分聲道、陷波等）也在作用，要到「進階」調整；「全部歸零」會一起清掉。`));
     const wrap = h('div', { class: 'geq-wrap' }, ...kids);
     return wrap;
+  },
+
+  /**
+   * 整體: the whole curve up or down at once, its shape kept. A slider beside the 15 showing their average; a drag, the
+   * wheel, the arrow keys or a typed number move every slider by the same amount (as far as the highest and the lowest
+   * can go). 0.5 dB steps, Shift 0.1 dB.
+   */
+  geqAll(gains, setters, moved, done) {
+    const mean = () => gains.reduce((a, b) => a + b, 0) / gains.length;
+    const val = h('span', { class: 'geq-v num' }), fill = h('b', { class: 'geq-fill' }), thumb = h('i', { class: 'geq-thumb' });
+    const track = h('div', { class: 'geq-track', tabindex: 0, role: 'slider', 'aria-label': T('整條曲線'), 'aria-valuemin': -GEQ_MAX, 'aria-valuemax': GEQ_MAX }, h('span', { class: 'geq-mid' }), fill, thumb);
+    const place = () => {
+      const v = mean();
+      thumb.style.setProperty('--v', (v / GEQ_MAX).toFixed(4));
+      fill.style.transform = `scaleY(${(Math.abs(v) / GEQ_MAX).toFixed(4)})`;
+      fill.classList.toggle('cut', v < 0);
+      setText(val, Math.abs(v) < 0.05 ? '0' : (v > 0 ? '+' : '') + v.toFixed(1).replace(/\.0$/, ''));
+      track.setAttribute('aria-valuenow', v.toFixed(1));
+    };
+    // every slider by d from where they were (from: their gains when the move began), as far as the ends allow
+    const shift = (from, d, q) => {
+      d = Math.max(-GEQ_MAX - Math.min(...from), Math.min(GEQ_MAX - Math.max(...from), d));
+      d = Math.round(d / q) * q;
+      from.forEach((g, i) => setters[i](g + d, 0.1));
+      moved(); place();
+    };
+    const col = h('div', { class: 'geq-col geq-all', title: T('整條曲線一起上下移動，形狀不變（Shift 微調）') }, val, track, h('span', { class: 'geq-f' }, T('整體')));
+    col.onpointerdown = e => {
+      if (e.button !== 0 || e.target.closest('.geq-v')) return;
+      e.preventDefault(); track.focus({ preventScroll: true }); col.setPointerCapture(e.pointerId); track.classList.add('drag');
+      const r = track.getBoundingClientRect(), per = 2 * GEQ_MAX / r.height;
+      let from = gains.slice(), y0 = e.clientY, fine = e.shiftKey, acc = 0;
+      col.onpointermove = ev => {
+        if (ev.shiftKey !== fine) { fine = ev.shiftKey; from = gains.slice(); y0 = ev.clientY; acc = 0; }
+        acc = (y0 - ev.clientY) * per * (fine ? 0.1 : 1);
+        shift(from, acc, fine ? 0.1 : 0.5);
+      };
+      col.onpointerup = col.onpointercancel = () => { col.onpointermove = col.onpointerup = col.onpointercancel = null; track.classList.remove('drag'); done(); };
+    };
+    let wT = 0;
+    col.onwheel = e => {
+      if (e.target.closest('.typein-box')) return;
+      e.preventDefault();
+      const d = e.deltaY || (e.shiftKey ? e.deltaX : 0);
+      if (!d) return;
+      shift(gains.slice(), (d < 0 ? 1 : -1) * (e.shiftKey ? 0.1 : 0.5), e.shiftKey ? 0.1 : 0.5);
+      clearTimeout(wT); wT = setTimeout(done, 400);
+    };
+    const typeVal = typeIn(val, n => { shift(gains.slice(), n - mean(), 0.1); done(); }, { tab: false });
+    track.onkeydown = e => {
+      if (e.key === 'Enter') return typeVal(e);
+      const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key];
+      if (d == null) return;
+      e.preventDefault(); shift(gains.slice(), d * (e.shiftKey ? 0.1 : 0.5), e.shiftKey ? 0.1 : 0.5); done();
+    };
+    place();
+    return col;
+  },
+
+  /** 進階: every band with a level (peaking, shelves) up or down by d dB, MIKU's and the modules' (the curve's shape kept). */
+  shiftAll(d) {
+    const lvl = t => ['PK', 'LSC', 'HSC'].includes(normType(t));
+    const cl = (g, m) => Math.round(Math.max(-m, Math.min(m, g + d)) * 10) / 10;
+    for (const b of this.cfg.bands) if (lvl(b.type)) b.gain = cl(+b.gain || 0, 24);
+    for (const [id, m] of this.eqExts()) {
+      const st = this.extState(id, m);
+      if (!st || !st.bands) continue;
+      this.extApply(id, m, { ...st, bands: st.bands.map(b => lvl(b.type) ? { ...b, gain: cl(+b.gain || 0, 24) } : b) });
+    }
+    this.cfg.presetName = '';
+    this.cfg.eqOn = true; this.cfg.enabled = true;
+    this.push(); this.render();
+  },
+  /** The 整體 row under 進階's curve: − / ＋ (0.5 dB, Shift 0.1) and a typed amount. */
+  shiftRow() {
+    const btn = (sign, txt) => h('button', { class: 'btn small ghost', title: T('Shift：0.1 dB'), onclick: e => this.shiftAll(sign * (e.shiftKey ? 0.1 : 0.5)) }, txt);
+    const amt = h('span', { class: 'v num' }, '0 dB');
+    typeIn(amt, n => { if (n) this.shiftAll(n); });
+    return h('div', { class: 'dsp-row dsp-shift' }, h('span', { class: 'dsp-lbl', title: T('整條曲線一起上下移動，形狀不變') }, T('整體')),
+      btn(-1, '− 0.5 dB'), btn(1, '+ 0.5 dB'), h('span', { class: 'muted dsp-shift-t' }, T('移動')), amt,
+      h('span', { class: 'muted dsp-shift-t grow' }, T('整條曲線一起上下移動，形狀不變')));
   },
 
   /** Lights the chosen preset's chip, or 自訂 when the bands were changed by hand. */
@@ -727,10 +919,12 @@ const Dsp = {
       x.onchange = () => { set(parseFloat(x.value)); this.edited(); this.syncEditor(); };
       return h('label', { class: 'dsp-num' }, x, h('span', null, unit));
     };
-    const slider = (min, max, step, val, oninput) => { const r = h('input', { class: 'range', type: 'range', min, max, step, value: val }); r.oninput = () => { oninput(+r.value); this.edited(); this.syncEditor(r); }; return r; };
-    const fS = slider(0, 1000, 1, fToPos(b.fc), v => b.fc = posToF(v));
-    const gS = slider(-15, 15, 0.1, b.gain, v => b.gain = v);
-    const qS = slider(0, 1000, 1, Math.round(Math.log(b.q / 0.1) / Math.log(200) * 1000), v => b.q = Math.round(0.1 * Math.pow(200, v / 1000) * 100) / 100);
+    const slider = (min, max, step, val, oninput, opt) => { const r = fineRange(h('input', { class: 'range', type: 'range', min, max, step, value: val }), opt); r.oninput = () => { oninput(r.exact != null ? r.exact : +r.value); this.edited(); this.syncEditor(r); }; return r; };
+    const qPos = q => Math.log(q / 0.1) / Math.log(200) * 1000;
+    // held on the standard frequencies, 0 dB and the common widths
+    const fS = slider(0, 1000, 1, fToPos(b.fc), v => b.fc = posToF(v), { snaps: ISO_F.map(fToPos) });
+    const gS = slider(-15, 15, 0.1, b.gain, v => b.gain = v, { def: 0, snaps: [-12, -6, -3, 3, 6, 12] });
+    const qS = slider(0, 1000, 1, Math.round(qPos(b.q)), v => b.q = Math.round(0.1 * Math.pow(200, v / 1000) * 100) / 100, { def: qPos(1), snaps: Q_SNAPS.map(qPos) });
     const fN = num(Math.round(b.fc), 1, v => b.fc = Math.min(F_MAX, Math.max(F_MIN, v || 1000)), 'Hz');
     const gN = num(b.gain.toFixed(1), 0.1, v => b.gain = Math.min(24, Math.max(-24, v || 0)), 'dB');
     const qN = num(b.q.toFixed(2), 0.01, v => b.q = Math.min(20, Math.max(0.1, v || 0.7)), 'Q');
@@ -887,11 +1081,24 @@ const Dsp = {
           if (this.sel !== i) { this.sel = i; this.markBand(); }
           hd.setPointerCapture(e.pointerId);
           const r = g.getBoundingClientRect();
+          // from where the handle is (no jump); Shift: a tenth of the speed, 0.1 dB, else 0.5 dB steps; held on the
+          // standard frequencies and 0 dB within 6 px; Alt: free
+          const yOf = db => r.height / 2 - db / dbR * (r.height / 2 - 14);
+          const b0 = this.cfg.bands[i];
+          let fine = e.shiftKey, ax = e.clientX, ay = e.clientY, bx = fx(b0.fc), by = yOf(['LP', 'HP'].includes(normType(b0.type)) ? 0 : b0.gain);
           const mv = ev => {
             const b = this.cfg.bands[i];
-            const x2 = Math.max(0, Math.min(r.width, ev.clientX - r.left)), y2 = Math.max(0, Math.min(r.height, ev.clientY - r.top));
-            b.fc = Math.round(xf(x2));
-            if (!['LP', 'HP'].includes(normType(b.type))) b.gain = Math.max(-dbR, Math.min(dbR, Math.round(((r.height / 2 - y2) / (r.height / 2 - 14) * dbR) * 10) / 10));
+            if (ev.shiftKey !== fine) { fine = ev.shiftKey; ax = ev.clientX; ay = ev.clientY; bx = fx(b.fc); by = yOf(b.gain); }
+            const k = fine ? 0.1 : 1;
+            const x2 = Math.max(0, Math.min(r.width, bx + (ev.clientX - ax) * k)), y2 = Math.max(0, Math.min(r.height, by + (ev.clientY - ay) * k));
+            let f = xf(x2);
+            if (!ev.altKey) { const iso = ISO_F.find(v => Math.abs(fx(v) - x2) <= 6 * k); if (iso) f = iso; }
+            b.fc = Math.round(f);
+            if (!['LP', 'HP'].includes(normType(b.type))) {
+              let d = Math.max(-dbR, Math.min(dbR, (r.height / 2 - y2) / (r.height / 2 - 14) * dbR));
+              if (!ev.altKey && Math.abs(y2 - yOf(0)) <= 6 * k) d = 0;
+              b.gain = Math.round(d * (fine ? 10 : 2)) / (fine ? 10 : 2);
+            }
             this.edited(); this.syncEditor();
           };
           const up = () => { hd.removeEventListener('pointermove', mv); hd.removeEventListener('pointerup', up); hd.removeEventListener('pointercancel', up); this.render(); };
@@ -917,11 +1124,11 @@ const Dsp = {
   /** Too much boost for the preamp: said under the curve, not drawn over it. */
   markClip(maxDb) {
     const cfg = this.cfg;
-    const clip = maxDb > 0.05 && !cfg.autoPreamp && (cfg.preampDb || 0) > -maxDb + 0.05;
+    // Daphne never lets its EQ clip, the volume's headroom counted: a manual preamp only goes lower than that
+    const daphne = (App.settings.audioCore || 'miku') === 'daphne', dCut = Math.max(0, maxDb - volRoom());
+    const clip = maxDb > 0.05 && !cfg.autoPreamp && (cfg.preampDb || 0) > -(daphne ? dCut : maxDb) + 0.05;
     if (this.clip && this.clip.isConnected) {
-      // Daphne never lets its EQ clip: a manual preamp only goes lower than its automatic one (stages.cpp make_peq_params)
-      const daphne = (App.settings.audioCore || 'miku') === 'daphne';
-      setText(this.clip, !clip ? '' : daphne ? T`最大增益 +${maxDb.toFixed(1)} dB：Daphne 核心一定防削波，會自動再降到 −${maxDb.toFixed(1)} dB（手動只能設得更低）`
+      setText(this.clip, !clip ? '' : daphne ? T`最大增益 +${maxDb.toFixed(1)} dB：Daphne 核心一定防削波，會自動再降到 −${dCut.toFixed(1)} dB（手動只能設得更低）`
         : T`最大增益 +${maxDb.toFixed(1)} dB，建議前級 −${maxDb.toFixed(1)} dB 以免削波`);
       this.clip.hidden = !clip;
     }
@@ -947,6 +1154,14 @@ function eqMaxDb(cfg) {
   return Math.max(0, max);
 }
 /** Explains what automatic clipping protection does at the current volume. */
+/** The digital volume's headroom in dB (0 at full volume, or with a hardware volume). */
+function volRoom() {
+  const st = App.state;
+  return st.volumeMode === 'digital' && !st.muted ? Math.max(0, -(st.volumeDb ?? 0)) : 0;
+}
+/** Daphne never lets its EQ clip: what it lowers the EQ by at least, the volume's headroom counted (its gain stage runs
+ * before the EQ: stages.cpp make_peq_params, room_db). A manual preamp only goes lower than this. */
+function daphneCut(cfg) { return Math.max(0, eqMaxDb(cfg) - volRoom()); }
 function autoPreampText(cfg) {
   const boost = eqMaxDb(cfg);
   const st = App.state;

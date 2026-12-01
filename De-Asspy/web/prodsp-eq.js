@@ -170,10 +170,24 @@
       if (i < 0) return;
       e.preventDefault(); state.sel = i; cv.setPointerCapture(e.pointerId);
       const b = s.bands[i];
+      // from where the node is (no jump when it is grabbed); Shift: a tenth of the speed, 0.1 dB; otherwise 0.5 dB steps,
+      // held on the standard frequencies and 0 dB within 6 px; Alt: free
+      const [nx, ny] = nodeAt(b);
+      let fine = e.shiftKey, ax = x, ay = y, bx = nx, by = ny;
+      const ISO_X = [20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000];
       const mv = ev => {
         const [x2, y2] = pos(ev);
-        b.fc = Math.round(fOf(Math.max(0, Math.min(W, x2))));
-        if (hasGain(b) && b.type !== 'BP') { const d = Math.round(Math.max(-24, Math.min(24, dOf(Math.max(0, Math.min(Ht, y2))))) * 10) / 10; b.gain = b.type === 'TILT' ? d * 2 : d; }
+        if (ev.shiftKey !== fine) { const [cx, cy] = nodeAt(b); fine = ev.shiftKey; ax = x2; ay = y2; bx = cx; by = cy; }
+        const k = fine ? 0.1 : 1, px = Math.max(0, Math.min(W, bx + (x2 - ax) * k)), py = Math.max(0, Math.min(Ht, by + (y2 - ay) * k));
+        let f = fOf(px);
+        if (!ev.altKey) { const iso = ISO_X.find(v => Math.abs(nodeAt({ ...b, fc: v })[0] - px) <= 6 * k); if (iso) f = iso; }
+        b.fc = Math.round(f);
+        if (hasGain(b) && b.type !== 'BP') {
+          let d = Math.max(-24, Math.min(24, dOf(py)));
+          if (!ev.altKey && Math.abs(py - nodeAt({ ...b, gain: 0 })[1]) <= 6 * k) d = 0;
+          d = Math.round(d * (fine ? 10 : 2)) / (fine ? 10 : 2);
+          b.gain = b.type === 'TILT' ? d * 2 : d;
+        }
         ctx.live(); drawSoon();
       };
       const up = () => { cv.removeEventListener('pointermove', mv); cv.removeEventListener('pointerup', up); cv.removeEventListener('pointercancel', up); ctx.set(() => { }, true); };
@@ -257,11 +271,15 @@
         H('small', { class: 'muted' }, 'dB/oct')));
     const toPos = f => Math.round(Math.log(Math.min(22000, Math.max(10, f)) / 10) / Math.log(2200) * 1000), toF = p => Math.round(10 * Math.pow(2200, p / 1000));
     const live = () => { ctx.live(); drawSoon(); };
+    const fPos = f => Math.log(Math.min(22000, Math.max(10, f)) / 10) / Math.log(2200) * 1000;
+    const ISO = [20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000];
     ed.append(ctx.slide(T('頻率'), 0, 1000, 1, toPos(b.fc), v => `${hz(toF(v))}Hz`, v => { b.fc = toF(v); live(); }, undefined,
-      // a typed frequency, exactly (MIKU's slide takes the slider position for it)
-      { typed: f => Math.log(Math.min(22000, Math.max(10, f)) / 10) / Math.log(2200) * 1000 }));
-    if (hasGain(b)) ed.append(ctx.slide(b.type === 'TILT' ? T('傾斜') : T('增益'), -24, 24, 0.1, b.gain, v => `${v > 0 ? '+' : ''}${(+v).toFixed(1)} dB`, v => { b.gain = v; live(); }));
-    if (hasQ(b)) ed.append(ctx.slide('Q', 0.1, 20, 0.01, b.q, v => (+v).toFixed(2), v => { b.q = v; live(); }, T('數值越大，影響的頻率範圍越窄')));
+      // a typed frequency, exactly (MIKU's slide takes the slider position for it); held on the standard (ISO) frequencies
+      { typed: fPos, snaps: ISO.map(fPos) }));
+    if (hasGain(b)) ed.append(ctx.slide(b.type === 'TILT' ? T('傾斜') : T('增益'), -24, 24, 0.1, b.gain, v => `${v > 0 ? '+' : ''}${(+v).toFixed(1)} dB`, v => { b.gain = v; live(); }, undefined,
+      { def: 0, snaps: [-12, -6, -3, 3, 6, 12] }));
+    if (hasQ(b)) ed.append(ctx.slide('Q', 0.1, 20, 0.01, b.q, v => (+v).toFixed(2), v => { b.q = v; live(); }, T('數值越大，影響的頻率範圍越窄'),
+      { def: 0.71, snaps: [0.5, 0.71, 1, 1.41, 2, 4, 8] }));
     box.append(ed);
     return box;
   }

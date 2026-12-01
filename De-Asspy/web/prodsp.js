@@ -457,20 +457,20 @@
           const irKids = [h('div', { class: 'dsp-hint', style: { marginTop: 0 } }, T('用脈衝響應（.wav）模擬房間、喇叭或耳機的聲音，或做校正。')),
             h('div', { class: 'dsp-row' }, h('span', { class: 'dsp-lbl grow' }, s.ir.path ? s.ir.path.split(/[\\/]/).pop() : T('未選擇')),
               h('button', { class: 'btn small', onclick: async () => { try { const r = await api.rpc('pickIr'); if (r && r.path) set(x => { x.ir.path = r.path; x.ir.on = true; x.on = true; }, true); } catch (e) { console.error('[prodsp]', e); } } }, T('選擇檔案')))];
-          if (s.ir.on) irKids.push(ui.slide(T('增益'), -24, 12, 0.5, s.ir.gain, db, v => { s.ir.gain = v; send(); }));
+          if (s.ir.on) irKids.push(ui.slide(T('增益'), -24, 12, 0.5, s.ir.gain, db, v => { s.ir.gain = v; send(); }, undefined, { def: 0 }));
 
           /* compressor */
           const c = s.comp, compKids = [h('div', { class: 'dsp-hint', style: { marginTop: 0 } }, T('低、中、高三段各自壓縮，控制動態而不讓整體一起忽大忽小。'))];
           if (c.on) {
-            compKids.push(ui.slide(T('低 / 中分頻'), 40, 2000, 10, c.lo, hz, v => { c.lo = v; send(); }), ui.slide(T('中 / 高分頻'), 500, 16000, 50, c.hi, hz, v => { c.hi = v; send(); }),
-              ui.slide(T('起始'), 0.1, 200, 0.1, c.attack, v => `${(+v).toFixed(1)} ms`, v => { c.attack = v; send(); }),
-              ui.slide(T('釋放'), 5, 2000, 5, c.release, v => `${Math.round(v)} ms`, v => { c.release = v; send(); }));
+            compKids.push(ui.slide(T('低 / 中分頻'), 40, 2000, 10, c.lo, hz, v => { c.lo = v; send(); }, undefined, { def: 200, snaps: [100, 150, 250, 300, 500] }), ui.slide(T('中 / 高分頻'), 500, 16000, 50, c.hi, hz, v => { c.hi = v; send(); }, undefined, { def: 3000, snaps: [2000, 4000, 5000, 8000] }),
+              ui.slide(T('起始'), 0.1, 200, 0.1, c.attack, v => `${(+v).toFixed(1)} ms`, v => { c.attack = v; send(); }, undefined, { def: 10, snaps: [1, 5, 20, 50] }),
+              ui.slide(T('釋放'), 5, 2000, 5, c.release, v => `${Math.round(v)} ms`, v => { c.release = v; send(); }, undefined, { def: 150, snaps: [50, 100, 250, 500, 1000] }));
             [T('低頻'), T('中頻'), T('高頻')].forEach((n, i) => {
               const b = c.bands[i];
               compKids.push(h('div', { class: 'dsp-sub' }, n),
-                ui.slide(T('門檻'), -60, 0, 0.5, b.threshold, v => `${(+v).toFixed(1)} dB`, v => { b.threshold = v; send(); }),
-                ui.slide(T('比例'), 1, 20, 0.1, b.ratio, v => `${(+v).toFixed(1)}:1`, v => { b.ratio = v; send(); }),
-                ui.slide(T('補償'), -12, 12, 0.5, b.makeup, db, v => { b.makeup = v; send(); }));
+                ui.slide(T('門檻'), -60, 0, 0.5, b.threshold, v => `${(+v).toFixed(1)} dB`, v => { b.threshold = v; send(); }, undefined, { def: -24, snaps: [-12, -18, -30, -36] }),
+                ui.slide(T('比例'), 1, 20, 0.1, b.ratio, v => `${(+v).toFixed(1)}:1`, v => { b.ratio = v; send(); }, undefined, { def: 2, snaps: [1.5, 3, 4, 6, 10] }),
+                ui.slide(T('補償'), -12, 12, 0.5, b.makeup, db, v => { b.makeup = v; send(); }, undefined, { def: 0 }));
             });
           }
 
@@ -488,10 +488,10 @@
                 try { const r = await api.rpc('deleteHead', { id: sp.head }); heads = r.heads || heads; if (r.settings) s = r.settings; ui.redraw(); } catch (e) { console.error('[prodsp]', e); }
               } }, T('刪除')) : null));
             const pct = v => `${Math.round(v)}%`;
-            spKids.push(ui.slide(T('喇叭角度'), 10, 60, 1, sp.angle, v => `±${Math.round(v)}°`, v => { sp.angle = v; send(); }),
-              ui.slide(T('房間大小'), 0, 100, 1, Math.round(sp.room * 100), v => v < 34 ? T('小') : v < 67 ? T('中') : T('大'), v => { sp.room = v / 100; send(); }),
-              ui.slide(T('空間感'), 0, 100, 1, Math.round(sp.amount * 100), v => +v === 0 ? T('只有喇叭') : pct(v), v => { sp.amount = v / 100; send(); }),
-              ui.slide(T('頭圍'), 80, 120, 1, Math.round(sp.size * 100), pct, v => { sp.size = v / 100; send(); }));
+            spKids.push(ui.slide(T('喇叭角度'), 10, 60, 1, sp.angle, v => `±${Math.round(v)}°`, v => { sp.angle = v; send(); }, undefined, { def: 30, snaps: [20, 40, 45] }),
+              ui.slide(T('房間大小'), 0, 100, 1, Math.round(sp.room * 100), v => v < 34 ? T('小') : v < 67 ? T('中') : T('大'), v => { sp.room = v / 100; send(); }, undefined, { def: 30, snaps: [50, 70] }),
+              ui.slide(T('空間感'), 0, 100, 1, Math.round(sp.amount * 100), v => +v === 0 ? T('只有喇叭') : pct(v), v => { sp.amount = v / 100; send(); }, undefined, { def: 40, snaps: [20, 30, 50] }),
+              ui.slide(T('頭圍'), 80, 120, 1, Math.round(sp.size * 100), pct, v => { sp.size = v / 100; send(); }, undefined, { def: 100 }));
             spKids.push(h('div', { class: 'dsp-row' }, h('span', { class: 'dsp-lbl' }, T('音色')),
               h('div', { class: 'chips' }, ...[['original', T('保留原音色')], ['speakers', T('真實喇叭')]].map(([k, n]) =>
                 h('button', { class: 'chip' + (sp.timbre === k ? ' on' : ''), onclick: () => set(x => { x.space.timbre = k; }, true) }, n)))));
@@ -585,8 +585,10 @@
         was = where();
         clearTimeout(recheckT);
         recheckT = setTimeout(async () => {
-          try { await load(); } catch (e) { console.error('[prodsp]', e); return; }
-          if (typeof Drawer === 'undefined' || Drawer.open === 'dsp') redrawPanel();
+          // only the answer: the settings on the page stay (an edit not sent yet is not put back)
+          const old = ready + '|' + blocked;
+          try { const r = await api.rpc('get'); ready = r.ready !== false; blocked = r.blocked || null; } catch (e) { console.error('[prodsp]', e); return; }
+          if (old !== ready + '|' + blocked && (typeof Drawer === 'undefined' || Drawer.open === 'dsp')) redrawPanel();
         }, 150);
       };
       if (typeof Host !== 'undefined' && Host.on) { Host.on('settings', () => setTimeout(recheck)); Host.on('state', () => setTimeout(recheck)); }

@@ -171,9 +171,20 @@ dsp-easy-geqtype   | windows/wwwroot/dsp.js | const typeVal = typeIn\(val
 dsp-easy-full-W    | windows/wwwroot/index.html | id="dsp-full"
 dsp-easy-full-M    | mac/app/wwwroot/index.html | id="dsp-full"
 dsp-easy-full-esc  | windows/wwwroot/core.js | Drawer\.open === 'dsp' && Dsp\.full\) return Dsp\.setFull\(false\)
-dsp-easy-full-css  | windows/wwwroot/app.css | #dsp\.full \.geq-plot \{ --geq-h: 300px; \}
-dsp-easy-freq      | De-Asspy/web/prodsp-eq.js | \{ typed: f => Math\.log
+dsp-easy-full-css  | windows/wwwroot/app.css | #dsp\.full \.geq-plot, #dsp\.full \.geq-all \{ --geq-h: 300px; \}
+dsp-easy-freq      | De-Asspy/web/prodsp-eq.js | \{ typed: fPos, snaps: ISO\.map\(fPos\) \}
 dsp-core-lacks     | windows/wwwroot/dsp.js | const has = c && Array\.isArray\(c\.dsp\) \? c\.dsp : \['eq', 'preamp', 'cf'\];
 dsp-core-chain     | windows/wwwroot/dsp.js | return r\.filter\(x => !x\.key \|\| !this\.lacks\(x\.key\)\);
 dsp-core-info-W    | windows/Audio/AudioCores.cs | public string\[\] Dsp \{ get; set; \}
 dsp-core-info-M    | mac/app/main/main.js | \.\.\.\(c\.info \|\| \{\}\)
+dsp-fine-snap      | windows/wwwroot/dsp.js | function fineRange\(r, \{ def, snaps = \[\] \} = \{\}\)
+dsp-fine-snap-M    | mac/app/wwwroot/dsp.js | function fineRange\(r, \{ def, snaps = \[\] \} = \{\}\)
+dsp-fine-nudge     | windows/wwwroot/dsp.js | r\.steppers = \(\) =>
+dsp-fine-preamp    | windows/wwwroot/dsp.js | h\('span', \{ class: 'dsp-lbl' \}, T\('降低'\)\), preamp,
+dsp-fine-all       | windows/wwwroot/dsp.js | this\.geqAll\(gains, setters,
+dsp-fine-shift     | windows/wwwroot/dsp.js | this\.shiftRow\(\)
+dsp-fine-node      | De-Asspy/web/prodsp-eq.js | snaps: \[-12, -6, -3, 3, 6, 12\]
+dsp-fine-full      | windows/wwwroot/app.css | #dsp\.full \{ left: 10px; width: auto; background: var\(--bg\); backdrop-filter: none;
+dsp-fine-desc      | windows/wwwroot/dsp.js | class: 'dsp-hint dsp-desc'
+dsp-daphne-room    | windows/wwwroot/dsp.js | function daphneCut\(cfg\) \{ return Math\.max\(0, eqMaxDb\(cfg\) - volRoom\(\)\); \}
+adv-dsp-recheck-keep | De-Asspy/web/prodsp.js | an edit not sent yet is not put back

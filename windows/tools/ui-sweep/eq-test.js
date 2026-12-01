@@ -28,8 +28,8 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   let bad = 0;
   const check = (ok, name, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${info ? ': ' + info : ''}`); };
   const st = () => page.evaluate(() => ({ graphic: isGraphic(Dsp.cfg.bands), n: Dsp.cfg.bands.length, gains: Dsp.cfg.bands.map(b => b.gain), undo: !!document.querySelector('.geq-note'), fc: Dsp.cfg.bands.map(b => b.fc).join('/') }));
-  const tracks = await page.$$('.geq-track');
-  check(tracks.length === 15, '基礎 shows 15 sliders', String(tracks.length));
+  const tracks = await page.$$('.geq-plot .geq-track');
+  check(tracks.length === 15 && (await page.$$('.geq-all .geq-track')).length === 1, '基礎 shows 15 sliders and 整體 beside them', String(tracks.length));
   let s = await st();
   check(!s.graphic && s.n === 4, 'the bands stay as they were until a slider moves', s.fc);
   // drag the 1 kHz slider to the top
@@ -131,11 +131,99 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   await page.fill('.dsp-row .typein-box', '100'); await page.keyboard.press('Enter'); await page.waitForTimeout(300);
   const wid = await page.evaluate(() => Dsp.cfg.width);
   check(wid === 100, 'width typed 100 (shown as 原始): 100%', String(wid));
+  // every other slider: a drag moves from where it was and holds on 0, the middle, the default and the usual values
+  // (within 6 px); Alt: no holding; Shift: ten times finer; a double-click: the default; − / ＋ a step; the wheel a step
+  const rowSel = (card, label) => page.evaluate(([card, label]) => {
+    const rows = [...document.querySelectorAll(`.dsp-card[data-key="${card}"] .dsp-row.dsp-slide`)];
+    rows.forEach(r => r.removeAttribute('data-t'));
+    const r = rows.find(r => r.querySelector('.dsp-lbl').textContent === label);
+    if (r) r.dataset.t = '1';
+    return r ? `.dsp-card[data-key="${card}"] .dsp-row[data-t="1"]` : null;
+  }, [card, label]);
+  const knob = (sel, v) => page.evaluate(([sel, v]) => {
+    const r = document.querySelector(sel + ' .range'), b = r.getBoundingClientRect(), min = +r.min, max = +r.max;
+    return { x: b.left + 8 + (v - min) / (max - min) * (b.width - 16), y: b.top + b.height / 2, per: (max - min) / (b.width - 16) };
+  }, [sel, v]);
+  const pull = async (sel, from, px, mods = []) => {
+    const k = await knob(sel, from);
+    await page.mouse.move(k.x, k.y);
+    for (const m of mods) await page.keyboard.down(m);
+    await page.mouse.down(); await page.mouse.move(k.x + px, k.y, { steps: 6 }); await page.mouse.up();
+    for (const m of mods) await page.keyboard.up(m);
+    await page.waitForTimeout(300);
+    return k.per;
+  };
+  let ws = await rowSel('ch', '立體聲寬度');
+  let per = (await knob(ws, 100)).per;
+  await pull(ws, 100, 50 / per + 3);
+  const w150 = await page.evaluate(() => Dsp.cfg.width);
+  check(w150 === 150, 'width dragged a few px past 150%: held on 150', String(w150));
+  ws = await rowSel('ch', '立體聲寬度');
+  await pull(ws, 150, 4, ['Alt']);
+  const wAlt = await page.evaluate(() => Dsp.cfg.width);
+  check(wAlt > 150, 'Alt: not held', String(wAlt));
+  ws = await rowSel('ch', '立體聲寬度');
+  const wk = await knob(ws, wAlt);
+  await page.mouse.dblclick(wk.x, wk.y); await page.waitForTimeout(300);
+  const wDef = await page.evaluate(() => Dsp.cfg.width);
+  check(wDef === 100, 'double-click: the default (100%)', String(wDef));
+  // the preamp, manual: its value beside the slider with − / ＋ (no longer under the switch); typed; Shift-drag fine
+  await page.evaluate(() => { Dsp.cfg.eqOn = true; Dsp.cfg.autoPreamp = false; Dsp.cfg.preampDb = 0; Dsp.setOpen('preamp', true); Dsp.render(); });
+  await page.waitForTimeout(300);
+  let ps = await rowSel('preamp', '降低');
+  const pl = ps && await page.evaluate(sel => { const r = document.querySelector(sel); return { n: r.querySelectorAll('.dsp-nudge').length, v: !!r.querySelector('.dsp-val .v'), seg: !!r.querySelector('.seg') }; }, ps);
+  check(pl && pl.n === 2 && pl.v && !pl.seg, 'preamp (manual): slider, value and − / ＋ on one row, the mode on its own', JSON.stringify(pl));
+  per = (await knob(ps, 0)).per;
+  await pull(ps, 0, -(6 / per) - 3);
+  const p6 = await page.evaluate(() => Dsp.cfg.preampDb);
+  check(p6 === -6, 'preamp dragged a few px past −6 dB: held on −6', String(p6));
+  ps = await rowSel('preamp', '降低');
+  await pull(ps, -6, 50, ['Shift']);
+  const pf = await page.evaluate(() => Dsp.cfg.preampDb);
+  const fw = -6 + 50 * per * 0.1;
+  check(Math.abs(pf - fw) <= 0.25 && pf !== -6, 'Shift-drag: ten times finer (0.1 dB)', `${pf} (want ≈ ${fw.toFixed(1)})`);
+  ps = await rowSel('preamp', '降低');
+  await page.click(ps + ' .dsp-nudge:last-child'); await page.waitForTimeout(800);
+  const pUp = await page.evaluate(() => Dsp.cfg.preampDb);
+  check(Math.abs(pUp - (pf + 0.1)) < 1e-6, '＋: one step (0.1 dB)', `${pf} → ${pUp}`);
+  ps = await rowSel('preamp', '降低');
+  await page.click(ps + ' .dsp-val .v'); await page.waitForSelector('.dsp-row .typein-box');
+  await page.fill('.dsp-row .typein-box', '-4.5'); await page.keyboard.press('Enter'); await page.waitForTimeout(300);
+  const pT = await page.evaluate(() => Dsp.cfg.preampDb);
+  check(pT === -4.5, 'preamp typed −4.5: −4.5 dB', String(pT));
+  ps = await rowSel('preamp', '降低');
+  const pk = await knob(ps, -4.5);
+  await page.mouse.move(pk.x, pk.y); await page.mouse.wheel(0, -100); await page.waitForTimeout(700);
+  const pW = await page.evaluate(() => Dsp.cfg.preampDb);
+  check(pW === -4.4, 'wheel over a slider: one step', String(pW));
+  await page.evaluate(() => { Dsp.cfg.autoPreamp = true; Dsp.cfg.preampDb = 0; Dsp.setOpen('preamp', false); Dsp.render(); });
+  await page.waitForTimeout(300);
+  // 整體 (beside the 15 sliders): the whole curve up or down, its shape kept (as far as the ends allow: none at +12 here)
+  await typeAt(11, '11', 'Enter');
+  const before = (await st()).gains;
+  await page.evaluate(() => document.querySelector('.geq-all .geq-track').focus());
+  await page.keyboard.press('ArrowUp'); await page.waitForTimeout(300);
+  const after = (await st()).gains;
+  check(after.every((g, i) => Math.abs(g - Math.min(12, before[i] + 0.5)) < 1e-6), '整體 up: every slider +0.5 dB, the shape kept', before.join(' ') + ' → ' + after.join(' '));
+  await page.keyboard.press('ArrowDown'); await page.waitForTimeout(300);
   await page.evaluate(() => { Dsp.cfg.crossfeed.on = false; Dsp.setOpen('cf', false); Dsp.setOpen('ch', false); Dsp.render(); });
   // 放大: the panel over the window, the sliders taller; Esc: back to the side (still open); remembered
   await page.click('#dsp-full'); await page.waitForTimeout(400);
   const big = await page.evaluate(() => ({ full: document.querySelector('#dsp').classList.contains('full'), w: document.querySelector('#dsp').getBoundingClientRect().width, h: document.querySelector('.geq-track').getBoundingClientRect().height, mem: localStorage.getItem('miku.dsp.full') }));
   check(big.full && big.w > 1200 && big.h >= 290 && big.mem === '1', '放大: the whole window, sliders 300 px', JSON.stringify(big));
+  // 放大 tidy: opaque (nothing blurred behind it), the cards in even columns, a folded card says what it does, each group
+  // a line on what it is
+  const lay = await page.evaluate(() => {
+    const d = document.querySelector('#dsp'), cs = getComputedStyle(d), g = document.querySelector('#dsp .dsp-group');
+    const cards = [...g.querySelectorAll(':scope > .dsp-card:not([data-key="eq"])')].map(c => c.getBoundingClientRect());
+    const xs = [...new Set(cards.map(r => Math.round(r.left)))], ws = [...new Set(cards.map(r => Math.round(r.width)))];
+    const folded = [...g.querySelectorAll(':scope > .dsp-card:not(.open):not(.s-off)')];
+    window.__undesc = folded.filter(c => !c.querySelector('.dsp-desc')).map(c => c.dataset.key);
+    const alpha = (cs.backgroundColor.match(/rgba\([^)]*,\s*([\d.]+)\)/) || [0, 1])[1];
+    return { blur: cs.backdropFilter || 'none', alpha: +alpha, cols: xs.length, widths: ws.length, desc: folded.filter(c => c.querySelector('.dsp-desc')).length, folded: folded.length, gd: !!g.querySelector('.dsp-group-d') };
+  });
+  check(lay.blur === 'none' && lay.alpha === 1 && lay.cols >= 2 && lay.widths === 1 && lay.gd && lay.desc === lay.folded,
+    '放大: opaque, even columns of one width, folded cards and the group say what they are', JSON.stringify(lay) + ' ' + await page.evaluate(() => window.__undesc.join(',')));
   const c2 = await col(2), g2 = (await st()).gains[2];
   await drag(c2.r.x + c2.r.width / 2, c2.r.y + c2.r.height / 2 - g2 / 12 * c2.r.height / 2, 50);
   s = await st();
@@ -165,7 +253,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   // 進階 comes with 設定 → 進階 DSP: off, the button is locked and the card stays on the sliders
   await page.evaluate(() => [...document.querySelectorAll('.dsp-eqview .seg button')].find(x => x.textContent === '進階').click());
   await page.waitForTimeout(300);
-  const locked = await page.evaluate(() => ({ tracks: document.querySelectorAll('.geq-track').length, locked: !!document.querySelector('.dsp-eqview .seg button.locked'), view: localStorage.getItem('miku.dsp.eqView') }));
+  const locked = await page.evaluate(() => ({ tracks: document.querySelectorAll('.geq-plot .geq-track').length, locked: !!document.querySelector('.dsp-eqview .seg button.locked'), view: localStorage.getItem('miku.dsp.eqView') }));
   check(locked.tracks === 15 && locked.locked && locked.view === 'basic', '進階 DSP off: 進階 is locked, the sliders stay', JSON.stringify(locked));
   // 進階 DSP on, without De-Asspy loaded: MIKU's own curve and band editor
   await page.evaluate(() => { App.settings.advancedDsp = true; Dsp.render(); });

@@ -37,7 +37,8 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
       comp: { on: false, lo: 200, hi: 3000, attack: 10, release: 150, bands: [0, 1, 2].map(() => ({ threshold: -24, ratio: 2, makeup: 0 })) },
       space: { on: false, head: 'sadie-d1', angle: 30, room: 0.3, amount: 0.4, size: 1, timbre: 'original' } };
     window.__calls = []; window.__saved = types(ps); window.__dspCalls = [];
-    Mock.call = (m, a) => {
+    Mock.call = (m, a, deliver) => {
+      if (deliver) window.__deliver = deliver;
       if (m === 'ready') return call(m, a).then(r => {
         r.extensions = [{ id: 'prodsp', scripts: ['/ext/prodsp-hrtf.js', '/ext/prodsp-eq.js', '/ext/prodsp.js'], styles: ['/ext/prodsp.css'] }];
         Object.assign(r.settings.dsp, { enabled: true, eqOn: true, autoPreamp: true, bands: [{ on: true, type: 'PK', fc: 1000, gain: 2, q: 1 }] });
@@ -45,7 +46,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
         return r;
       });
       if (m === 'dsp') { window.__dsp = a.eqOn ? 'on' : 'off'; window.__dspCalls.push(JSON.parse(JSON.stringify(a))); }
-      if (m === 'ext.prodsp.get') return Promise.resolve({ settings: JSON.parse(JSON.stringify(ps)), ready: true, status: [] });
+      if (m === 'ext.prodsp.get') return Promise.resolve({ settings: JSON.parse(JSON.stringify(ps)), ready: !window.__blocked, blocked: window.__blocked || null, status: [] });
       if (m === 'ext.prodsp.heads') return Promise.resolve({ heads: [] });
       if (m === 'ext.prodsp.preview') { window.__calls.push('preview:' + types(a.settings)); setTimeout(() => Dsp.render(), 20); return Promise.resolve({}); }   // like the host: the stage's change redraws the panel
       if (m === 'ext.prodsp.set') { window.__calls.push('set:' + types(a.settings)); window.__bandsOn = a.settings.bandsOn; ps = a.settings; return Promise.resolve({ status: [] }); }
@@ -196,6 +197,24 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   const offOk = off.eqOn === false && off.sent > 0;
   if (!offOk) bad++;
   console.log(`${offOk ? 'ok  ' : 'FAIL'} EQ switched off: the stage's bands follow (${off.sent} sent)`);
+  // the playback changes under the panel (the Mac's own core on Web Audio without the WebAssembly build): the host says
+  // blocked=web, and the processing order and the cards follow at once, without a reload; back, and they come back
+  const swap = (blocked, mode) => page.evaluate(([blocked, mode]) => {
+    window.__blocked = blocked;
+    window.__deliver({ ev: 'state', d: { ...App.state, signal: { ...(App.state.signal || {}), mode } } });
+  }, [blocked, mode]);
+  const deasspy = () => page.evaluate(() => ({ order: Dsp.chain().filter(x => /De-Asspy/.test(x.text)).length, why: /Web Audio/.test(document.querySelector('#dsp-body').textContent) }));
+  await swap(null, 'WASAPI');   // the first state: what the page starts from
+  await page.evaluate(() => { document.querySelector('.dsp-card[data-key="eq"] h3 .switch').click(); });   // EQ on again
+  await page.waitForTimeout(300);
+  const w0 = await deasspy();
+  await swap('web', 'Web Audio'); await page.waitForTimeout(400);
+  const w1 = await deasspy();
+  await swap(null, 'Core Audio'); await page.waitForTimeout(400);
+  const w2 = await deasspy();
+  const wOk = w0.order > 0 && !w0.why && w1.order === 0 && w1.why && w2.order > 0 && !w2.why;
+  if (!wOk) bad++;
+  console.log(`${wOk ? 'ok  ' : 'FAIL'} another backend (blocked=web): the order and the cards follow without a reload (${JSON.stringify([w0, w1, w2])})`);
   if (errs.length) { bad++; console.log('FAIL page errors:\n  ' + [...new Set(errs)].join('\n  ')); }
   await b.close();
   console.log(bad ? `FAIL ${bad}` : 'PASS');
