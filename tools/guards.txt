@@ -120,3 +120,7 @@ dsp-ab-M3          | mac/app/main/main.js              | const cmp = !!\(a && a\
 dsp-ab-ui-W        | windows/wwwroot/dsp.js            | compare: true
 dsp-goto-W         | windows/wwwroot/dsp.js            | Drawer\.close\(\); go\('#/settings/audio'\)
 dsp-daphne-preamp-W | windows/wwwroot/dsp.js           | Daphne 核心一定防削波
+dsp-proeq-N        | Extensions/De-Asspy/native/prodsp.cpp | PRODSP_LPN \|\| x\.type == PRODSP_HPN
+dsp-proeq-W        | Extensions/De-Asspy/src/ProDsp/Native.cs | public static Band BandOf
+dsp-proeq-M        | mac/native/audio.mm               | type = type == 3 \? 8 : 9
+dsp-proeq-Mw       | Extensions/De-Asspy/miku/prodsp-wasm.js | const steep =

@@ -591,9 +591,10 @@ struct StageLib {
 };
 static int stageType(NSString *t) {
     t = [t uppercaseString] ?: @"PK";
-    if ([t hasPrefix:@"LS"]) return 1; if ([t hasPrefix:@"HS"]) return 2; if ([t hasPrefix:@"LP"]) return 3; if ([t hasPrefix:@"HP"]) return 4; return 0;
+    if ([t hasPrefix:@"LS"]) return 1; if ([t hasPrefix:@"HS"]) return 2; if ([t hasPrefix:@"LP"]) return 3; if ([t hasPrefix:@"HP"]) return 4;
+    if ([t isEqualToString:@"NOTCH"]) return 5; if ([t isEqualToString:@"BP"]) return 6; if ([t isEqualToString:@"TILT"]) return 7; return 0;
 }
-static int stageChannel(NSString *c) { return is(c, @"R") ? 1 : is(c, @"M") ? 2 : is(c, @"S") ? 3 : is(c, @"L") ? 0 : -1; }
+static int stageChannel(NSString *c) { return is(c, @"R") ? 1 : is(c, @"M") ? 2 : is(c, @"S") ? 3 : is(c, @"L") ? 0 : is(c, @"LR") ? 4 : -1; }
 
 // The command thread publishes the latest graph and frees retired ones. Only the render callback
 // owns the graphs in use, so it can finish a fade without blocking or freeing memory.
@@ -1094,8 +1095,12 @@ class Engine {
         if (on) {
             for (id item in listOf(s[@"bands"])) {
                 NSDictionary *b = dictOf(item); if (!b || (b[@"on"] && !flag(b[@"on"]))) continue;
-                const int type = stageType(text(b[@"type"])), ch = stageChannel(text(b[@"ch"]));
-                if (ch >= 0 && (num(b[@"gain"]) != 0 || type >= 3)) bands.push_back({type, ch, num(b[@"fc"], 1000), num(b[@"gain"]), num(b[@"q"], 0.707)});
+                int type = stageType(text(b[@"type"])); const int ch = stageChannel(text(b[@"ch"]));
+                double q = num(b[@"q"], 0.707);
+                // a steeper LP / HP: LPN / HPN (8 / 9) with the slope in dB / octave for Q
+                const double slope = num(b[@"slope"], 12);
+                if ((type == 3 || type == 4) && slope != 12) { q = std::clamp(slope, 6.0, 96.0); type = type == 3 ? 8 : 9; }
+                if (ch >= 0 && (num(b[@"gain"]) != 0 || (type >= 3 && type != 7))) bands.push_back({type, ch, num(b[@"fc"], 1000), num(b[@"gain"]), q});
             }
             if (flag(s[@"linearPhase"]) && flag(stageCfg[@"takesEq"]) && dspOn && flag(dspCfg[@"eqOn"]))
                 for (id item in listOf(dspCfg[@"bands"])) {
