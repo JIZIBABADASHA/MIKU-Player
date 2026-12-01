@@ -201,12 +201,12 @@ class WebAudioEngine extends EventEmitter {
   dspMsg() {
     const w = DspStage.web();
     if (!w) { this.stageSent = null; return { c: 'dsp', cfg: this.s.dsp, stage: null }; }
-    const st = { id: w.id, settings: w.settings, takesEq: w.takesEq, hostEq: DspStage.hostEq(this.s.dsp, w.takesEq), irId: '', irError: '' };
+    const st = { id: w.id, settings: w.settings, takesEq: w.takesEq, hostEq: DspStage.hostEq(this.s.dsp, w.takesEq), irId: '', irError: '', hrtfId: '', hrtfError: '' };
     try {
       const codeId = [w.wasm, w.script, w.builder].map(f => f + ':' + fs.statSync(f).mtimeMs).join('|');
       if (!this.stageSent || this.stageSent.code !== codeId) {
         st.code = { wasm: fs.readFileSync(w.wasm), script: fs.readFileSync(w.script, 'utf8'), builder: fs.readFileSync(w.builder, 'utf8') };
-        this.stageSent = { code: codeId, ir: '' };
+        this.stageSent = { code: codeId, ir: '', hrtf: '' };
       }
     } catch (e) { Log.info('DSP stage code: ' + e.message); this.stageSent = null; return { c: 'dsp', cfg: this.s.dsp, stage: null }; }
     const s = w.settings || {}, ir = s.on !== false && s.ir && s.ir.on && s.ir.path;
@@ -219,6 +219,17 @@ class WebAudioEngine extends EventEmitter {
           if (this.stageSent.ir !== st.irId) { st.irBytes = fs.readFileSync(ir); this.stageSent.ir = st.irId; }
         }
       } catch { st.irError = 'IR file not found'; }
+    }
+    const hp = s.on !== false && s.space && s.space.on && s.space.path;   // the virtual speakers' head (extension.js resolves it)
+    if (hp) {
+      try {
+        const f = fs.statSync(hp);
+        if (f.size > 32 * 1024 * 1024) st.hrtfError = 'HRTF file larger than 32 MB';
+        else {
+          st.hrtfId = hp + ':' + f.mtimeMs + ':' + f.size;
+          if (this.stageSent.hrtf !== st.hrtfId) { st.hrtfBytes = fs.readFileSync(hp); this.stageSent.hrtf = st.hrtfId; }
+        }
+      } catch { st.hrtfError = 'HRTF file not found'; }
     }
     return { c: 'dsp', cfg: this.s.dsp, stage: st };
   }

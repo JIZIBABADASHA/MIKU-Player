@@ -95,6 +95,13 @@ dsp-stage-bp-W     | windows/Audio/Chain.cs            | bool dither = \(!Dsp\.U
 dsp-stage-bp-W2    | windows/Audio/Dsp.cs              | _bypFrames >= _rate / 20
 dsp-stage-bp-W3    | windows/Audio/Dsp.cs              | if \(_stage != null && _stageBypass\) _bypFrames = rate
 dsp-stage-bp-N     | Extensions/De-Asspy/native/prodsp.cpp | if \(p->clock == 0\) p->byp = byp \? 1 : 0
+dsp-space-N        | Extensions/De-Asspy/native/prodsp_space.h | inline SpaceIrs synthesize\(
+dsp-space-N2       | Extensions/De-Asspy/native/prodsp.cpp | if \(ks\.xLr\) \{   // true stereo
+dsp-space-W        | Extensions/De-Asspy/src/ProDsp/Stage.cs | _ext\.HeadPath\(sp\.Head\)
+dsp-space-M        | mac/native/audio.mm               | c\.hrtf_path = hrtf\.empty\(\)
+dsp-space-M2       | mac/app/main/web-audio.js         | st\.hrtfBytes = fs\.readFileSync
+dsp-space-M3       | mac/app/engine/engine.js          | hrtfId: st\.hrtfId, hrtfBytes: sendH
+dsp-space-ui       | Extensions/De-Asspy/web/prodsp.js | const pickHead = async
 dsp-fx-warm-W      | windows/Audio/Dsp.cs              | _warmup = pending\.DelayFrames
 dsp-fx-warm-M      | mac/native/audio.mm               | class DspTransition
 dsp-fx-warm-M2     | mac/app/engine/dsp-worklet.js     | this\.warmup = Math\.max

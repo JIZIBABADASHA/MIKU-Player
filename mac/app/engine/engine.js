@@ -66,8 +66,8 @@ async function ensure() {
 // ── An installed module's DSP stage (De-Asspy's engine as WebAssembly, prodsp-wasm.js): it runs in the worklet after
 // the channel delay, before the volume. Its kernels (linear-phase EQ, impulse response) take up to ~1 s to build, so a
 // worker builds them and the worklet takes them in over its callbacks. main sends the module's code once per page and
-// an IR file's bytes when it changes. ──
-const stage = { on: false, worker: null, built: '', seq: 0, irId: '', irBytes: null, workerIr: '', lat: 0, task: Promise.resolve() };
+// an IR file's (and the virtual speakers' head file's) bytes when it changes. ──
+const stage = { on: false, worker: null, built: '', seq: 0, irId: '', irBytes: null, workerIr: '', hrtfId: '', hrtfBytes: null, workerHrtf: '', lat: 0, task: Promise.resolve() };
 function loadScript(text) {
   return new Promise((resolve, reject) => {
     const el = document.createElement('script');
@@ -79,7 +79,7 @@ function loadScript(text) {
 }
 async function stageCode(code) {
   if (stage.worker) { stage.worker.terminate(); stage.worker = null; }
-  stage.built = ''; stage.workerIr = '';
+  stage.built = ''; stage.workerIr = ''; stage.workerHrtf = '';
   const mod = await WebAssembly.compile(code.wasm);
   await loadScript(code.script);   // kernelKey here
   const url = URL.createObjectURL(new Blob([code.script], { type: 'text/javascript' }));
@@ -106,8 +106,9 @@ async function applyDsp(m) {
   stage.on = !!(st && stage.worker);
   if (!stage.on) { dsp.port.postMessage({ cfg: m.cfg, stage: null }); stage.lat = 0; return; }
   if (st.irBytes) { stage.irId = st.irId; stage.irBytes = st.irBytes; }
+  if (st.hrtfBytes) { stage.hrtfId = st.hrtfId; stage.hrtfBytes = st.hrtfBytes; }
   // a new kernel only when what it depends on changed (settings that turn it off keep the last one for coming back)
-  const key = globalThis.kernelKey(ctx.sampleRate, st.settings, st.hostEq, st.irId);
+  const key = globalThis.kernelKey(ctx.sampleRate, st.settings, st.hostEq, st.irId, st.hrtfId);
   const build = !!key && key !== stage.built;
   // the expectation rides in the same message as the settings it belongs to: the worklet never runs a quantum
   // with the new settings while a kernel built for older ones can still be adopted
@@ -116,7 +117,10 @@ async function applyDsp(m) {
   stage.built = key;
   const send1 = st.irId && st.irId !== stage.workerIr && st.irId === stage.irId ? stage.irBytes : undefined;
   if (send1) stage.workerIr = st.irId;
-  stage.worker.postMessage({ id: ++stage.seq, rate: ctx.sampleRate, settings: st.settings, hostEq: st.hostEq, irId: st.irId, irBytes: send1 });
+  const sendH = st.hrtfId && st.hrtfId !== stage.workerHrtf && st.hrtfId === stage.hrtfId ? stage.hrtfBytes : undefined;
+  if (sendH) stage.workerHrtf = st.hrtfId;
+  stage.worker.postMessage({ id: ++stage.seq, rate: ctx.sampleRate, settings: st.settings, hostEq: st.hostEq, irId: st.irId, irBytes: send1,
+                             hrtfId: st.hrtfId, hrtfBytes: sendH, hrtfError: st.hrtfError || '' });
 }
 function resetStage() { if (stage.on) dsp.port.postMessage({ stageReset: true }); }
 

@@ -565,6 +565,11 @@ struct StageConfig {   // prodsp_config, ABI 1: its size field lets a newer libr
     int comp = 0; double comp_lo = 200, comp_hi = 3000, comp_attack_ms = 10, comp_release_ms = 150;
     double comp_thr_db[3] = {-24, -24, -24}, comp_ratio[3] = {2, 2, 2}, comp_makeup_db[3] = {0, 0, 0};
     int auto_preamp = 1;
+    const float *ir_samples = nullptr; int ir_frames = 0, ir_channels = 0; double ir_rate = 0;   // (Web Audio's fields: unused here)
+    const double *kernel_blob = nullptr; int kernel_bytes = 0; double kernel_id = 0;
+    int space = 0, space_timbre = 0;   // the virtual speakers: the head's file, each speaker's angle, the room
+    const char *hrtf_path = nullptr; const unsigned char *hrtf_data = nullptr; int hrtf_bytes = 0;
+    double space_angle = 30, space_room = 0.3, space_amount = 0.4, space_head = 1;
 };
 struct StageLib {
     void *h = nullptr; std::string path;
@@ -1112,6 +1117,11 @@ class Engine {
             c.comp_thr_db[i] = num(b[@"threshold"], -24); c.comp_ratio[i] = num(b[@"ratio"], 2); c.comp_makeup_db[i] = num(b[@"makeup"]);
         }
         c.auto_preamp = s[@"autoPreamp"] && !flag(s[@"autoPreamp"]) ? 0 : 1;
+        NSDictionary *sp = dictOf(s[@"space"]);
+        const std::string hrtf = on && flag(sp[@"on"]) ? str(text(sp[@"path"])) : std::string();   // (extension.js resolves the head)
+        c.space = hrtf.empty() ? 0 : 1; c.hrtf_path = hrtf.empty() ? nullptr : hrtf.c_str();
+        c.space_timbre = is(text(sp[@"timbre"]), @"speakers") ? 1 : 0;
+        c.space_angle = num(sp[@"angle"], 30); c.space_room = num(sp[@"room"], 0.3); c.space_amount = num(sp[@"amount"], 0.4); c.space_head = num(sp[@"size"], 1);
         char err[256] = {0};
         const int r = stageLib.configure(stage, &c, err, sizeof err);
         stageLib.bypass(stage, dspOn && !flag(dspCfg[@"compare"]) ? 0 : 1);   // DSP off or held for the original: the stage's input at the same delay
