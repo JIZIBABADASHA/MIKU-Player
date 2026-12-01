@@ -193,4 +193,8 @@ dsp-fine-curve-raf | windows/wwwroot/dsp.js | if \(!curveRaf\) curveRaf = reques
 dsp-chain-strip    | windows/wwwroot/dsp.js | if \(dop\) this\.stages\(\); else st\.append\(this\.chainStrip\(chain, live\)\);
 dsp-chain-no       | windows/wwwroot/dsp.js | const no = !inMod && \(this\.stepNo \|\| \{\}\)\[key\];
 dsp-full-cols      | windows/wwwroot/dsp.js | cards\.forEach\(\(c, i\) => cols\[i % cols\.length\]\.append\(c\)\);
+dsp-stage-sel      | windows/wwwroot/dsp.js | const go = big \? \(\) => this\.setFullSel\(x\.key\)
+dsp-stage-sw       | windows/wwwroot/dsp.js | nsw\.onclick = e => \{ e\.stopPropagation\(\); this\.flipped = \{ key: nsw\.dataset\.key, on: !on \}; t\.click\(\); \};
+dsp-stage-view-css | windows/wwwroot/app.css | #dsp\.full \.dsp-miku > \.dsp-card:not\(\.stage-sel\) \{ display: none; \}
+dsp-stage-lit-css  | windows/wwwroot/app.css | \.dsp-chain\.big \.dsp-node\.dark \{ opacity: \.38; filter: grayscale\(1\);
 dsp-full-cols-css  | windows/wwwroot/app.css | #dsp\.full \.dsp-cols \{ display: flex;

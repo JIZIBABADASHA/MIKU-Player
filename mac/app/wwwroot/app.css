@@ -1905,7 +1905,49 @@ button.dsp-node:hover { border-color: rgba(var(--teal-rgb), .5); }
 .dsp-node.on { border-color: rgba(var(--teal-rgb), .6); background: rgba(var(--teal-rgb), .12); color: var(--text-2); }
 .dsp-node.on b { color: var(--text); }
 .dsp-node.on .dsp-node-h i { background: var(--teal); color: var(--on-accent); }
-.dsp-node.unsup { opacity: .55; }
+.dsp-node.unsup, .dsp-node.dark { opacity: .55; }
+/* 放大: the order is the navigation. Big cards with an icon, the state, a small switch; lit (teal, glowing) when the
+ * stage changes the sound, plain when on but changing nothing, dark and grey when off; the picked one outlined with a
+ * notch toward its settings below. All static (no running animation): one short flash when a switch flips. */
+.dsp-chain.big { flex-wrap: nowrap; row-gap: 0; padding: 8px 0 12px; }
+.dsp-chain.big .dsp-node { flex: 1 1 0; min-width: 0; position: relative; display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto auto;
+  column-gap: 8px; row-gap: 4px; align-items: center; padding: 12px 12px 11px; border-radius: 14px;
+  border: 1px solid var(--line-2); background: rgba(var(--ink), .045); color: var(--text-2); opacity: 1; filter: none;
+  transition: background .25s, border-color .25s, box-shadow .25s, opacity .25s, filter .25s; }
+.dsp-chain.big .dsp-node-ic { justify-self: start; margin-bottom: 4px; width: 36px; height: 36px; padding: 7px; box-sizing: border-box; border-radius: 10px;
+  background: rgba(var(--ink), .07); fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; color: var(--text-2); }
+.dsp-chain.big .dsp-node-h { grid-column: 1 / 3; gap: 6px; }
+.dsp-chain.big .dsp-node b { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; }
+.dsp-chain.big .dsp-node small { grid-column: 1 / 3; max-width: none; font-size: 11.5px; }
+.dsp-chain.big .dsp-node-h i { width: 17px; height: 17px; font-size: 10px; }
+.dsp-chain.big .dsp-node-sw { grid-row: 1; grid-column: 2; align-self: start; transform: scale(.75); transform-origin: top right; margin: -2px -4px 0 0; }
+.dsp-chain.big .dsp-node.on { border-color: rgba(var(--teal-rgb), .9); color: var(--text);
+  background: linear-gradient(140deg, rgba(var(--teal-rgb), .32), rgba(var(--teal-rgb), .1));
+  box-shadow: 0 0 0 1px rgba(var(--teal-rgb), .45), 0 6px 20px rgba(var(--teal-rgb), .28); }
+.dsp-chain.big .dsp-node.on .dsp-node-ic { background: var(--teal); color: var(--on-accent); }
+.dsp-chain.big .dsp-node.on small { color: var(--text); }
+.dsp-chain.big .dsp-node.dark { opacity: .38; filter: grayscale(1); background: transparent; border-style: dashed; }
+.dsp-chain.big .dsp-node.dark:hover { opacity: .7; }
+.dsp-chain.big .dsp-node.sel { outline: 2px solid var(--text-2); outline-offset: 2px; }
+.dsp-chain.big .dsp-node.sel::after { content: ''; position: absolute; left: 50%; bottom: -13px; width: 12px; height: 12px; margin-left: -6px;
+  background: var(--text-2); clip-path: polygon(50% 100%, 0 0, 100% 0); }
+.dsp-chain.big .dsp-link { flex: 0 0 26px; height: 2px; }
+.dsp-status .dsp-chain.big .dsp-link { flex: 0 0 26px; }
+.dsp-chain.big .dsp-link.on { box-shadow: 0 0 6px rgba(var(--teal-rgb), .6); }
+.dsp-chain.big .dsp-link i { display: none; }
+@keyframes dsp-lit { 0% { transform: scale(.96); box-shadow: 0 0 0 0 rgba(var(--teal-rgb), .75); } 55% { transform: scale(1.03); box-shadow: 0 0 0 12px rgba(var(--teal-rgb), 0); } 100% { transform: none; } }
+@keyframes dsp-dim { 0% { opacity: 1; filter: none; transform: scale(1.02); } 100% { opacity: .38; filter: grayscale(1); transform: none; } }
+.dsp-chain.big .dsp-node.lit-up { animation: dsp-lit .5s ease-out; }
+.dsp-chain.big .dsp-node.dim-down { animation: dsp-dim .45s ease-out; }
+.dsp-still .dsp-chain.big .dsp-node.lit-up, .dsp-still .dsp-chain.big .dsp-node.dim-down { animation: none; }
+/* 放大: under the order only the picked stage (dsp.js stageView) */
+#dsp.full .dsp-group:not(.has-sel) { display: none; }
+#dsp.full .dsp-miku > .dsp-group-h, #dsp.full .dsp-miku > .dsp-group-d, #dsp.full .dsp-miku .dsp-chev { display: none; }
+#dsp.full .dsp-miku > .dsp-card:not(.stage-sel) { display: none; }
+#dsp.full .dsp-miku { padding-left: 0; }
+#dsp.full .dsp-miku::before { display: none; }
+#dsp.full .dsp-miku > .dsp-card.stage-sel:not([data-key="eq"]) { max-width: 760px; margin-left: auto; margin-right: auto; }
+#dsp.full .dsp-miku > .dsp-card.stage-sel h3 { cursor: default; }
 /* (not the status line's own text and dot) */
 .dsp-status .dsp-chain span { min-width: 0; }
 .dsp-status .dsp-chain .dsp-link { flex: 1 0 12px; }   /* the links take the room left: the cards keep their size */

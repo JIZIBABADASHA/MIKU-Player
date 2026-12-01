@@ -211,19 +211,17 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   await page.click('#dsp-full'); await page.waitForTimeout(400);
   const big = await page.evaluate(() => ({ full: document.querySelector('#dsp').classList.contains('full'), w: document.querySelector('#dsp').getBoundingClientRect().width, h: document.querySelector('.geq-track').getBoundingClientRect().height, mem: localStorage.getItem('miku.dsp.full') }));
   check(big.full && big.w > 1200 && big.h >= 290 && big.mem === '1', '放大: the whole window, sliders 300 px', JSON.stringify(big));
-  // 放大 tidy: opaque (nothing blurred behind it), the cards in even columns, a folded card says what it does, each group
-  // a line on what it is
+  // 放大 tidy: opaque (nothing blurred behind it); under the order only the picked stage's settings (the EQ at first),
+  // the big small cards with an icon each
   const lay = await page.evaluate(() => {
-    const d = document.querySelector('#dsp'), cs = getComputedStyle(d), g = document.querySelector('#dsp .dsp-group');
-    const cards = [...g.querySelectorAll('.dsp-col > .dsp-card')].map(c => c.getBoundingClientRect());
-    const xs = [...new Set(cards.map(r => Math.round(r.left)))], ws = [...new Set(cards.map(r => Math.round(r.width)))];
-    const folded = [...g.querySelectorAll('.dsp-col > .dsp-card:not(.open):not(.s-off)')];
-    window.__undesc = folded.filter(c => !c.querySelector('.dsp-desc')).map(c => c.dataset.key);
+    const d = document.querySelector('#dsp'), cs = getComputedStyle(d);
+    const shown = [...d.querySelectorAll('.dsp-card')].filter(c => c.offsetParent).map(c => c.dataset.key);
     const alpha = (cs.backgroundColor.match(/rgba\([^)]*,\s*([\d.]+)\)/) || [0, 1])[1];
-    return { blur: cs.backdropFilter || 'none', alpha: +alpha, cols: xs.length, widths: ws.length, desc: folded.filter(c => c.querySelector('.dsp-desc')).length, folded: folded.length, gd: !!g.querySelector('.dsp-group-d') };
+    return { blur: cs.backdropFilter || 'none', alpha: +alpha, shown, big: !!d.querySelector('.dsp-chain.big'), icons: d.querySelectorAll('.dsp-chain.big .dsp-node-ic').length,
+      sel: [...d.querySelectorAll('.dsp-node.sel')].map(n => n.dataset.stage) };
   });
-  check(lay.blur === 'none' && lay.alpha === 1 && lay.cols >= 2 && lay.widths === 1 && lay.gd && lay.desc === lay.folded,
-    '放大: opaque, even columns of one width, folded cards and the group say what they are', JSON.stringify(lay) + ' ' + await page.evaluate(() => window.__undesc.join(',')));
+  check(lay.blur === 'none' && lay.alpha === 1 && lay.shown.join() === 'eq' && lay.big && lay.icons === 7 && lay.sel.join() === 'eq',
+    '放大: opaque, big small cards with icons, only the EQ (picked at first) under them', JSON.stringify(lay));
   const c2 = await col(2), g2 = (await st()).gains[2];
   await drag(c2.r.x + c2.r.width / 2, c2.r.y + c2.r.height / 2 - g2 / 12 * c2.r.height / 2, 50);
   s = await st();
@@ -231,17 +229,32 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   await page.keyboard.press('Escape'); await page.waitForTimeout(300);
   const small = await page.evaluate(() => ({ full: document.querySelector('#dsp').classList.contains('full'), open: Drawer.open, w: document.querySelector('#dsp').getBoundingClientRect().width, h: document.querySelector('.geq-track').getBoundingClientRect().height, mem: localStorage.getItem('miku.dsp.full') }));
   check(!small.full && small.open === 'dsp' && small.w < 700 && small.h === 140 && small.mem === '0', 'Esc: back to the side panel, still open', JSON.stringify(small));
-  // 放大: a card opened or closed moves no other card sideways, and none of the cards before it (fixed columns)
-  const pos = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#dsp .dsp-col > .dsp-card')].map(c => { const r = c.getBoundingClientRect(); return [c.dataset.key, [Math.round(r.left), Math.round(r.top)]]; })));
+  // 放大: a click on a small card shows that stage's settings alone (remembered); its small switch is its card's switch,
+  // and the small card lights up (on) or dims (off) at once, clearly
   await page.click('#dsp-full'); await page.waitForTimeout(400);
-  const p0 = await pos();
-  await page.evaluate(() => Dsp.toggleOpen('loud')); await page.waitForTimeout(400);
-  const p1 = await pos();
-  await page.evaluate(() => Dsp.toggleOpen('loud')); await page.waitForTimeout(400);
-  const p2 = await pos();
-  const still = Object.keys(p0).every(k => p1[k] && p1[k][0] === p0[k][0] && p2[k][0] === p0[k][0] && p2[k][1] === p0[k][1]);
-  const above = Object.keys(p0).filter(k => p0[k][1] <= p0.loud[1]).every(k => p1[k][1] === p0[k][1]);
-  check(Object.keys(p0).length >= 4 && still && above, '放大: opening and closing a card moves no card sideways, none above it', JSON.stringify([p0, p1]));
+  const node = k => `.dsp-chain.big .dsp-node[data-stage="${k}"]`;
+  const look = k => page.evaluate(k => {
+    const n = document.querySelector(`.dsp-chain.big .dsp-node[data-stage="${k}"]`), cs = getComputedStyle(n), sw = n.querySelector('.dsp-node-sw');
+    return { cls: n.className, op: +cs.opacity, glow: cs.boxShadow !== 'none', sw: sw ? sw.classList.contains('on') : null, cf: Dsp.cfg.crossfeed.on,
+      shown: [...document.querySelectorAll('#dsp .dsp-card')].filter(c => c.offsetParent).map(c => c.dataset.key), mem: localStorage.getItem('miku.dsp.stage') };
+  }, k);
+  await page.click(node('cf')); await page.waitForTimeout(400);
+  const n0 = await look('cf');
+  check(n0.shown.join() === 'cf' && /\bsel\b/.test(n0.cls) && n0.mem === 'cf' && /\bdark\b/.test(n0.cls) && n0.op < 0.5 && n0.sw === false,
+    '放大: a click on Crossfeed shows its card alone; off, its small card is dim', JSON.stringify(n0));
+  await page.click(node('cf') + ' .dsp-node-sw'); await page.waitForTimeout(150);
+  const n1 = await look('cf');
+  await page.waitForTimeout(500);
+  const n1b = await look('cf');
+  check(n1.cf === true && n1.sw === true && /\bon\b/.test(n1.cls) && /lit-up/.test(n1.cls) && n1b.op === 1 && n1b.glow && n1.shown.join() === 'cf',
+    '放大: the small switch turns Crossfeed on and the small card lights up', JSON.stringify(n1));
+  await page.click(node('cf') + ' .dsp-node-sw'); await page.waitForTimeout(150);
+  const n2 = await look('cf');
+  check(n2.cf === false && n2.sw === false && /dim-down/.test(n2.cls) && /\bdark\b/.test(n2.cls),
+    '放大: and off again, the small card dims', JSON.stringify(n2));
+  const sws = await page.evaluate(() => [...document.querySelectorAll('.dsp-chain.big .dsp-node')].filter(n => n.querySelector('.dsp-node-sw')).map(n => n.dataset.stage).join());
+  check(sws === 'eq,loud,cf,lim', '放大: a small switch on each stage that has one (not 前級, 聲道, 音量)', sws);
+  await page.click(node('eq')); await page.waitForTimeout(400);
   // the processing order: every stage a small card in order, numbered as the cards, linked; lit when it changes the sound
   const strip = await page.evaluate(() => ({
     nodes: [...document.querySelectorAll('.dsp-chain .dsp-node')].map(n => n.querySelector('i').textContent + n.querySelector('b').textContent + (n.classList.contains('on') ? '*' : '')),
