@@ -131,6 +131,9 @@ class MikuDsp extends AudioWorkletProcessor {
     // the module's stage: made from its WebAssembly module, configured with each cfg ({ settings, hostEq, takesEq })
     this.st = null; this.stCfg = null; this.stErr = ''; this.stMax = 0; this.stReset = false; this.stRep = '';
     this.sl = new Float64Array(512); this.sr = new Float64Array(512);
+    // the last track's tail (engine.js onEnded): the frames rendered since its end are counted here, against the stage's
+    // own delay at that moment, and 'drained' goes back once it is out (a suspended context renders nothing, so a pause holds it)
+    this.drainId = 0; this.drainFrames = 0; this.zero = new Float32Array(512);
     this.gain = 1; this.target = 1;
     this.ramp = 1 - Math.exp(-1 / (0.025 * sampleRate));
     this.lim = 1; this.limRel = 1 - Math.exp(-1 / (0.06 * sampleRate));   // limiter: down at once, back up with ~60 ms
@@ -139,15 +142,16 @@ class MikuDsp extends AudioWorkletProcessor {
     this.port.onmessage = e => {
       const m = e.data;
       if (m.wasm) this.makeStage(m.wasm);
+      if (m.kernelExpect && this.st) this.st.expect(m.kernelExpect);   // before configure: a stale kernel is dropped first
       if (m.cfg !== undefined) {
         this.cfg = m.cfg; this.stCfg = m.stage || null;
         if (!this.stCfg && this.st) { this.st.destroy(); this.st = null; this.stMax = 0; }
         this.configureStage();
         this.old = this.graph; this.graph = this.makeGraph(); this.fade = FADE;
       }
-      if (m.kernelExpect && this.st) this.st.expect(m.kernelExpect);
       if (m.kernel && this.st) this.st.setKernel(m.kernel.id, m.kernel.blob, m.kernel.error);
       if (m.stageReset) this.stReset = true;
+      if (m.drain !== undefined) { this.drainId = m.drain; this.drainFrames = 0; if (this.drainId) this.drainStep(0); }
       if (m.gain !== undefined) { this.target = Math.max(0, m.gain); if (m.instant) this.gain = this.target; }
     };
   }
@@ -169,8 +173,9 @@ class MikuDsp extends AudioWorkletProcessor {
   process(inputs, outputs) {
     const inp = inputs[0], out = outputs[0];
     const L = out[0], R = out[1] || out[0];
-    if (!inp || inp.length === 0) { L.fill(0); if (R !== L) R.fill(0); return true; }
-    const iL = inp[0], iR = inp[1] || inp[0];
+    const none = !inp || inp.length === 0;
+    if (none && !this.st) { L.fill(0); if (R !== L) R.fill(0); if (this.drainId) this.drainStep(L.length); return true; }
+    const iL = none ? this.zero : inp[0], iR = none ? this.zero : inp[1] || inp[0];   // (an ended source: silence into the stage)
     const g = this.graph;
     let target = this.target;
     if (g.limit < target) target = g.limit;
@@ -231,6 +236,7 @@ class MikuDsp extends AudioWorkletProcessor {
       L[i] = l; if (R !== L) R[i] = r;
     }
     this.pl = pl; this.pr = pr;
+    if (this.drainId) this.drainStep(L.length);
     this.meterFrames += L.length;
     if (this.meterFrames >= sampleRate / 10) { // 10 reports/s, including high-rate DACs
       const lat = this.st ? this.st.latency : 0;
@@ -241,6 +247,13 @@ class MikuDsp extends AudioWorkletProcessor {
     return true;
   }
 }
+// the tail is out once the stage's whole delay (read now, so a delay that just grew counts) plus 40 ms has been rendered
+MikuDsp.prototype.drainStep = function (frames) {
+  this.drainFrames += frames;
+  if (this.drainFrames < (this.st ? this.st.latency : 0) + Math.round(0.04 * sampleRate)) return;
+  this.port.postMessage({ drained: this.drainId });
+  this.drainId = 0;
+};
 // the stage's state for its module's page (only when it changes): its delay, largest gain and why it failed
 MikuDsp.prototype.reportStage = function (lat) {
   const st = this.st, mg = st ? st.maxGainDb : 0, error = this.stErr || (this.stCfg && this.stCfg.irError) || (st && st.kernelError) || '';

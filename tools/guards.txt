@@ -86,4 +86,7 @@ dsp-stage-ui-W     | windows/wwwroot/dsp.js            | dsp-ext
 dsp-stage-ui-M     | mac/app/wwwroot/dsp.js            | dsp-ext
 dsp-stage-tail-W   | windows/Audio/Engine.cs           | long HeardFrames\(
 dsp-stage-tail-M   | mac/native/audio.mm               | d->tail = stageLib\.latency
-dsp-stage-tail-M2  | mac/app/engine/engine.js          | function armDrain\(
+dsp-stage-tail-M2  | mac/app/engine/engine.js          | drain: drain\.id
+dsp-stage-tail-M3  | mac/app/engine/dsp-worklet.js     | prototype\.drainStep
+dsp-stage-tail-M4  | mac/app/engine/engine.js          | async function load\(m\) \{\n  const seq = \+\+loadSeq;\n  cancelDrain\(\)
+dsp-stage-kexp-M   | mac/app/engine/engine.js          | kernelExpect: build

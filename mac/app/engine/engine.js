@@ -48,6 +48,7 @@ async function ensure() {
     dsp.port.onmessage = e => {
       const m = e.data;
       if (m.stage) { send(Object.assign({ e: 'stage' }, m.stage)); return; }
+      if (m.drained !== undefined) { if (m.drained === drain.id) { drain.id = 0; endNow(); } return; }
       meter.l = m.l; meter.r = m.r; meter.clips = m.clips; stage.lat = m.lat || 0;
     };
     dsp.connect(ctx.destination);
@@ -105,14 +106,16 @@ async function applyDsp(m) {
   stage.on = !!(st && stage.worker);
   if (!stage.on) { dsp.port.postMessage({ cfg: m.cfg, stage: null }); stage.lat = 0; return; }
   if (st.irBytes) { stage.irId = st.irId; stage.irBytes = st.irBytes; }
-  dsp.port.postMessage({ cfg: m.cfg, stage: { settings: st.settings, hostEq: st.hostEq, takesEq: st.takesEq, irError: st.irError || '' } });
   // a new kernel only when what it depends on changed (settings that turn it off keep the last one for coming back)
   const key = globalThis.kernelKey(ctx.sampleRate, st.settings, st.hostEq, st.irId);
-  if (!key || key === stage.built) return;
+  const build = !!key && key !== stage.built;
+  // the expectation rides in the same message as the settings it belongs to: the worklet never runs a quantum
+  // with the new settings while a kernel built for older ones can still be adopted
+  dsp.port.postMessage({ cfg: m.cfg, stage: { settings: st.settings, hostEq: st.hostEq, takesEq: st.takesEq, irError: st.irError || '' }, kernelExpect: build ? stage.seq + 1 : 0 });
+  if (!build) return;
   stage.built = key;
   const send1 = st.irId && st.irId !== stage.workerIr && st.irId === stage.irId ? stage.irBytes : undefined;
   if (send1) stage.workerIr = st.irId;
-  dsp.port.postMessage({ kernelExpect: stage.seq + 1 });   // a kernel for older settings is dropped in the worklet too
   stage.worker.postMessage({ id: ++stage.seq, rate: ctx.sampleRate, settings: st.settings, hostEq: st.hostEq, irId: st.irId, irBytes: send1 });
 }
 function resetStage() { if (stage.on) dsp.port.postMessage({ stageReset: true }); }
@@ -145,10 +148,11 @@ function onEnded() {
     old.el.removeAttribute('src'); old.el.load(); old.src = null; old.id = null;
     nextReady = false;
     meta(n.meta);
-  } else if (stage.on && stage.lat > 0 && ctx) {
-    // the last track: the stage still holds its delay's worth of it, which plays out (silence goes in) before the end
-    drain.left = stage.lat / ctx.sampleRate * 1000 + 40;
-    armDrain();
+  } else if (stage.on && dsp) {
+    // the last track: the stage still holds its delay's worth of it, which plays out (silence goes in) before the end;
+    // the worklet counts the rendered frames against the stage's own delay (the meter's copy can be late or missing)
+    drain.id = ++drain.seq;
+    dsp.port.postMessage({ drain: drain.id });
   } else endNow();
 }
 function endNow() {
@@ -157,19 +161,14 @@ function endNow() {
   reportStatus();
   send({ e: 'ended' });
 }
-// the end held back while the stage's delay plays out: a pause holds it, a resume plays the rest, a seek / load / stop
-// cancels it (a seek plays on from there)
-const drain = { timer: null, left: 0, at: 0 };
-function armDrain() {
-  drain.at = performance.now();
-  drain.timer = setTimeout(() => { drain.timer = null; drain.left = 0; endNow(); }, drain.left);
+// the end held back while the stage's delay plays out: a pause holds it (the suspended context renders nothing), a
+// resume plays the rest, a seek / load / stop cancels it (a seek plays on from there)
+const drain = { id: 0, seq: 0 };
+function cancelDrain() {
+  const was = !!drain.id;
+  if (was) { drain.id = 0; if (dsp) dsp.port.postMessage({ drain: 0 }); }
+  return was;
 }
-function holdDrain() {
-  if (!drain.timer) return;
-  clearTimeout(drain.timer); drain.timer = null;
-  drain.left = Math.max(0, drain.left - (performance.now() - drain.at));
-}
-function cancelDrain() { const was = !!drain.timer || drain.left > 0; clearTimeout(drain.timer); drain.timer = null; drain.left = 0; return was; }
 
 function waitFor(el, events, timeout) {
   return new Promise(resolve => {
@@ -183,6 +182,7 @@ function waitFor(el, events, timeout) {
 
 async function load(m) {
   const seq = ++loadSeq;
+  cancelDrain();   // the last track's tail must not end the new one
   wantPlay = !!m.play;
   await ensure();
   if (seq !== loadSeq) return;
@@ -273,19 +273,23 @@ ipc.on(async m => {
       case 'load': await load(m); break;
       case 'preload': await preload(m); break;
       case 'clearNext': clearNext(); break;
-      case 'pause': wantPlay = false; holdDrain(); A().el.pause(); await setContextRunning(false); reportStatus(); break;
+      case 'pause': wantPlay = false; A().el.pause(); await setContextRunning(false); reportStatus(); break;
       case 'resume':
         wantPlay = true;
         await ensure();
         if (!wantPlay || !A().src) break;
         await setContextRunning(true);
-        if (drain.left > 0) { if (!drain.timer) armDrain(); reportStatus(); break; }   // the held tail plays out
+        if (drain.id) { reportStatus(); break; }   // the held tail plays out
         if (wantPlay) await A().el.play();
         reportStatus(); break;
       case 'seek': {
-        const d = A(), tail = cancelDrain();
+        const d = A(), tail = cancelDrain(), ls = loadSeq;
         if (d.src) { try { d.el.currentTime = Math.max(0, m.pos); d.from = Math.max(0, m.pos); } catch { } resetStage(); }
-        if (tail && wantPlay && d.src) { await setContextRunning(true); d.el.play().catch(() => { }); }   // sought back from the end
+        if (tail && wantPlay && d.src) {   // sought back from the end: play once there (play() on an ended element starts over from 0)
+          if (d.el.seeking) await waitFor(d.el, ['seeked', 'error'], 5000);
+          if (ls !== loadSeq || A() !== d || !wantPlay || drain.id) break;
+          await setContextRunning(true); d.el.play().catch(() => { });
+        }
         if (B().src) clearNextIfStale(); break;
       }
       case 'stop': ++loadSeq; wantPlay = false; cancelDrain(); for (const d of decks) { d.el.pause(); d.el.removeAttribute('src'); d.el.load(); d.src = null; d.id = null; } nextReady = false; await setContextRunning(false); reportStatus(); break;
@@ -314,7 +318,7 @@ let statusTimer = null;
 function reportStatus() {
   clearTimeout(statusTimer);
   const d = A();
-  const active = !!d.src && (!d.el.paused && !d.el.ended || !!drain.timer);   // (the stage's tail playing out counts)
+  const active = !!d.src && (!d.el.paused && !d.el.ended || !!drain.id && wantPlay);   // (the stage's tail playing out counts)
   if (!active) { meter.l = 0; meter.r = 0; }
   send({
     e: 'status', id: d.id, pos: d.src ? heard(d) : 0, dur: d.src ? d.el.duration : 0,
