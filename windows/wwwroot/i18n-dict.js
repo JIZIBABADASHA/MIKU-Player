@@ -1758,3 +1758,7 @@ Object.assign(I18N_DICT["ja"], {
 Object.assign(I18N_DICT["zh-Hans"], { "線性相位 EQ、IR 摺積、分聲道 EQ 和多頻段壓縮在「De-Asspy」擴充套件裡。": "线性相位 EQ、IR 卷积、分声道 EQ 和多频段压缩在「De-Asspy」扩展套件里。" });
 Object.assign(I18N_DICT["en"], { "線性相位 EQ、IR 摺積、分聲道 EQ 和多頻段壓縮在「De-Asspy」擴充套件裡。": "Linear-phase EQ, IR convolution, per-channel EQ and multiband compression come with the De-Asspy extension." });
 Object.assign(I18N_DICT["ja"], { "線性相位 EQ、IR 摺積、分聲道 EQ 和多頻段壓縮在「De-Asspy」擴充套件裡。": "リニアフェーズ EQ、IR 畳み込み、チャンネル別 EQ、マルチバンドコンプは拡張機能「De-Asspy」にあります。" });
+/* The DSP panel: Daphne's EQ never clips, a manual preamp only goes lower. */
+Object.assign(I18N_DICT["zh-Hans"], { "最大增益 +{0} dB：Daphne 核心一定防削波，會自動再降到 −{1} dB（手動只能設得更低）": "最大增益 +{0} dB：Daphne 核心一定防削波，会自动再降到 −{1} dB（手动只能设得更低）" });
+Object.assign(I18N_DICT["en"], { "最大增益 +{0} dB：Daphne 核心一定防削波，會自動再降到 −{1} dB（手動只能設得更低）": "Max boost +{0} dB: the Daphne core never clips and lowers it to −{1} dB by itself (manual can only go lower)" });
+Object.assign(I18N_DICT["ja"], { "最大增益 +{0} dB：Daphne 核心一定防削波，會自動再降到 −{1} dB（手動只能設得更低）": "最大ブースト +{0} dB：Daphne コアは常にクリップを防ぎ、自動で −{1} dB まで下げます（手動ではそれより低くのみ設定可）" });

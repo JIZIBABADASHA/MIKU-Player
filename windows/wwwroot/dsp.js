@@ -124,11 +124,12 @@ const Dsp = {
       h('button', { class: 'btn small primary', onclick: () => this.set(c => { c.enabled = true; }) }, T('開啟')));
     else if (!act.length) st.append(h('b', null, T('DSP 已開啟')), h('span', null, T('目前沒有任何效果在作用，聲音和原本一樣。')));
     else st.append(h('b', null, T('處理中')), h('span', null, act.join('、')));
-    // hold to hear the sound without DSP (the engine fades between the two, so no click); released, or the pointer lost: back
+    // hold to hear the sound without DSP at the processed sound's loudness (compare: never saved; the engine fades between
+    // the two, so no click); released, or the pointer lost: back
     if (cfg.enabled && !dop) {
       const ab = h('button', { class: 'btn small dsp-ab', title: T('按住時暫時關掉所有效果，放開就回來') }, T('按住聽原音'));
       let held = false;
-      const down = e => { e.preventDefault(); if (held) return; held = true; ab.classList.add('on'); st.classList.add('ab'); Host.call('dsp', { ...this.cfg, enabled: false }); };
+      const down = e => { e.preventDefault(); if (held) return; held = true; ab.classList.add('on'); st.classList.add('ab'); Host.call('dsp', { ...this.cfg, compare: true }); };
       const up = () => { if (!held) return; held = false; ab.classList.remove('on'); st.classList.remove('ab'); Host.call('dsp', this.cfg); };
       ab.onpointerdown = e => { ab.setPointerCapture(e.pointerId); down(e); };
       ab.onpointerup = ab.onpointercancel = ab.onlostpointercapture = up;
@@ -286,10 +287,10 @@ const Dsp = {
 
     // no module with a stage: where the heavier tools come from
     if (!mods.length) body.append(h('div', { class: 'dsp-foot' }, T('線性相位 EQ、IR 摺積、分聲道 EQ 和多頻段壓縮在「De-Asspy」擴充套件裡。'),
-      h('button', { class: 'btn small ghost', onclick: () => { Drawer.close(); location.hash = '#/settings/other'; } }, T('前往'))));
+      h('button', { class: 'btn small ghost', onclick: () => { Drawer.close(); go('#/settings/other'); } }, T('前往'))));
     // the Bit-perfect switch lives with the output settings: say where, since it also turns DSP off
     body.append(h('div', { class: 'dsp-foot' }, T('要完全原音輸出（Bit-perfect），到「設定 › 音訊」按「套用 Bit-perfect 設定」。'),
-      h('button', { class: 'btn small ghost', onclick: () => { Drawer.close(); location.hash = '#/settings/audio'; } }, T('前往'))));
+      h('button', { class: 'btn small ghost', onclick: () => { Drawer.close(); go('#/settings/audio'); } }, T('前往'))));
 
     this.markPreset();
     body.scrollTop = top;
@@ -493,7 +494,10 @@ const Dsp = {
     // too much boost for the preamp: said under the curve, not drawn over it
     const clip = maxDb > 0.05 && !cfg.autoPreamp && (cfg.preampDb || 0) > -maxDb + 0.05;
     if (this.clip) {
-      setText(this.clip, clip ? T`最大增益 +${maxDb.toFixed(1)} dB，建議前級 −${maxDb.toFixed(1)} dB 以免削波` : '');
+      // Daphne never lets its EQ clip: a manual preamp only goes lower than its automatic one (stages.cpp make_peq_params)
+      const daphne = (App.settings.audioCore || 'miku') === 'daphne';
+      setText(this.clip, !clip ? '' : daphne ? T`最大增益 +${maxDb.toFixed(1)} dB：Daphne 核心一定防削波，會自動再降到 −${maxDb.toFixed(1)} dB（手動只能設得更低）`
+        : T`最大增益 +${maxDb.toFixed(1)} dB，建議前級 −${maxDb.toFixed(1)} dB 以免削波`);
       this.clip.hidden = !clip;
     }
     if (this.preampVal && this.preampVal.isConnected && cfg.autoPreamp) setText(this.preampVal, autoPreampText(cfg));

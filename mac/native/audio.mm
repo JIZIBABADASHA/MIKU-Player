@@ -500,8 +500,13 @@ struct Graph {
     double boost = 0;   // what limit takes off (an extension stage's largest gain is added to it)
     bool autoPreamp = false;
     // eqToStage: an extension's stage runs the parametric EQ (as a linear-phase FIR): its bands are left out here
+    // compare: "hold to hear the original" (no effect, matched in loudness); measure: the DSP is on and the loudness of
+    // what goes in and what comes out is followed, for that match
+    bool compare = false, measure = false;
     Graph(NSDictionary *cfg = nil, double rate = 48000, bool eqToStage = false) {
-        if (!flag(cfg[@"enabled"]) || !(rate > 0)) return;
+        compare = flag(cfg[@"enabled"]) && flag(cfg[@"compare"]);
+        if (!flag(cfg[@"enabled"]) || compare || !(rate > 0)) return;
+        measure = true;
         bool eq = flag(cfg[@"eqOn"]);
         double preDb = eq ? num(cfg[@"preampDb"]) : 0;
         autoPreamp = flag(cfg[@"autoPreamp"]);
@@ -657,6 +662,18 @@ public:
     }
 };
 
+// K-weighted (ITU-R BS.1770) energy of a stereo signal, followed with a ~3 s time constant (IO thread only)
+struct KMeter {
+    Biquad shelf, hp; double a = 0, e = 0;
+    void init(double rate) {
+        shelf = biquad(@{@"type":@"HS", @"fc":@1681.974450955533, @"gain":@3.999843853973347, @"q":@0.7071752369554196}, rate);
+        hp = biquad(@{@"type":@"HP", @"fc":@38.13547087602444, @"gain":@0, @"q":@0.5003270373238773}, rate);
+        a = 1 - exp(-1 / (3 * rate));
+    }
+    void add(double l, double r) { shelf.run(l, r); hp.run(l, r); e += a * (l * l + r * r - e); }
+};
+static constexpr double MatchMax = 15.848931924611133;   // ±24 dB
+
 // Where one output channel lives in the IOProc's buffer list.
 struct Slot { UInt32 buffer = 0, offset = 0, stride = 0, stream = 0; int bytes = 4; AudioStreamBasicDescription format{}; };
 // What MIKU changed on a device, so it can be put back when the device is released.
@@ -731,6 +748,9 @@ class Engine {
     std::atomic<bool> ioReady{false}, drained{false}, shapeChanged{false}, deviceDirty{false}, defaultMoved{false}, listChanged{false};
     std::atomic<uint64_t> underruns{0}, clips{0}; std::atomic<double> peakL{0}, peakR{0};
     double lim = 1, limRel = 1 - exp(-1 / (0.06 * 48000));   // the limiter's gain (IOProc only)
+    // loudness match for "hold to hear the original": K-weighted energy of what goes in (at the volume) and of what comes
+    // out (after the volume, before the limiter) while the DSP plays; held, the original gets their ratio, ramped (IOProc)
+    KMeter kin, kout; double match = 1, matchTo = 1;
     // ── processing: settings are published by the command thread and applied by the IO callback ──
     NSDictionary *dspCfg = nil; DspTransition dsp;
     uint64_t dspEpoch = 0;
@@ -847,9 +867,15 @@ class Engine {
         void *st = stageLive.load(std::memory_order_acquire);
         if (st && stageReset.exchange(false)) stageLib.reset(st);   // (the volume comes after the stage: its input gain stays 1)
         double sb[512];
+        const double volume = target.load();
+        const bool measure = g->measure && (g->active || st);
+        if (g->compare && kin.e > 1e-10) matchTo = std::clamp(sqrt(kout.e / kin.e), 1 / MatchMax, MatchMax);
+        const double matchGoal = g->compare ? matchTo : 1;
         auto write = [&](size_t at, size_t n, double rg) {
-            const bool exact = !st && !ov && !g->active && !g->limiter && !dsp.fading() && !dsp.warming()
-                               && lim == 1 && rg == 1 && gain == 1 && goal == 1;
+            const bool exact = !st && !ov && !g->active && !g->limiter && !g->compare && !dsp.fading() && !dsp.warming()
+                               && lim == 1 && rg == 1 && gain == 1 && goal == 1 && match == 1;
+            if (measure) for (size_t i = 0; i < n; ++i)
+                kin.add(double(chunk[2 * i]) / 2147483648.0 * rg * volume, double(chunk[2 * i + 1]) / 2147483648.0 * rg * volume);
             if (st) {
                 for (size_t i = 0; i < n; ++i) {
                     double dl = double(chunk[2 * i]) / 2147483648.0 * rg, dr = double(chunk[2 * i + 1]) / 2147483648.0 * rg;
@@ -865,6 +891,11 @@ class Engine {
                     if (st) { dl = sb[2 * i]; dr = sb[2 * i + 1]; }
                     else { dl = double(l) / 2147483648.0 * rg; dr = double(r) / 2147483648.0 * rg; dsp.run(dl, dr); }
                     dl *= gain; dr *= gain;
+                    if (measure) kout.add(dl, dr);
+                    if (match != matchGoal || matchGoal != 1) {
+                        match += (matchGoal - match) * ramp; if (std::abs(match - matchGoal) < 1e-7) match = matchGoal;
+                        dl *= match; dr *= match;
+                    }
                     if (lim < 1) {
                         lim += (1 - lim) * limRel;
                         if (lim > 0.999999) lim = 1;
@@ -1083,7 +1114,7 @@ class Engine {
         c.auto_preamp = s[@"autoPreamp"] && !flag(s[@"autoPreamp"]) ? 0 : 1;
         char err[256] = {0};
         const int r = stageLib.configure(stage, &c, err, sizeof err);
-        stageLib.bypass(stage, dspOn ? 0 : 1);   // DSP off or held for the original: the stage's input at the same delay
+        stageLib.bypass(stage, dspOn && !flag(dspCfg[@"compare"]) ? 0 : 1);   // DSP off or held for the original: the stage's input at the same delay
         stageMaxGain = stageLib.maxGain(stage);
         emit(@{@"e":@"stage", @"error":r == 0 ? @"" : ns(err), @"latency":@(stageLib.latency(stage)), @"maxGainDb":@(stageMaxGain)});
     }
@@ -1100,7 +1131,7 @@ class Engine {
             current.store(p);
         }
         collect();
-        setGraph(true); ramp = 1 - exp(-1 / (0.025 * rate)); limRel = 1 - exp(-1 / (0.06 * rate)); gain = std::min(target.load(), dspGainLimit);
+        setGraph(true); ramp = 1 - exp(-1 / (0.025 * rate)); limRel = 1 - exp(-1 / (0.06 * rate)); kin.init(rate); kout.init(rate); gain = std::min(target.load(), dspGainLimit);
     }
 
     // ───────────── the output ─────────────
@@ -1419,6 +1450,7 @@ class Engine {
             trace("rate change %s after %.0f ms", ok ? "done" : "NOT accepted", since(t0) * 1000);
         }
         rate = nominalRate(device);
+        if (rate > 0) { kin.init(rate); kout.init(rate); }   // (the IO is silent here)
         if (exclusive && !running && ownsHog && raisePhysical(needBits, false)) startIO();
         if (exclusive && raisePhysical(needBits, true)) { changed = true; if (!running) noteRateChange(device); }
         settle(changed);
@@ -1613,7 +1645,7 @@ class Engine {
                 configureRate(want, bits, play);
                 if (!sameRate(fresh->rate, rate)) fresh = std::make_unique<Deck>(m, rate, pos);
                 if (!fresh->warm() && !(pos > 0)) throw std::runtime_error("FFmpeg 無法解碼這首歌的 PCM 資料");
-                setGraph(true); ramp = 1 - exp(-1 / (0.025 * rate)); limRel = 1 - exp(-1 / (0.06 * rate)); gain = std::min(target.load(), dspGainLimit);
+                setGraph(true); ramp = 1 - exp(-1 / (0.025 * rate)); limRel = 1 - exp(-1 / (0.06 * rate)); kin.init(rate); kout.init(rate); gain = std::min(target.load(), dspGainLimit);
                 Deck *p = adopt(std::move(fresh));
                 current.store(p); announced = p; ended = false; drained.store(false); underruns.store(0); clips.store(0);
                 armIO();
@@ -1688,7 +1720,7 @@ class Engine {
         else emit(@{@"e":@"error", @"seq":seq, @"msg":msg});
     }
 public:
-    Engine() { setGraph(true); watchSystem(true); }
+    Engine() { kin.init(48000); kout.init(48000); setGraph(true); watchSystem(true); }
     ~Engine() { stop(); watchSystem(false); }
     void stop() { putBack(detach()); dropDecks(); underruns.store(0); clips.store(0); }
     bool playing() const { return playingNow(); }

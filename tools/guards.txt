@@ -69,7 +69,7 @@ dsp-mono-ui-M   | mac/app/wwwroot/dsp.js            | cfg\.mono
 dsp-panel-status-W | windows/wwwroot/dsp.js            | dsp-status
 dsp-panel-tiles-W  | windows/wwwroot/dsp.js            | dsp-tiles
 dsp-panel-list-W   | windows/wwwroot/dsp.js            | bandTable\(\)
-dsp-panel-ab-W     | windows/wwwroot/dsp.js            | enabled: false \}\)
+dsp-panel-ab-W     | windows/wwwroot/dsp.js            | compare: true \}\)
 dsp-fx-W           | windows/Audio/Dsp.cs              | if \(Swap\)
 dsp-fx-W2          | windows/Audio/Dsp.cs              | LoudnessBands
 dsp-fx-W3          | windows/Audio/Dsp.cs              | LimitAt
@@ -95,3 +95,11 @@ dsp-fx-warm-W      | windows/Audio/Dsp.cs              | _warmup = pending\.Dela
 dsp-fx-warm-M      | mac/native/audio.mm               | class DspTransition
 dsp-fx-warm-M2     | mac/app/engine/dsp-worklet.js     | this\.warmup = Math\.max
 dsp-stage-name-W   | windows/wwwroot/dsp.js            | 「De-Asspy」擴充套件
+dsp-ab-W           | windows/Audio/Dsp.cs              | sealed class KMeter
+dsp-ab-W2          | windows/Host/MainForm.cs          | cfg\.Compare = 
+dsp-ab-M           | mac/native/audio.mm               | struct KMeter
+dsp-ab-M2          | mac/app/engine/dsp-worklet.js     | function kMeter\(
+dsp-ab-M3          | mac/app/main/main.js              | const cmp = !!\(a && a\.compare\)
+dsp-ab-ui-W        | windows/wwwroot/dsp.js            | compare: true
+dsp-goto-W         | windows/wwwroot/dsp.js            | Drawer\.close\(\); go\('#/settings/audio'\)
+dsp-daphne-preamp-W | windows/wwwroot/dsp.js           | Daphne 核心一定防削波

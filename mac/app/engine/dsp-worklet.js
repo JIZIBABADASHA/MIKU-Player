@@ -60,8 +60,12 @@ function crossfeed(fcut, feedDb, rate) {
 }
 // eqToStage: the module's stage runs the parametric EQ (a linear-phase FIR), so its bands are left out here
 function buildGraph(cfg, rate, eqToStage, stageGainDb) {
-  const g = { filters: [], cf: null, pre: 1, limit: 1, boost: 0, autoPreamp: false, gl: 1, gr: 1, inv: false, mono: false, width: 1, swap: false, limiter: false, dl: null, dr: null, il: 0, ir: 0, active: false };
-  if (!cfg || !cfg.enabled) return g;
+  const g = { filters: [], cf: null, pre: 1, limit: 1, boost: 0, autoPreamp: false, gl: 1, gr: 1, inv: false, mono: false, width: 1, swap: false, limiter: false, dl: null, dr: null, il: 0, ir: 0, active: false,
+    compare: !!(cfg && cfg.enabled && cfg.compare), measure: false };
+  // compare: "hold to hear the original" (no effect, matched in loudness); measure: the DSP is on and the loudness of what
+  // goes in and what comes out is followed, for that match
+  if (!cfg || !cfg.enabled || cfg.compare) return g;
+  g.measure = true;
   const bands = cfg.eqOn && !eqToStage ? (cfg.bands || []).filter(b => b.on && !isIdentity(b)) : [];
   // loudness: a low and a high shelf, up to +8 dB at 100 Hz and +4 dB at 10 kHz (same as Dsp.cs LoudnessBands)
   const ls = Math.min(100, Math.max(0, cfg.loudness ?? 50)) / 100;
@@ -89,6 +93,20 @@ function buildGraph(cfg, rate, eqToStage, stageGainDb) {
   g.active = g.filters.length > 0 || !!g.cf || Math.abs(pre) > 1e-9 || bal !== 0 || g.inv || g.mono || Math.abs(g.width - 1) > 1e-9 || g.swap || nl > 0 || nr > 0;
   return g;
 }
+// K-weighted (ITU-R BS.1770) energy of a stereo signal, followed with a ~3 s time constant
+function kMeter(rate) {
+  return { s: biquad({ type: 'HS', fc: 1681.974450955533, gain: 3.999843853973347, q: 0.7071752369554196 }, rate),
+    h: biquad({ type: 'HP', fc: 38.13547087602444, gain: 0, q: 0.5003270373238773 }, rate), a: 1 - Math.exp(-1 / (3 * rate)), e: 0 };
+}
+function kAdd(k, l, r) {
+  for (const b of [k.s, k.h]) {
+    const yl = b.b0 * l + b.z1l; b.z1l = b.b1 * l - b.a1 * yl + b.z2l; b.z2l = b.b2 * l - b.a2 * yl;
+    const yr = b.b0 * r + b.z1r; b.z1r = b.b1 * r - b.a1 * yr + b.z2r; b.z2r = b.b2 * r - b.a2 * yr;
+    l = yl; r = yr;
+  }
+  k.e += k.a * (l * l + r * r - k.e);
+}
+const MATCH_MAX = 15.848931924611133;   // ±24 dB
 // clipping protection counts the stage's largest gain too (0 when it guards itself), as the native core does
 function stageLimit(g, db) {
   if (!g.autoPreamp) return;
@@ -136,6 +154,9 @@ class MikuDsp extends AudioWorkletProcessor {
     this.drainId = 0; this.drainFrames = 0; this.zero = new Float32Array(512);
     // a new setting waits for the running crossfade, then its delay lines fill with real audio before it fades in
     this.pending = null; this.next = null; this.warmup = 0;
+    // loudness match for "hold to hear the original": K-weighted energy of what goes in (at the volume) and of what comes
+    // out (after the volume, before the limiter) while the DSP plays; held, the original gets their ratio, ramped
+    this.kin = kMeter(sampleRate); this.kout = kMeter(sampleRate); this.match = 1; this.matchTo = 1;
     this.gain = 1; this.target = 1;
     this.ramp = 1 - Math.exp(-1 / (0.025 * sampleRate));
     this.lim = 1; this.limRel = 1 - Math.exp(-1 / (0.06 * sampleRate));   // limiter: down at once, back up with ~60 ms
@@ -169,7 +190,7 @@ class MikuDsp extends AudioWorkletProcessor {
     if (!st || !this.stCfg) return;
     const err = st.configure(this.stCfg.settings, this.stCfg.hostEq || []);
     this.stErr = err && err !== st.kernelError ? err : '';   // (the builder's error is read as it changes)
-    st.bypass(!(this.cfg && this.cfg.enabled));   // DSP off or held for the original: the stage's input at the same delay
+    st.bypass(!(this.cfg && this.cfg.enabled) || !!this.cfg.compare);   // DSP off or held for the original: the stage's input at the same delay
     this.stMax = st.maxGainDb;
   }
   process(inputs, outputs) {
@@ -188,6 +209,10 @@ class MikuDsp extends AudioWorkletProcessor {
     const iL = none ? this.zero : inp[0], iR = none ? this.zero : inp[1] || inp[0];   // (an ended source: silence into the stage)
     const g = this.graph;
     let target = this.target;
+    const volume = target, measure = g.measure && (g.active || !!this.st);
+    if (measure) { const k = this.kin; for (let i = 0; i < L.length; i++) kAdd(k, iL[i] * volume, iR[i] * volume); }
+    else if (g.compare && this.kin.e > 1e-10) this.matchTo = Math.min(MATCH_MAX, Math.max(1 / MATCH_MAX, Math.sqrt(this.kout.e / this.kin.e)));
+    const matchTo = g.compare ? this.matchTo : 1;
     if (g.limit < target) target = g.limit;
     const active = g.active || this.old, lim = g.limiter;
     let pl = this.pl, pr = this.pr;
@@ -239,6 +264,12 @@ class MikuDsp extends AudioWorkletProcessor {
         if (Math.abs(this.gain - target) < 1e-7) this.gain = target;
       }
       let l = o.l * this.gain, r = o.r * this.gain;
+      if (measure) kAdd(this.kout, l, r);
+      if (this.match !== matchTo || matchTo !== 1) {
+        this.match += (matchTo - this.match) * this.ramp;
+        if (Math.abs(this.match - matchTo) < 1e-7) this.match = matchTo;
+        l *= this.match; r *= this.match;
+      }
       if (this.lim < 1) {
         this.lim += (1 - this.lim) * this.limRel;
         if (this.lim > 0.999999) this.lim = 1;

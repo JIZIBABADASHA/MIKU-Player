@@ -1945,10 +1945,15 @@ public sealed class MainForm : Form
             // settings
             case "settings": return ApplySettings(a);
             case "dsp":
-                _s.Dsp = a.Deserialize<DspConfig>(Json.Options) ?? _s.Dsp;
+            {
+                var cfg = a.Deserialize<DspConfig>(Json.Options) ?? _s.Dsp;
+                // "hold to hear the original": every effect off for the moment at the same loudness, never saved
+                cfg.Compare = a.ValueKind == JsonValueKind.Object && a.TryGetProperty("compare", out var cmp) && cmp.ValueKind == JsonValueKind.True;
+                _s.Dsp = cfg;
                 _engine.ApplyDsp();
-                SaveSoon();
+                if (!cfg.Compare) SaveSoon();
                 return null;
+            }
             case "presets":
                 _s.Presets = a.Deserialize<List<EqPreset>>(Json.Options) ?? new();
                 SaveSoon();

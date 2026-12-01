@@ -140,6 +140,9 @@ sealed class DspGraph
     int _il, _ir;
     public int DelayFrames => Math.Max(_dl.Length, _dr.Length);
     public bool Active;
+    // Compare: "hold to hear the original" (no effect, matched in loudness); Measure: the DSP is on and the loudness of
+    // what goes in and what comes out is followed, for that match
+    public bool Compare, Measure;
 
     /// <summary>The two loudness shelves for a strength of 0–100 %: up to +8 dB at 100 Hz and +4 dB at 10 kHz.</summary>
     public static IEnumerable<EqBand> LoudnessBands(double strength)
@@ -157,8 +160,9 @@ sealed class DspGraph
     /// <summary>eqToStage: an extension stage runs the parametric EQ (as a linear-phase FIR): its bands are left out here.</summary>
     public static DspGraph Build(DspConfig cfg, int rate, bool eqToStage = false)
     {
-        var g = new DspGraph { Filters = Array.Empty<Biquad>() };
-        if (cfg == null || !cfg.Enabled) return g;
+        var g = new DspGraph { Filters = Array.Empty<Biquad>(), Compare = cfg != null && cfg.Enabled && cfg.Compare };
+        if (cfg == null || !cfg.Enabled || cfg.Compare) return g;
+        g.Measure = true;
         var bands = eqToStage ? new List<EqBand>() : EqBands(cfg);
         if (cfg.LoudnessOn) bands.AddRange(LoudnessBands(cfg.Loudness));
         g.Filters = bands.Select(b => Biquad.Create(b, rate)).ToArray();
@@ -239,6 +243,12 @@ public sealed class DspProcessor : IDisposable
 
     public double PeakL, PeakR;
     public long Clips;
+    // loudness match for "hold to hear the original": K-weighted (BS.1770) energy of what goes in (at the volume) and of
+    // what comes out (after the volume, before the limiter), followed over ~3 s while the DSP plays; held, the original
+    // gets their ratio, ramped like the volume
+    readonly KMeter _kin, _kout;
+    double _match = 1, _matchTo = 1;
+    const double MatchMax = 15.848931924611133;   // ±24 dB
 
     public DspProcessor(int rate, DspConfig cfg, double gain, bool dop = false)
     {
@@ -253,6 +263,7 @@ public sealed class DspProcessor : IDisposable
         _graph = Build(cfg);
         _gain = _target = gain;
         _ramp = 1 - Math.Exp(-1.0 / (0.025 * rate)); // ~25 ms time constant
+        _kin = new KMeter(rate); _kout = new KMeter(rate);
         _limRel = 1 - Math.Exp(-1.0 / (0.06 * rate));
     }
 
@@ -266,7 +277,7 @@ public sealed class DspProcessor : IDisposable
             {
                 _stage.SetHostEq(toStage ? DspGraph.EqBands(cfg).Select(b => new DspBand(
                     (b.Type ?? "PK").ToUpperInvariant() switch { "LS" => "LSC", "HS" => "HSC", var t => t }, b.Fc, b.Gain, b.Q)).ToList() : Array.Empty<DspBand>());
-                _stage.Bypass(cfg == null || !cfg.Enabled);
+                _stage.Bypass(cfg == null || !cfg.Enabled || cfg.Compare);
             }
             catch (Exception e) { Log.Error("[dsp] the extension's stage", e); }
         }
@@ -327,7 +338,8 @@ public sealed class DspProcessor : IDisposable
         }
         double target = Volatile.Read(ref _target);
         double pl = 0, pr = 0;
-        Bypassed = ForceBypass || (_stage == null && !_graph.Active && _old == null && _gain == 1.0 && target == 1.0 && _lim == 1.0);
+        Bypassed = ForceBypass || (_stage == null && !_graph.Active && !_graph.Compare && _old == null && _gain == 1.0 && target == 1.0
+                                   && _lim == 1.0 && _match == 1.0);
         if (Bypassed)
         {
             for (int i = 0; i < frames * 2; i += 2)
@@ -341,6 +353,11 @@ public sealed class DspProcessor : IDisposable
         }
         var g = _graph;
         var stage = _stage;
+        double volume = target;
+        bool measure = g.Measure && (g.Active || stage != null);
+        if (measure) _kin.Add(buf, frames, volume);
+        else if (g.Compare && _kin.E > 1e-10) _matchTo = Math.Clamp(Math.Sqrt(_kout.E / _kin.E), 1 / MatchMax, MatchMax);
+        double matchTo = g.Compare ? _matchTo : 1;
         double limit = g.GainLimit;
         if (stage != null)
         {
@@ -369,6 +386,13 @@ public sealed class DspProcessor : IDisposable
                 if (Math.Abs(_gain - target) < 1e-7) _gain = target;
             }
             l *= _gain; r *= _gain;
+            if (measure) _kout.Add(l, r);
+            if (_match != matchTo || matchTo != 1)
+            {
+                _match += (matchTo - _match) * _ramp;
+                if (Math.Abs(_match - matchTo) < 1e-7) _match = matchTo;
+                l *= _match; r *= _match;
+            }
             if (_lim < 1)
             {
                 _lim += (1 - _lim) * _limRel;
@@ -404,5 +428,31 @@ public sealed class DspProcessor : IDisposable
             r = r * (1 - m) + r2 * m;
             if (--_fade <= 0) _old = null;
         }
+    }
+}
+
+/// <summary>K-weighted (ITU-R BS.1770) energy of a stereo signal, followed with a ~3 s time constant.</summary>
+sealed class KMeter
+{
+    readonly Biquad _shelf, _hp;
+    readonly double _a;
+    public double E;
+
+    public KMeter(int rate)
+    {
+        _shelf = Biquad.Create(new EqBand { On = true, Type = "HS", Fc = 1681.974450955533, Gain = 3.999843853973347, Q = 0.7071752369554196 }, rate);
+        _hp = Biquad.Create(new EqBand { On = true, Type = "HP", Fc = 38.13547087602444, Q = 0.5003270373238773 }, rate);
+        _a = 1 - Math.Exp(-1.0 / (3.0 * rate));
+    }
+
+    public void Add(double l, double r)
+    {
+        _shelf.Process(ref l, ref r); _hp.Process(ref l, ref r);
+        E += _a * (l * l + r * r - E);
+    }
+
+    public void Add(double[] buf, int frames, double gain)
+    {
+        for (int i = 0; i < frames * 2; i += 2) Add(buf[i] * gain, buf[i + 1] * gain);
     }
 }

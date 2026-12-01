@@ -105,6 +105,8 @@ public sealed class DspConfig
     /// <summary>Delay per channel in ms (0–20), for speakers at different distances.</summary>
     public double DelayL { get; set; }
     public double DelayR { get; set; }
+    /// <summary>"Hold to hear the original": every effect off for the moment, at the processed sound's loudness. Never saved.</summary>
+    [JsonIgnore] public bool Compare { get; set; }
 }
 
 public sealed class EqPreset
