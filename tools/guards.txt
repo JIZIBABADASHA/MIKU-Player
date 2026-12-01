@@ -131,3 +131,9 @@ dsp-proeq-ui-man   | Extensions/De-Asspy/web/manifest.json | "prodsp-eq\.js"
 dsp-proeq-off      | Extensions/De-Asspy/miku/extension.js | bandsOn
 dsp-proeq-solo     | Extensions/De-Asspy/web/prodsp.js | if \(!\(window\.DeAsspyEq && DeAsspyEq\.holding\(\)\)\) pvEnd\(\);
 dsp-proeq-solo-w   | Extensions/De-Asspy/web/prodsp-eq.js | if \(hold\) solo\.classList\.add\('on'\);
+dsp-eq-geq         | windows/wwwroot/dsp.js | const GEQ = \[25, 40, 63, 100, 160, 250, 400, 630, 1000, 1600, 2500, 4000, 6300, 10000, 16000\]
+dsp-eq-view        | windows/wwwroot/dsp.js | seg\(\[\['basic', T\('基礎'\)\], \['adv', T\('進階'\)\]\]
+dsp-eq-hook        | windows/wwwroot/core.js | dspPanel: \(\{ draw, active, eq \}\)
+dsp-eq-undo        | windows/wwwroot/dsp.js | this\.geqUndo = \{ bands:
+dsp-eq-ext         | Extensions/De-Asspy/web/prodsp.js | const stageOnly = b =>
+dsp-eq-ext-v3      | Extensions/De-Asspy/web/prodsp.js | if \(ui\.v >= 3\) \{

@@ -55,6 +55,10 @@ if [ -f Extensions/De-Asspy/tools/ui-test.js ]; then
   else echo "  FAIL: see $OUT/deasspy.log"; tail -8 "$OUT/deasspy.log"; fail=1; fi
 else echo "  (no De-Asspy checkout)"; fi
 
+echo "== 2c. EQ card (windows/tools/ui-sweep/eq-test.js)"
+if node "$SWEEP/eq-test.js" "$ROOT/windows/wwwroot" webkit >"$OUT/eq.log" 2>&1; then echo "  pass"
+else echo "  FAIL: see $OUT/eq.log"; tail -8 "$OUT/eq.log"; fail=1; fi
+
 echo "== 3. layout checker on the new version"
 : >"$OUT/sweep.log"
 if run_sweep "$ROOT/windows/wwwroot" "$OUT/sweep"; then

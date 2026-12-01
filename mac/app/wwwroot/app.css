@@ -1791,6 +1791,29 @@ select.sel option { background: var(--surface-2); color: var(--text); }
 .dsp-card h3 .grow { flex: 1; }
 .eq-graph { position: relative; height: 210px; margin: 0 -4px; border-radius: 10px; background: rgba(var(--shadow-rgb), calc(.18 * var(--sh))); overflow: hidden; }
 .eq-graph canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* the EQ's 基礎 view: 15 sliders over the curve they make */
+.dsp-eqview { gap: 10px; margin-top: 0; }
+.dsp-eqview-t { font-size: 12px; }
+.geq-plot { position: relative; padding-left: 28px; margin: 4px 0 2px; }
+.geq-cols { display: flex; position: relative; }
+.geq-col { flex: 1 1 0; min-width: 22px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.geq-v, .geq-f { height: 14px; line-height: 14px; font-size: 10.5px; color: var(--text-3); white-space: nowrap; }
+.geq-track { position: relative; width: 100%; height: 140px; cursor: ns-resize; touch-action: none; outline: none; contain: layout paint; }
+.geq-track::before { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 3px; transform: translateX(-50%); border-radius: 2px; background: rgba(var(--ink), .08); }
+.geq-mid { position: absolute; left: 50%; top: 50%; width: 9px; height: 1px; transform: translate(-50%, -50%); background: rgba(var(--ink), .22); }
+.geq-fill { position: absolute; left: calc(50% - 1.5px); top: 0; width: 3px; height: 70px; border-radius: 2px; background: var(--teal); transform-origin: 50% 100%; transform: scaleY(0); }
+.geq-fill.cut { top: 70px; transform-origin: 50% 0; background: rgba(var(--teal-rgb), .5); }
+.geq-thumb { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; border-radius: 50%; background: var(--text); transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 3px rgba(var(--teal-rgb), .3), 0 2px 6px rgba(0, 0, 0, .3); }
+.geq-track:hover .geq-thumb, .geq-track.drag .geq-thumb, .geq-track:focus-visible .geq-thumb { box-shadow: 0 0 0 5px rgba(var(--teal-rgb), .35), 0 2px 6px rgba(0, 0, 0, .3); }
+.geq-track:focus-visible::before { background: rgba(var(--teal-rgb), .35); }
+.geq-curve { position: absolute; left: 28px; top: 18px; width: calc(100% - 28px); height: 140px; pointer-events: none; overflow: visible; }
+.geq-curve path { fill: none; stroke: rgba(var(--teal-rgb), .55); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.geq-curve .geq-zero-l { stroke: rgba(var(--ink), .1); stroke-dasharray: 3 4; }
+.geq-scale { position: absolute; left: 0; top: 18px; width: 22px; height: 140px; display: flex; flex-direction: column; justify-content: space-between; font-size: 10px; color: var(--text-3); text-align: right; }
+.geq-scale span { height: 0; line-height: 0; }
+.geq.off .geq-fill, .geq.off .geq-curve path { opacity: .4; }
+.geq-note { margin-top: 4px; }
 .eq-handle { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; display: grid; place-items: center; font-size: 10.5px; font-weight: 700; color: var(--on-accent); background: var(--teal); box-shadow: 0 0 0 3px rgba(var(--bg-rgb), .6); cursor: grab; transition: transform .15s var(--spring), background .15s; z-index: 2; }
 .eq-handle:hover { transform: scale(1.15); }
 .eq-handle.sel { background: var(--knob); transform: scale(1.2); }

@@ -800,8 +800,10 @@ const MikuExt = {
        * before the volume and the limiter). draw(box, ui) adds its cards to box, drawn each time the panel is; ui:
        * { card(on, title, switch, ...kids), sw(on, toggle, title), slide(label, min, max, step, value, fmt, set, title),
        * live (DSP on), redraw() }. active() → the names of what it does now, for the panel's status line.
+       * eq(ui) (Dsp.v 3), optional: a node for the EQ card's 進階 view, editing MIKU's bands (ui: { cfg, push, edited,
+       * render, sw, slide, live, T }); a module that has it leaves its own EQ cards out.
        */
-      dspPanel: ({ draw, active }) => { this.dsp[id] = { draw, active }; if (typeof Dsp !== 'undefined' && Drawer.open === 'dsp') Dsp.render(); },
+      dspPanel: ({ draw, active, eq }) => { this.dsp[id] = { draw, active, eq }; if (typeof Dsp !== 'undefined' && Drawer.open === 'dsp') Dsp.render(); },
     };
   },
 };

@@ -61,6 +61,22 @@ function toParametric(cfg) {
 
 const BAND_TYPES = [['PK', T('峰值')], ['LSC', T('低架')], ['HSC', T('高架')], ['LP', T('低通')], ['HP', T('高通')]];
 const normType = t => { t = (t || 'PK').toUpperCase(); return t === 'LS' ? 'LSC' : t === 'HS' ? 'HSC' : t; };
+/* 基礎: a graphic EQ, 15 sliders 2/3 octave apart (ISO), ±12 dB. Its bands are ordinary peaking bands, so the
+ * engines, presets and 進階 see the same thing. */
+const GEQ = [25, 40, 63, 100, 160, 250, 400, 630, 1000, 1600, 2500, 4000, 6300, 10000, 16000], GEQ_Q = 2.15, GEQ_MAX = 12;
+const geqBands = gains => GEQ.map((fc, i) => ({ on: true, type: 'PK', fc, gain: gains[i] || 0, q: GEQ_Q }));
+const isGraphic = bands => bands.length === GEQ.length && bands.every((b, i) => normType(b.type) === 'PK' && Math.abs(b.fc / GEQ[i] - 1) < 0.01 && Math.abs(b.q - GEQ_Q) < 0.01);
+const curveDb = (bands, f) => { let m = 1; for (const b of bands) if (b.on !== false) m *= biquadMag(b, f); return 20 * Math.log10(m); };
+/** The 15 slider positions that come closest to a curve (the bands overlap, so a few rounds of correction). */
+function geqFit(bands) {
+  const target = GEQ.map(f => Math.max(-GEQ_MAX, Math.min(GEQ_MAX, curveDb(bands, f))));
+  let g = target.slice();
+  for (let k = 0; k < 6; k++) {
+    const now = geqBands(g);
+    g = g.map((x, i) => Math.max(-GEQ_MAX, Math.min(GEQ_MAX, x + 0.8 * (target[i] - curveDb(now, GEQ[i])))));
+  }
+  return g.map(x => Math.round(x * 2) / 2 || 0);
+}
 const F_MIN = 10, F_MAX = 22000;
 const fToPos = f => Math.round(Math.log(Math.min(F_MAX, Math.max(F_MIN, f)) / F_MIN) / Math.log(F_MAX / F_MIN) * 1000);
 const posToF = p => Math.round(F_MIN * Math.pow(F_MAX / F_MIN, p / 1000));
@@ -86,8 +102,9 @@ const Dsp = {
   set(fn, on) { fn(this.cfg); if (on) this.cfg.enabled = true; this.push(); this.render(); },
   edited() { this.cfg.presetName = ''; this.push(); this.graphSoon(); this.markPreset(); },
 
-  /** The panel's version for modules: 2 = cards take { key, summary, idle }, active() may give { key, text }, ui.head. */
-  v: 2,
+  /** The panel's version for modules: 2 = cards take { key, summary, idle }, active() may give { key, text }, ui.head;
+   *  3 = a module may draw the EQ card's 進階 view (dspPanel eq(ui)) instead of its own EQ cards. */
+  v: 3,
   /** The cards unfolded (by key), kept between visits. */
   open: new Set((() => { try { return JSON.parse(localStorage.getItem('miku.dsp.open') || '[]'); } catch { return []; } })()),
   setOpen(key, on) {
@@ -96,6 +113,9 @@ const Dsp = {
     try { localStorage.setItem('miku.dsp.open', JSON.stringify([...this.open])); } catch { }
   },
   toggleOpen(key) { this.setOpen(key, !this.open.has(key)); this.render(); },
+  /** The EQ card's view: 'basic' (15 sliders) or 'adv' (every band), kept between visits. */
+  eqView() { try { return localStorage.getItem('miku.dsp.eqView') === 'adv' ? 'adv' : 'basic'; } catch { return 'basic'; } },
+  setEqView(v) { try { localStorage.setItem('miku.dsp.eqView', v); } catch { } this.geqUndo = null; },
   /** This computer drew the entrance too slowly once (no GPU, a weak CPU): the panel keeps still from then on. */
   lowMotion() {
     try { if (localStorage.getItem('miku.dsp.still') === '1') return true; } catch { }
@@ -259,51 +279,72 @@ const Dsp = {
       return el;
     };
     const sw = (on, toggle, title) => h('span', { class: 'switch' + (on ? ' on' : ''), title, onclick: () => this.set(toggle, !on) });
+    // a module's sliders and switches call its own set (it sends its own settings); let go / switched, the panel is drawn again
+    const modSlide = (label, min, max, step, val, fmt, set, title) => {
+      const r = h('input', { class: 'range', type: 'range', min, max, step, value: val });
+      const v = h('span', { class: 'v num' }, fmt(val));
+      r.oninput = () => { set(+r.value); v.textContent = fmt(+r.value); };
+      r.onchange = () => this.render();
+      return h('div', { class: 'dsp-row' }, h('span', { class: 'dsp-lbl', title }, label), r, v);
+    };
+    const modSw = (on, toggle, title) => h('span', { class: 'switch' + (on ? ' on' : ''), title, onclick: () => { toggle(!on); this.render(); } });
     const group = (label, ...kids) => vi(h('div', { class: 'dsp-group' }, vi(h('div', { class: 'dsp-group-h' }, h('span', { class: 'dsp-group-n' }, label)), ci++), ...kids), ci - 1);
     const mikuCards = [];
 
-    /* ── EQ ── */
+    /* ── EQ: one card, two views of the same bands. 基礎: 15 sliders. 進階: every band, in a module's editor when one
+     * offers it (De-Asspy: channels, more filter types, solo, A/B, linear phase), else MIKU's own curve. ── */
+    const view = this.eqView();
+    const eqMod = Object.entries(MikuExt.dsp).find(([, m]) => typeof m.eq === 'function');
     const allPresets = [...BUILTIN_PRESETS.map(p => ({ name: p.name, builtin: true, preampDb: 0, bands: p.bands.map(([type, fc, gain, q]) => ({ on: true, type, fc, gain, q })) })), ...(App.settings.presets || [])];
     const chips = h('div', { class: 'chips dsp-presets' });
     allPresets.forEach(p => chips.append(h('button', { class: 'chip', 'data-name': p.name, onclick: () => this.set(c => {
-      c.bands = p.bands.map(b => ({ ...b }));
+      // 基礎 keeps its sliders: the preset's curve as slider positions
+      c.bands = view === 'basic' ? geqBands(geqFit(p.bands)) : p.bands.map(b => ({ ...b }));
       if (!c.bands.length) c.bands = defaultBands();
       c.presetName = p.name;
       if (p.preampDb) c.preampDb = p.preampDb;
-      c.eqOn = true; this.sel = 0;
+      c.eqOn = true; this.sel = 0; this.geqUndo = null;
     }, true) }, (p.builtin ? '' : '★ ') + p.name)));
     chips.append(h('button', { class: 'chip dsp-custom', disabled: true }, T('自訂')));
     this.chips = chips;
-
-    const graph = h('div', { class: 'eq-graph' }, h('canvas'));
-    graph.ondblclick = e => {
-      if (e.target !== graph && e.target.tagName !== 'CANVAS') return;
-      const r = graph.getBoundingClientRect(), W = r.width, H = r.height;
-      const fc = Math.round(20 * Math.pow(1000, (e.clientX - r.left) / W));
-      const gain = Math.round(Math.max(-15, Math.min(15, (H / 2 - (e.clientY - r.top)) / (H / 2 - 14) * 15)) * 10) / 10;
-      this.set(c => { c.bands.push({ on: true, type: 'PK', fc, gain, q: 1 }); c.presetName = ''; c.eqOn = true; this.sel = c.bands.length - 1; }, true);
-    };
-    this.graph = graph;
     this.clip = h('div', { class: 'dsp-clip' });
+    this.graph = null;
 
-    const eqKids = [chips, graph, h('div', { class: 'dsp-hint' }, T('拖曳圓點調整頻率與增益，滾輪調 Q，在曲線空白處點兩下新增頻段。')), this.clip];
-    const bandHead = h('div', { class: 'dsp-row dsp-bandbar' },
-      h('span', { class: 'dsp-lbl' }, T('頻段')),
-      seg([['one', T('逐一調整')], ['list', T('全部列出')]], this.list ? 'list' : 'one', v => { this.list = v === 'list'; this.render(); }),
+    const eqKids = [h('div', { class: 'dsp-row dsp-eqview' }, seg([['basic', T('基礎')], ['adv', T('進階')]], view, v => { this.setEqView(v); this.render(); }),
+      h('span', { class: 'muted dsp-eqview-t' }, view === 'basic' ? T('15 段推桿，上下推就好') : eqMod ? T('每一段都能細調：類型、聲道、斜率、單獨聽、A/B') : T('每一段的類型、頻率、增益、Q'))), chips];
+    const actions = (...extra) => h('div', { class: 'dsp-row dsp-actions' },
+      h('button', { class: 'btn small', html: icon('check') + T('儲存預設'), onclick: () => this.savePreset() }), ...extra,
       h('span', { class: 'grow' }),
-      h('button', { class: 'btn small', html: icon('plus') + T('新增頻段'), onclick: () => this.set(c => { c.bands.push({ on: true, type: 'PK', fc: 1000, gain: 0, q: 1 }); c.presetName = ''; c.eqOn = true; this.sel = c.bands.length - 1; }, true) }));
-    eqKids.push(bandHead);
-    if (!cfg.bands.length) eqKids.push(h('div', { class: 'dsp-hint' }, T('沒有頻段。按「新增頻段」或選一個預設。')));
-    else if (this.list) eqKids.push(this.bandTable());
-    else eqKids.push(this.bandEditor());
-    eqKids.push(h('div', { class: 'dsp-row dsp-actions' },
-      h('button', { class: 'btn small', html: icon('check') + T('儲存預設'), onclick: () => this.savePreset() }),
-      h('button', { class: 'btn small ghost', html: icon('import') + T('匯入 / 匯出文字'), title: T('Equalizer APO / AutoEq 格式'), onclick: () => this.importText() }),
-      h('span', { class: 'grow' }),
-      h('button', { class: 'btn small ghost', onclick: () => this.set(c => { c.bands = defaultBands(); c.presetName = ''; c.preampDb = 0; this.sel = 0; }) }, T('重設'))));
+      h('button', { class: 'btn small ghost', onclick: () => this.set(c => { c.bands = view === 'basic' ? geqBands([]) : defaultBands(); c.presetName = ''; c.preampDb = 0; this.sel = 0; this.geqUndo = null; }) }, view === 'basic' ? T('全部歸零') : T('重設')));
+    const io = () => h('button', { class: 'btn small ghost', html: icon('import') + T('匯入 / 匯出文字'), title: T('Equalizer APO / AutoEq 格式'), onclick: () => this.importText() });
+    let modEq = null;
+    if (view === 'adv' && eqMod) try { modEq = eqMod[1].eq({ v: this.v, T, cfg, push: () => this.push(), edited: () => this.edited(), render: () => this.render(), sw: modSw, slide: modSlide, live }); } catch (e) { console.error('[ext] dsp eq', eqMod[0], e); }
+    if (view === 'basic') eqKids.push(this.graphicEq(), this.clip, actions());
+    else if (modEq) eqKids.push(modEq, this.clip, actions(io()));
+    else {
+      const graph = h('div', { class: 'eq-graph' }, h('canvas'));
+      graph.ondblclick = e => {
+        if (e.target !== graph && e.target.tagName !== 'CANVAS') return;
+        const r = graph.getBoundingClientRect(), W = r.width, H = r.height;
+        const fc = Math.round(20 * Math.pow(1000, (e.clientX - r.left) / W));
+        const gain = Math.round(Math.max(-15, Math.min(15, (H / 2 - (e.clientY - r.top)) / (H / 2 - 14) * 15)) * 10) / 10;
+        this.set(c => { c.bands.push({ on: true, type: 'PK', fc, gain, q: 1 }); c.presetName = ''; c.eqOn = true; this.sel = c.bands.length - 1; }, true);
+      };
+      this.graph = graph;
+      eqKids.push(graph, h('div', { class: 'dsp-hint' }, T('拖曳圓點調整頻率與增益，滾輪調 Q，在曲線空白處點兩下新增頻段。')), this.clip);
+      eqKids.push(h('div', { class: 'dsp-row dsp-bandbar' },
+        h('span', { class: 'dsp-lbl' }, T('頻段')),
+        seg([['one', T('逐一調整')], ['list', T('全部列出')]], this.list ? 'list' : 'one', v => { this.list = v === 'list'; this.render(); }),
+        h('span', { class: 'grow' }),
+        h('button', { class: 'btn small', html: icon('plus') + T('新增頻段'), onclick: () => this.set(c => { c.bands.push({ on: true, type: 'PK', fc: 1000, gain: 0, q: 1 }); c.presetName = ''; c.eqOn = true; this.sel = c.bands.length - 1; }, true) })));
+      if (!cfg.bands.length) eqKids.push(h('div', { class: 'dsp-hint' }, T('沒有頻段。按「新增頻段」或選一個預設。')));
+      else if (this.list) eqKids.push(this.bandTable());
+      else eqKids.push(this.bandEditor());
+      eqKids.push(actions(io()));
+    }
     const eqBands = cfg.bands.filter(b => b.on && !isIdentity(b));
     const bandTxt = b => ['LP', 'HP'].includes(normType(b.type)) ? `${normType(b.type)} ${fmtHz(b.fc)}` : `${fmtHz(b.fc)} ${b.gain > 0 ? '+' : ''}${+(+b.gain).toFixed(1)} dB`;
-    const eqSum = (cfg.presetName ? cfg.presetName + ' · ' : '') + eqBands.slice(0, 4).map(bandTxt).join(' · ') + (eqBands.length > 4 ? ' …' : '');
+    const eqSum = (cfg.presetName ? cfg.presetName + ' · ' : '') + (isGraphic(cfg.bands) ? T('15 段推桿') : eqBands.slice(0, 4).map(bandTxt).join(' · ') + (eqBands.length > 4 ? ' …' : ''));
     mikuCards.push(card(live && cfg.eqOn && eqBands.length > 0, T('參數等化器'), sw(!!cfg.eqOn, c => { c.eqOn = !c.eqOn; }, T('啟用 EQ')), ...eqKids,
       { key: 'eq', summary: eqSum, idle: cfg.eqOn && !eqBands.length ? T('所有頻段都是 0 dB，聲音和原本一樣。') : '' }));
 
@@ -392,15 +433,7 @@ const Dsp = {
      * the limiter; the processing order line above says so. ── */
     const mods = Object.entries(MikuExt.dsp);
     if (mods.length) {
-      // a module's sliders call its own set (it sends its own settings); let go, the panel is drawn again
-      const mslide = (label, min, max, step, val, fmt, set, title) => {
-        const r = h('input', { class: 'range', type: 'range', min, max, step, value: val });
-        const v = h('span', { class: 'v num' }, fmt(val));
-        r.oninput = () => { set(+r.value); v.textContent = fmt(+r.value); };
-        r.onchange = () => this.render();
-        return h('div', { class: 'dsp-row' }, h('span', { class: 'dsp-lbl', title }, label), r, v);
-      };
-      const msw = (on, toggle, title) => h('span', { class: 'switch' + (on ? ' on' : ''), title, onclick: () => { toggle(!on); this.render(); } });
+      const mslide = modSlide, msw = modSw;
       // the group's head: its name, a note (its delay), its own master switch
       const ghead = (label, note, swEl) => vi(h('div', { class: 'dsp-group-h' }, h('span', { class: 'dsp-group-n' }, label), note ? h('small', { class: 'muted' }, note) : null, h('span', { class: 'grow' }), swEl || null), ci++);
       for (const [id, m] of mods) {
@@ -421,6 +454,88 @@ const Dsp = {
     this.markPreset();
     body.scrollTop = top;
     requestAnimationFrame(() => this.drawGraph());
+  },
+
+  /**
+   * 基礎: 15 sliders (drag, click, wheel, arrow keys; a double-click puts one back at 0) over the curve they make. Bands
+   * that are not 15 such sliders (set in 進階, or an older preset) are shown as the closest slider positions; the first
+   * slider moved turns them into the 15 bands, with a way back (復原).
+   */
+  graphicEq() {
+    const cfg = this.cfg, graphic = isGraphic(cfg.bands);
+    const custom = !graphic && cfg.bands.some(b => b.on && !isIdentity(b));
+    const gains = graphic ? cfg.bands.map(b => +b.gain || 0) : geqFit(cfg.bands);
+    const pct = v => (GEQ_MAX - v) / (2 * GEQ_MAX) * 100;
+    const fmt = v => (v > 0 ? '+' : '') + (+v).toFixed(1).replace(/\.0$/, '');
+    const lbl = f => f >= 1000 ? f / 1000 + 'k' : String(f);
+    const box = h('div', { class: 'geq' + (cfg.eqOn ? '' : ' off') });
+    // the curve the sliders make, behind them (the slider centres are 2/3 octave apart: x by log frequency)
+    const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), path = document.createElementNS(NS, 'path'), zero = document.createElementNS(NS, 'path');
+    svg.setAttribute('viewBox', '0 0 150 100'); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('class', 'geq-curve'); svg.setAttribute('aria-hidden', 'true');
+    zero.setAttribute('d', 'M0 50H150'); zero.setAttribute('class', 'geq-zero-l');
+    svg.append(zero, path);
+    const drawCurve = () => {
+      const bands = isGraphic(cfg.bands) ? cfg.bands : geqBands(gains), L = Math.log(GEQ[14] / GEQ[0]);
+      let d = '';
+      for (let k = 0; k <= 60; k++) {
+        const x = k / 60 * 150, f = GEQ[0] * Math.exp(((x / 10) - 0.5) / 14 * L);
+        d += (k ? 'L' : 'M') + x.toFixed(1) + ' ' + pct(Math.max(-GEQ_MAX, Math.min(GEQ_MAX, curveDb(bands, f)))).toFixed(1);
+      }
+      path.setAttribute('d', d);
+    };
+    let converted = false;
+    const own = () => {   // the sliders become the bands (once)
+      if (isGraphic(cfg.bands)) return;
+      this.geqUndo = { bands: JSON.parse(JSON.stringify(cfg.bands)), presetName: cfg.presetName || '' };
+      cfg.bands = geqBands(gains); converted = true;
+    };
+    const done = () => {
+      if (!cfg.eqOn) { cfg.eqOn = true; cfg.enabled = true; this.push(); converted = true; }
+      if (converted) this.render(); else this.markPreset();
+    };
+    const cols = h('div', { class: 'geq-cols' });
+    GEQ.forEach((f, i) => {
+      const val = h('span', { class: 'geq-v num' }), fill = h('b', { class: 'geq-fill' }), thumb = h('i', { class: 'geq-thumb' });
+      const track = h('div', { class: 'geq-track', tabindex: 0, role: 'slider', 'aria-label': fmtHz(f), 'aria-valuemin': -GEQ_MAX, 'aria-valuemax': GEQ_MAX }, h('span', { class: 'geq-mid' }), fill, thumb);
+      // moved by transforms only (no layout while dragging): the thumb from the middle, the bar scaled from the middle
+      const place = v => {
+        thumb.style.transform = `translate(-50%, -50%) translateY(${(-v / GEQ_MAX * 70).toFixed(2)}px)`;
+        fill.style.transform = `scaleY(${(Math.abs(v) / GEQ_MAX).toFixed(4)})`;
+        fill.classList.toggle('cut', v < 0);
+        setText(val, Math.abs(v) < 0.05 ? '0' : fmt(v)); track.setAttribute('aria-valuenow', v);
+      };
+      const setV = v => {
+        v = Math.round(Math.max(-GEQ_MAX, Math.min(GEQ_MAX, v)) * 2) / 2 || 0;
+        if (v === gains[i] && isGraphic(cfg.bands)) return;
+        own(); gains[i] = v; cfg.bands[i].gain = v; place(v); drawCurve();
+        cfg.presetName = ''; this.push(); this.graphSoon();   // (the preset chips follow when let go)
+      };
+      track.onpointerdown = e => {
+        e.preventDefault(); track.focus(); track.setPointerCapture(e.pointerId); track.classList.add('drag');
+        const r = track.getBoundingClientRect();
+        const mv = ev => setV(GEQ_MAX - (ev.clientY - r.top) / r.height * 2 * GEQ_MAX);
+        mv(e);
+        track.onpointermove = mv;
+        track.onpointerup = track.onpointercancel = () => { track.onpointermove = track.onpointerup = track.onpointercancel = null; track.classList.remove('drag'); done(); };
+      };
+      track.ondblclick = () => { setV(0); done(); };
+      track.onwheel = e => { e.preventDefault(); setV(gains[i] + (e.deltaY < 0 ? 0.5 : -0.5)); clearTimeout(this.geqT); this.geqT = setTimeout(done, 400); };
+      track.onkeydown = e => {
+        const d = { ArrowUp: 0.5, ArrowRight: 0.5, ArrowDown: -0.5, ArrowLeft: -0.5, PageUp: 3, PageDown: -3 }[e.key];
+        if (d == null && e.key !== 'Home' && e.key !== '0') return;
+        e.preventDefault(); setV(d == null ? 0 : gains[i] + d); done();
+      };
+      place(gains[i]);
+      cols.append(h('div', { class: 'geq-col' }, val, track, h('span', { class: 'geq-f num' }, lbl(f))));
+    });
+    drawCurve();
+    box.append(h('div', { class: 'geq-plot' }, svg, h('div', { class: 'geq-scale num', 'aria-hidden': 'true' }, h('span', null, '+12'), h('span', null, '0'), h('span', null, '−12')), cols));
+    const kids = [box];
+    if (this.geqUndo) kids.push(h('div', { class: 'dsp-row geq-note' }, h('span', { class: 'dsp-hint grow', style: { margin: 0 } }, T('已換成 15 段推桿。')),
+      h('button', { class: 'btn small ghost', onclick: () => { const u = this.geqUndo; this.set(c => { c.bands = u.bands; c.presetName = u.presetName; this.geqUndo = null; }); } }, T('復原'))));
+    else if (custom) kids.push(h('div', { class: 'dsp-hint' }, T('目前是進階的自訂設定，推桿顯示的是最接近的樣子；推動任一個就會換成 15 段推桿（可以復原）。')));
+    const wrap = h('div', { class: 'geq-wrap' }, ...kids);
+    return wrap;
   },
 
   /** Lights the chosen preset's chip, or 自訂 when the bands were changed by hand. */
@@ -535,7 +650,7 @@ const Dsp = {
   },
   drawGraph() {
     const g = this.graph;
-    if (!g || !g.isConnected) return;
+    if (!g || !g.isConnected) return this.markClip(eqMaxDb(this.cfg));
     const cv = g.querySelector('canvas'), dpr = devicePixelRatio || 1;
     const W = g.clientWidth, H = g.clientHeight;
     if (!W || !H) return;
@@ -617,9 +732,13 @@ const Dsp = {
       hd.style.left = x + 'px'; hd.style.top = yy + 'px';
       hd.title = T`${b.type} ${Math.round(b.fc)} Hz ${b.gain.toFixed(1)} dB Q ${b.q.toFixed(2)}（滾輪調整 Q）`;
     });
-    // too much boost for the preamp: said under the curve, not drawn over it
+    this.markClip(maxDb);
+  },
+  /** Too much boost for the preamp: said under the curve, not drawn over it. */
+  markClip(maxDb) {
+    const cfg = this.cfg;
     const clip = maxDb > 0.05 && !cfg.autoPreamp && (cfg.preampDb || 0) > -maxDb + 0.05;
-    if (this.clip) {
+    if (this.clip && this.clip.isConnected) {
       // Daphne never lets its EQ clip: a manual preamp only goes lower than its automatic one (stages.cpp make_peq_params)
       const daphne = (App.settings.audioCore || 'miku') === 'daphne';
       setText(this.clip, !clip ? '' : daphne ? T`最大增益 +${maxDb.toFixed(1)} dB：Daphne 核心一定防削波，會自動再降到 −${maxDb.toFixed(1)} dB（手動只能設得更低）`
