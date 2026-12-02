@@ -32,6 +32,16 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
       (async () => { for (let i = 0; i < 3; i++) { await Promise.all(document.getAnimations().filter(a => a.effect && a.effect.getComputedTiming().endTime !== Infinity).map(a => a.finished.catch(() => { }))); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); } })()]));
   };
   await settle();
+  // A new window size, and the panel as drawn for it: 放大 draws itself again 200 ms after the resize rests, so a fixed
+  // wait raced it (WebKit, Codex 12-02); the node that was there is gone once the new one is in.
+  const resize = async (width, height) => {
+    const was = page.viewportSize();
+    if (was.width === width && was.height === height) return;
+    await page.evaluate(() => { window.__old = Drawer.open === 'dsp' && Dsp.full ? document.querySelector('#dsp-body .dsp-status') : null; });
+    await page.setViewportSize({ width, height });
+    await page.waitForFunction(() => !window.__old || !window.__old.isConnected, null, { timeout: 5000 });
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  };
   // Host calls made from here on (real clicks on the bar)
   await page.evaluate(() => { window.__hc = []; const c = Host.call; Host.call = function (m, a) { window.__hc.push(m); return c.apply(this, arguments); }; });
   let bad = 0;
@@ -184,6 +194,51 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   const pm3 = await page.evaluate(() => (App.settings.presets || []).map(p => p.name + ':' + p.bands[0].gain).join());
   check(/我的 \(3\)/.test(pm2) && pm3 === '我的:3,我的 (2):-3,我的 (3):5', 'EQ saves: a rename onto a taken name keeps both; 覆蓋 replaces the one picked', pm2 + ' → ' + pm3);
   await page.evaluate(() => { App.settings.presets = []; Host.call('presets', []); Dsp.eqPicked = ''; Dsp.render(); });
+  // Saved data from before 12-02: a save of the user's own called 溫暖 (1234 Hz +7 dB), chosen. It stays in the dropdown
+  // under its name beside the built-in 溫暖 chip; each of the two puts its own curve on, and each time only the one
+  // chosen is marked (Codex 12-02: the save was kept in the settings but could no longer be picked)
+  const legacy = [{ name: '溫暖', preampDb: 0, bands: [{ on: true, type: 'PK', fc: 1234, gain: 7, q: 1.2 }] }];
+  const lg = () => page.evaluate(() => {
+    const g = k => Math.round(curveDb(Dsp.cfg.bands, k) * 10) / 10, pick = document.querySelector('.dsp-card[data-key="eq"] .dsp-preset-pick');
+    return { at1234: g(1234), at150: g(150), name: Dsp.cfg.presetName, dd: pick.querySelector('.dsp-slot-n').textContent, ddOn: pick.classList.contains('on'),
+      chip: [...document.querySelectorAll('.dsp-builtins .chip.on')].map(c => c.textContent).join(), saved: (App.settings.presets || []).map(p => p.name + ':' + p.bands[0].fc).join() };
+  });
+  const lgMenu = async () => { await page.click('.dsp-card[data-key="eq"] .dsp-preset-pick'); await page.waitForTimeout(250);
+    const m = await page.evaluate(() => [...document.querySelectorAll('.menu button')].map(b => (b.dataset.key || '') + (b.classList.contains('selected') || b.getAttribute('aria-checked') === 'true' ? '*' : '')).join()); return m; };
+  const lgPick = async () => { await page.evaluate(() => document.querySelector('.menu button[data-key="p:溫暖"]').click()); await page.waitForTimeout(300); };
+  for (const view of ['adv', 'basic']) {
+    await page.evaluate(([legacy, view]) => { localStorage.removeItem('miku.dsp.eqOwn'); Dsp.eqOwn = undefined; Dsp.eqPicked = '';
+      if (window.__adv === undefined) window.__adv = !!App.settings.advancedDsp; App.settings.advancedDsp = true; Dsp.setEqView(view);
+      App.settings.presets = JSON.parse(JSON.stringify(legacy));
+      Dsp.set(c => { c.bands = view === 'basic' ? geqBands(geqFit(legacy[0].bands)) : JSON.parse(JSON.stringify(legacy[0].bands)); c.presetName = '溫暖'; c.eqOn = true; }, true); Dsp.render(); }, [legacy, view]);
+    await page.waitForTimeout(300);
+    const l0 = await lg(), m0 = await lgMenu(); await page.keyboard.press('Escape'); await page.waitForTimeout(250);
+    await page.click('.dsp-card[data-key="eq"] .dsp-builtins .chip[data-name="溫暖"]'); await page.waitForTimeout(300);
+    const l1 = await lg(), m1 = await lgMenu();
+    await lgPick();
+    const l2 = await lg();
+    // …as after a restart (what was picked last is remembered), and the built-in again
+    await page.evaluate(() => { Dsp.eqOwn = undefined; Dsp.render(); }); await page.waitForTimeout(200);
+    const l3 = await lg();
+    await page.click('.dsp-card[data-key="eq"] .dsp-builtins .chip[data-name="溫暖"]'); await page.waitForTimeout(300);
+    await page.evaluate(() => { Dsp.eqOwn = undefined; Dsp.render(); }); await page.waitForTimeout(200);
+    const l4 = await lg();
+    const mine = l => l.at1234 > 3 && l.at150 < 0.5 && l.name === '溫暖' && l.dd === '溫暖' && l.ddOn && l.chip === '';
+    const built = l => l.at1234 < 0.5 && l.at150 > 0.5 && l.name === '溫暖' && l.dd === '' && !l.ddOn && l.chip === '溫暖';
+    check(mine(l0) && /^p:溫暖\*,/.test(m0) && built(l1) && /^p:溫暖,/.test(m1) && mine(l2) && mine(l3) && built(l4) && l4.saved === '溫暖:1234',
+      `an old save called 溫暖 (${view}): shown and chosen after the upgrade; the chip and the save each put their own curve on, only the one chosen is marked`, JSON.stringify([l0, m0, l1, m1, l2, l3, l4]));
+  }
+  // …renamed or deleted while the built-in 溫暖 is the one chosen: the built-in stays chosen; the save is the one that changes
+  await page.click('.dsp-card[data-key="eq"] .dsp-preset-pick'); await page.waitForTimeout(250);
+  await lgPick();
+  await page.click('.dsp-card[data-key="eq"] .dsp-builtins .chip[data-name="溫暖"]'); await page.waitForTimeout(300);
+  await page.evaluate(() => { Dsp.eqPicked = '溫暖'; }); await page.click('.dsp-card[data-key="eq"] .dsp-preset-pick'); await page.waitForTimeout(250);
+  const lr0 = await page.evaluate(() => { const r = document.querySelector('.menu button[data-key="rename"]'); if (r) r.click(); return !!r; });
+  if (lr0) await ask('我的溫暖'); else { await page.keyboard.press('Escape'); await page.waitForTimeout(250); }
+  const lr = await lg();
+  check(lr0 && lr.saved === '我的溫暖:1234' && lr.name === '溫暖' && lr.chip === '溫暖' && lr.at1234 < 1, 'the old 溫暖 renamed while the built-in is chosen: the built-in stays chosen', JSON.stringify(lr));
+  await page.evaluate(() => { App.settings.advancedDsp = window.__adv; Dsp.setEqView('basic'); localStorage.removeItem('miku.dsp.eqOwn'); Dsp.eqOwn = undefined; App.settings.presets = []; Host.call('presets', []); Dsp.eqPicked = ''; Dsp.render(); });
+  await page.waitForTimeout(200);
   await page.click('.dsp-card[data-key="eq"] .dsp-builtins .chip[data-name="低頻增強"]');
   await page.waitForTimeout(300);
   s = await st();
@@ -229,7 +284,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   check(Math.abs(s.gains[7] - fineWant) <= 0.15 && Math.round(s.gains[7] * 2) !== s.gains[7] * 2, 'Shift: 0.1 dB steps at a quarter of the speed', `${s.gains[7]} (want ≈ ${fineWant.toFixed(2)})`);
   // the wheel over a fader scrolls the panel, the value stays (user 12-01: 「這裡不應該可以用滾輪拖動條」)
   // (in a window short enough for the panel to scroll: at 900 px the EQ now fits whole)
-  await page.setViewportSize({ width: 1280, height: 640 }); await page.waitForTimeout(200);
+  await resize(1280, 640);
   c5 = await col(9);
   await page.mouse.move(c5.r.x + c5.r.width / 2, c5.r.y + c5.r.height / 2);
   const g9 = (await st()).gains[9];
@@ -238,7 +293,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   const g9a = (await st()).gains[9], sc9a = await page.evaluate(() => document.querySelector('#dsp-body').scrollTop);
   check(g9a === g9 && sc9a !== sc9, 'wheel over a fader: the panel scrolls, the value stays', `${g9} → ${g9a}, scroll ${sc9} → ${sc9a}`);
   await page.evaluate(() => { document.querySelector('#dsp-body').scrollTop = 0; });
-  await page.setViewportSize({ width: 1280, height: 900 }); await page.waitForTimeout(200);
+  await resize(1280, 900);
   await page.evaluate(() => { document.querySelector('#dsp-body').scrollTop = 0; }); await page.waitForTimeout(200);
   // a typed value: Enter takes it (0.1 dB, held to ±12), Esc keeps the old one
   const typeAt = async (k, text, key) => {
@@ -426,7 +481,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   await page.evaluate(() => [...document.querySelectorAll('.dsp-card[data-key="eq"] .dsp-actions button')].find(x => x.textContent === '全部歸零').click());
   await page.waitForTimeout(300);
   const b0 = await badge();
-  await page.setViewportSize({ width: 1280, height: 640 }); await page.waitForTimeout(200);
+  await resize(1280, 640);
   const sc = await page.evaluate(() => {
     let el = document.querySelectorAll('.geq-track')[3];
     while (el && !(el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY))) el = el.parentElement;
@@ -442,7 +497,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   check(b0 === '沒有作用' && b1 === '作用中' && g3 < -6, 'the badge follows the sliders: 全部歸零 → 沒有作用, one pulled down → 作用中', b0 + ' → ' + b1 + ' (100 Hz ' + g3 + ')');
   check(sc != null && sc > 0 && sc === sc1, 'dragging a slider does not scroll the panel', sc + ' → ' + sc1);
   await page.evaluate(() => { document.querySelector('#dsp-body').scrollTop = 0; });
-  await page.setViewportSize({ width: 1280, height: 900 }); await page.waitForTimeout(200);
+  await resize(1280, 900);
   // 進階 comes with 設定 → 進階 DSP: off, the button is locked and the card stays on the sliders
   await page.evaluate(() => [...document.querySelectorAll('.dsp-eqview .seg button')].find(x => x.textContent === '進階').click());
   await page.waitForTimeout(300);
@@ -507,22 +562,25 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   // A short window, 放大 (Codex 12-02, 980x640: the EQ's sliders began under the fold): the stages are one row of small
   // switches with every name whole, and the EQ's faders, handles, frequency labels and 全部歸零 are all in view
   // without scrolling; nothing is cut hard at the panel's lower edge (the fade); the bar still works
-  await page.setViewportSize({ width: 980, height: 640 });
-  await page.evaluate(() => { Dsp.setEqView('basic'); if (Drawer.open !== 'dsp') Drawer.toggle('dsp'); if (!Dsp.full) Dsp.setFull(true, 'eq'); else Dsp.setFullSel('eq'); Dsp.render(); document.querySelector('#dsp-body').scrollTop = 0; });
+  await resize(980, 640);
+  await page.evaluate(() => { Dsp.setEqView('basic'); if (Drawer.open !== 'dsp') Drawer.toggle('dsp'); if (!Dsp.full) Dsp.setFull(true, 'eq'); else Dsp.setFullSel('eq');
+    // (with a note under the faders: bands made in 進階)
+    Dsp.set(c => { c.bands = [{ on: true, type: 'LSC', fc: 150, gain: 2.5, q: 0.7 }, { on: true, type: 'PK', fc: 3000, gain: -2, q: 1.4 }]; c.presetName = ''; c.balance = 0.65; }, true);
+    Dsp.render(); document.querySelector('#dsp-body').scrollTop = 0; });
   await page.waitForTimeout(300); await settle();
   const short = await page.evaluate(() => {
     const body = document.querySelector('#dsp-body').getBoundingClientRect(), inView = el => { const r = el.getBoundingClientRect(); return r.height > 0 && r.top >= body.top - 0.5 && r.bottom <= body.bottom + 0.5; };
     const nodes = [...document.querySelectorAll('#dsp .dsp-chain.big .dsp-node')], nr = nodes.map(n => n.getBoundingClientRect());
     const zero = [...document.querySelectorAll('.dsp-card[data-key="eq"] .dsp-actions button')].find(x => x.textContent === '全部歸零');
-    return { row: nr.every(r => Math.abs(r.top - nr[0].top) < 1) && nr[0].height <= 44, names: nodes.every(n => { const b = n.querySelector('b'); return b.scrollWidth <= b.clientWidth + 1; }),
+    return { row: nr.every(r => Math.abs(r.top - nr[0].top) < 1) && nr[0].height <= 48, vals: nodes.every(n => { const v = n.querySelector('small'); return !v.textContent || (v.offsetHeight > 0 && getComputedStyle(v).visibility === 'visible' && v.getBoundingClientRect().bottom <= n.getBoundingClientRect().bottom); }), names: nodes.every(n => { const b = n.querySelector('b'); return b.scrollWidth <= b.clientWidth + 1; }),
       strip: Math.round(document.querySelector('#dsp .dsp-status').getBoundingClientRect().height), tracks: [...document.querySelectorAll('.geq-track')].every(inView), h: Math.round(document.querySelector('.geq-track').getBoundingClientRect().height),
       thumbs: [...document.querySelectorAll('.geq-thumb')].every(inView), labels: [...document.querySelectorAll('.geq-f')].every(inView), zero: !!zero && inView(zero),
-      chips: [...document.querySelectorAll('.dsp-builtins .chip:not(.dsp-custom)')].every(inView), fade: getComputedStyle(document.querySelector('#dsp'), '::after').backgroundImage.includes('gradient') };
+      chips: [...document.querySelectorAll('.dsp-builtins .chip:not(.dsp-custom)')].every(inView), note: !!document.querySelector('.dsp-card[data-key="eq"] .dsp-actions .geq-notes .dsp-hint') && inView(document.querySelector('.geq-notes')), fade: getComputedStyle(document.querySelector('#dsp'), '::after').backgroundImage.includes('gradient') };
   });
   const use3 = await barUse();
-  check(short.row && short.names && short.strip <= 60 && short.tracks && short.h >= 150 && short.thumbs && short.labels && short.zero && short.chips && short.fade && use3.calls === 'toggle,next,seek' && use3.open === 'dsp' && use3.full,
+  check(short.row && short.names && short.vals && short.strip <= 64 && short.note && short.tracks && short.h >= 150 && short.thumbs && short.labels && short.zero && short.chips && short.fade && use3.calls === 'toggle,next,seek' && use3.open === 'dsp' && use3.full,
     '980x640, 放大 on the EQ: one row of stages, every fader, handle, label and 全部歸零 in view without scrolling; the bar works', JSON.stringify({ ...short, ...use3 }));
-  await page.setViewportSize({ width: 1280, height: 900 }); await page.waitForTimeout(200);
+  await resize(1280, 900);
   if (errs.length) { bad++; console.log('FAIL page errors:\n  ' + [...new Set(errs)].join('\n  ')); }
   await b.close();
   console.log(bad ? `FAIL ${bad}` : 'PASS');

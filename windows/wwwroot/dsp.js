@@ -700,7 +700,7 @@ const Dsp = {
       // 基礎 keeps its sliders: the preset's curve as slider positions
       c.bands = view === 'basic' ? geqBands(geqFit(p.bands)) : p.bands.map(b => ({ ...b }));
       if (!c.bands.length) c.bands = defaultBands();
-      c.presetName = p.name; this.eqPicked = p.name;
+      c.presetName = p.name; this.eqPicked = p.name; this.setOwn(p.builtin ? '' : p.name);
       if (p.preampDb) c.preampDb = p.preampDb;
       c.eqOn = true; this.sel = 0; this.eqUndo = null;
       // a module's bands saved with the preset (a preset without them: none; its other choices stay as they are)
@@ -709,7 +709,9 @@ const Dsp = {
     const pbtn = h('button', { class: 'dsp-slot-pick dsp-preset-pick', 'aria-haspopup': 'menu', title: T('你存的 EQ：換過去、新增、覆蓋、改名、刪除') },
       h('span', { class: 'dsp-slot-k' }, T('存檔')), h('span', { class: 'dsp-slot-n' }), h('span', { class: 'dsp-slot-dd', html: icon('down') }));
     pbtn.onclick = () => {
-      const cur = this.cfg.presetName || '', mine = (App.settings.presets || []).filter(p => !BUILTIN_PRESETS.some(b => b.name === p.name));
+      // (every save the user made, one named like a built-in too: MIKU before 12-02 let a save be called 溫暖, and it
+      // stays under that name; which of the two is chosen: isOwn)
+      const mine = App.settings.presets || [], cur = this.isOwn(this.cfg.presetName || '') ? this.cfg.presetName : '';
       const items = mine.map(p => ({ label: p.name, icon: 'check', selected: p.name === cur, key: 'p:' + p.name, run: () => usePreset(p) }));
       if (items.length) items.push('-');
       items.push({ label: T('新增存檔…'), icon: 'plus', key: 'new', run: () => setTimeout(() => this.savePreset(pbtn), 180) });
@@ -749,7 +751,8 @@ const Dsp = {
     const io = () => h('button', { class: 'btn small ghost', html: icon('import') + T('匯入 / 匯出文字'), title: T('Equalizer APO / AutoEq 格式'), onclick: () => this.importText() });
     let modEq = null;
     if (view === 'adv' && eqMod) try { modEq = eqMod[1].eq({ v: this.v, T, cfg, push: () => this.push(), edited: () => this.edited(), render: () => this.render(), sw: modSw, slide: modSlide, live }); } catch (e) { console.error('[ext] dsp eq', eqMod[0], e); }
-    if (view === 'basic') eqKids.push(this.graphicEq(), this.clip, actions());
+    // (基礎: the notes under the faders share the row of 全部歸零, so the button stays in view in a short window)
+    if (view === 'basic') { const g = this.graphicEq(); eqKids.push(g, this.clip, actions(...(this.geqNotes.length ? [h('div', { class: 'geq-notes' }, ...this.geqNotes)] : []))); }
     else if (modEq) eqKids.push(modEq, this.shiftRow(), this.clip, actions(io()), ...[this.undoRow()].filter(Boolean));
     else {
       const graph = h('div', { class: 'eq-graph' }, h('canvas'));
@@ -1043,13 +1046,13 @@ const Dsp = {
     box.append(h('div', { class: 'geq-row' },
       h('div', { class: 'geq-plot' }, svg, h('div', { class: 'geq-scale num', 'aria-hidden': 'true' }, h('span', null, '+12'), h('span', null, '0'), h('span', null, '−12')), cols),
       this.geqAll(gains, setters, () => { drawCurve(); this.push(); this.graphSoon(); }, done)));
-    const kids = [box];
+    const kids = [box], notes = this.geqNotes = [];
     if (this.eqUndo) kids.push(this.undoRow());
-    else if (custom) kids.push(h('div', { class: 'dsp-hint' }, T('目前是進階的自訂設定，推桿顯示的是最接近的樣子；推動任一個就會換成 15 段推桿（可以復原）。')));
+    else if (custom) notes.push(h('div', { class: 'dsp-hint' }, T('目前是進階的自訂設定，推桿顯示的是最接近的樣子；推動任一個就會換成 15 段推桿（可以復原）。')));
     // bands only 進階 shows (one channel, M / S, notch…) play on with the sliders: say so
     let more = 0;
     for (const [id, m] of this.eqExts()) { const st = this.extState(id, m); more += (st && st.bands || []).filter(b => b.on !== false).length; }
-    if (more) kids.push(h('div', { class: 'dsp-hint geq-more' }, T`另外還有 ${more} 段進階頻段（分聲道、陷波等）也在作用，要到「進階」調整；「全部歸零」會一起清掉。`));
+    if (more) notes.push(h('div', { class: 'dsp-hint geq-more' }, T`另外還有 ${more} 段進階頻段（分聲道、陷波等）也在作用，要到「進階」調整；「全部歸零」會一起清掉。`));
     const wrap = h('div', { class: 'geq-wrap' }, ...kids);
     return wrap;
   },
@@ -1129,19 +1132,38 @@ const Dsp = {
    * changed by hand); neither: the 自訂 chip. */
   markPreset() {
     if (!this.chips || !this.chips.isConnected) return;
-    const n = this.cfg.presetName || '', mine = (App.settings.presets || []).filter(x => !BUILTIN_PRESETS.some(b => b.name === x.name));
+    const n = this.cfg.presetName || '', mine = App.settings.presets || [];
     const p = this.chips.querySelector('.dsp-slot-pick'), t = p.querySelector('.dsp-slot-n');
-    const own = mine.some(x => x.name === n);
+    const own = this.isOwn(n);
     if (own) this.eqPicked = n; else if (n) this.eqPicked = '';
     const was = !n && this.eqPicked && mine.some(x => x.name === this.eqPicked) ? this.eqPicked : '';
     t.textContent = own ? n : was ? T`${was}（已修改）` : '';
     p.classList.toggle('on', own);
     let hit = false;
     if (this.builtins) {
-      for (const c of this.builtins.children) { const on = !!n && c.dataset.name === n; hit = hit || on; c.classList.toggle('on', on); }
+      for (const c of this.builtins.children) { const on = !!n && !own && c.dataset.name === n; hit = hit || on; c.classList.toggle('on', on); }
       this.builtins.lastChild.classList.toggle('on', !hit && !own);
     }
   },
+  /** Whether the chosen preset `name` is the user's own save. A save made before 12-02 can carry a built-in's name
+   * (溫暖) and stays under it, and the settings keep the name alone. What plays tells the two apart when it is one's
+   * curve and not the other's (as chosen in 進階, or as 基礎's sliders); when that cannot tell: the one last picked here
+   * (setOwn), and with no pick yet (an upgrade) the user's own. */
+  isOwn(name) {
+    const mine = name && (App.settings.presets || []).find(x => x.name === name);
+    if (!mine) return false;
+    const b = BUILTIN_PRESETS.find(x => x.name === name);
+    if (!b) return true;
+    const live = l => (l || []).filter(x => x.on !== false && !isIdentity(x)), cur = live(this.cfg.bands);
+    const same = (x, y) => x.length === y.length && x.every((v, k) => normType(v.type) === normType(y[k].type) && Math.abs(v.fc - y[k].fc) < 0.5 && Math.abs(v.gain - y[k].gain) < 0.05 && Math.abs((v.q || 0.707) - (y[k].q || 0.707)) < 0.005);
+    const is = bands => same(cur, live(bands)) || same(cur, live(geqBands(geqFit(bands || []))));
+    const u = is(mine.bands), i = is(b.bands.map(([type, fc, gain, q]) => ({ on: true, type, fc, gain, q })));
+    if (u !== i) return u;
+    let own = this.eqOwn;
+    if (own === undefined) { try { own = localStorage.getItem('miku.dsp.eqOwn'); } catch { own = null; } }
+    return own == null || own === name;
+  },
+  setOwn(name) { this.eqOwn = name; try { localStorage.setItem('miku.dsp.eqOwn', name); } catch { } },
 
   /** The chosen band, with large controls: type, frequency, gain, Q, on, delete. */
   bandEditor() {
@@ -1319,7 +1341,7 @@ const Dsp = {
     for (const [id, m] of this.eqExts()) { const st = this.extState(id, m); if (st != null) (p.ext = p.ext || {})[id] = st; }
     if (at >= 0) list[at] = p; else list.push(p);   // (one saved again keeps its place)
     App.settings.presets = list;
-    this.cfg.presetName = name;
+    this.cfg.presetName = name; this.setOwn(name);
     Host.call('presets', list);
     this.push(); this.render();
     toast(said || T('已儲存預設「') + name + T('」'));
@@ -1336,7 +1358,7 @@ const Dsp = {
         const l = App.settings.presets || [], x = l.find(y => y.name === name);
         if (!x) return;
         const free = this.freeName(to, this.presetNames(x));
-        if (this.cfg.presetName === name) this.cfg.presetName = free;
+        if (this.isOwn(name) && this.cfg.presetName === name) { this.cfg.presetName = free; this.setOwn(free); }
         if (this.eqPicked === name) this.eqPicked = free;
         save(l.map(y => y === x ? { ...x, name: free } : y)); this.push();
         if (free !== to) toast(T`已經有「${to}」，改名成「${free}」`);
@@ -1344,6 +1366,7 @@ const Dsp = {
       { label: T`刪除「${name}」`, icon: 'trash', key: 'delete', run: () => {
         const l = App.settings.presets || [], i = l.findIndex(y => y.name === name);
         if (i < 0) return;
+        if (this.cfg.presetName === name && this.isOwn(name)) { this.cfg.presetName = ''; this.eqPicked = ''; }
         save(l.filter((y, k) => k !== i));
         toast(T`已刪除「${name}」（點這裡復原）`, { undo: () => { const n = [...(App.settings.presets || [])]; n.splice(Math.min(i, n.length), 0, { ...l[i], name: this.freeName(name, this.presetNames()) }); save(n); } });
       } },
