@@ -43,6 +43,9 @@
   <ItemGroup>
     <!-- MIKU_NO_EXT=1 (environment or -p:) builds MIKU alone, as the Release installer: modules ship as their own zips -->
     <MikuExtension Include="$(ExtensionsDir)\*\src\*\*.Extension.csproj" Condition="'$(MIKU_NO_EXT)' != '1'" />
+    <!-- De-Asspy (../De-Asspy, the advanced DSP) is part of MIKU: built and shipped with it, MIKU_NO_EXT=1 too, into
+         ext\prodsp\; MIKU loads it only while 設定 → 進階 DSP is on (Host/Extensions.cs) -->
+    <MikuExtension Include="$(MSBuildThisFileDirectory)..\De-Asspy\src\ProDsp\ProDsp.Extension.csproj" />
   </ItemGroup>
   <Target Name="ReportExtensions" BeforeTargets="CoreCompile">
     <Message Importance="high" Text="MIKU: extension %(MikuExtension.Filename)" Condition="'@(MikuExtension)' != ''" />

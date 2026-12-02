@@ -108,6 +108,7 @@ sealed class Updater
         if (_own != null) ids.UnionWith(_own.ModuleIds);
         var pending = PendingIds().GroupBy(p => p.Id).ToDictionary(g => g.Key, g => g.Last().Op);
         ids.UnionWith(pending.Keys);
+        ids.Remove(ExtensionManager.AdvancedDir);   // De-Asspy comes with MIKU now (設定 → 音訊 → 進階 DSP), no longer a module of its own
         return ids.Select(id => new
         {
             id,

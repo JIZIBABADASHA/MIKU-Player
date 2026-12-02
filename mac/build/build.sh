@@ -36,6 +36,22 @@ fi
 # src/<Project>/<Project>.Extension.csproj. A module that fails to pack is left out; without any, MIKU is built as before.
 # MIKU_NO_EXT=1 makes MIKU alone, as the Release installer: the modules ship as their own zips.
 rm -rf ext
+# De-Asspy (../../De-Asspy, the advanced DSP) is part of MIKU: packed into every installer, MIKU_NO_EXT=1 too; MIKU loads
+# it only while 設定 → 進階 DSP is on (main/extensions.js)
+if [ "$(uname)" = "Darwin" ]; then
+  echo "Packing De-Asspy…"
+  t=$(mktemp -d)
+  if bash ../../De-Asspy/miku/pack-mac.sh "$t"; then mkdir -p ext && cp -R "$t"/. ext/
+  elif [ "${MIKU_ALLOW_NO_PRODSP:-}" = 1 ]; then echo "⚠️  De-Asspy did not pack (see the messages above); this installer is made without the advanced DSP (MIKU_ALLOW_NO_PRODSP=1)." >&2
+  else
+    # an installer without it would drop 設定 → 進階 DSP for everyone who installs it: stop instead
+    echo "❌  De-Asspy did not pack (see the messages above). Fix that, or build without the advanced DSP on purpose with MIKU_ALLOW_NO_PRODSP=1." >&2
+    rm -rf "$t"; exit 1
+  fi
+  rm -rf "$t"
+else
+  echo "De-Asspy is built on a Mac (De-Asspy/miku/pack-mac.sh); this installer is made without the advanced DSP." >&2
+fi
 for m in ../../Extensions/*/; do
   [ "${MIKU_NO_EXT:-}" = 1 ] && { echo "MIKU_NO_EXT=1: this installer is made without extension modules."; break; }
   p="${m}miku/pack-mac.sh"

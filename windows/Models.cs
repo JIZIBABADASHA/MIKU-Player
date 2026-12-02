@@ -77,7 +77,7 @@ public sealed class CrossfeedConfig
 {
     public bool On { get; set; }
     public double Fc { get; set; } = 700;
-    public double Feed { get; set; } = 4.5;
+    public double Feed { get; set; } = 6;
 }
 
 public sealed class DspConfig
@@ -105,6 +105,8 @@ public sealed class DspConfig
     /// <summary>Delay per channel in ms (0–20), for speakers at different distances.</summary>
     public double DelayL { get; set; }
     public double DelayR { get; set; }
+    /// <summary>"Hold to hear the original": every effect off for the moment, at the processed sound's loudness. Never saved.</summary>
+    [JsonIgnore] public bool Compare { get; set; }
 }
 
 public sealed class EqPreset
@@ -112,6 +114,8 @@ public sealed class EqPreset
     public string Name { get; set; }
     public double PreampDb { get; set; }
     public List<EqBand> Bands { get; set; } = new();
+    /// <summary>The modules' parts of the EQ (De-Asspy: its own bands, linear phase), as the panel wrote them.</summary>
+    public JsonElement? Ext { get; set; }
 }
 
 public sealed class Settings
@@ -235,6 +239,9 @@ public sealed class Settings
     // DSP
     public DspConfig Dsp { get; set; } = new();
     public List<EqPreset> Presets { get; set; } = new();
+    /// <summary>The DSP panel's saves (整組存檔 and each effect's own), kept as the panel wrote them:
+    /// { all: [{ name, v }], parts: { kind: [{ name, v }] } }.</summary>
+    public JsonElement? DspSlots { get; set; }
     // Online
     public bool OnlineArt { get; set; } = true;
     public bool OnlineLyrics { get; set; } = true;
@@ -264,6 +271,13 @@ public sealed class Settings
     public Dictionary<string, Dictionary<string, JsonElement>> Ext { get; set; } = new();
     /// <summary>Check GitHub for a new MIKU and download it in the background (Host/Updater.cs; 設定 → 其他).</summary>
     public bool AutoUpdate { get; set; } = true;
+    /// <summary>
+    /// 設定 → 音訊 → 進階 DSP: De-Asspy (per-channel EQ, linear phase, IR, virtual speakers, compressor) and the EQ card's
+    /// 進階 view. Off: De-Asspy is not loaded at all. Null until chosen (then: on if De-Asspy was switched on before).
+    /// </summary>
+    public bool? AdvancedDsp { get; set; }
+    /// <summary>進階 DSP was switched by hand; until then it follows whether De-Asspy itself was switched on.</summary>
+    public bool AdvancedDspChosen { get; set; }
     // Phone remote (LAN web server)
     public bool RemoteEnabled { get; set; } = true;
     public int RemotePort { get; set; } = 8765;

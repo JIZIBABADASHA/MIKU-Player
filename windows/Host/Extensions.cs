@@ -29,6 +29,17 @@ sealed class ExtensionManager
     }
 
     readonly List<Loaded> _loaded = new();
+    Func<string, string, IExtensionHost> _hostFor;
+
+    /// <summary>
+    /// De-Asspy, the advanced DSP: part of MIKU (De-Asspy\ in the repository, ext\prodsp\ next to MIKU), loaded only while
+    /// 設定 → 進階 DSP is on, so with it off nothing of it is loaded or runs. Switched off later it stays loaded, unused.
+    /// </summary>
+    public const string AdvancedDir = "prodsp";
+    public bool Advanced { get; set; }
+    static bool IsAdvanced(string dir) => string.Equals(Path.GetFileName(dir.TrimEnd('\\', '/')), AdvancedDir, StringComparison.OrdinalIgnoreCase);
+    /// <summary>The modules in use (De-Asspy only while 進階 DSP is on).</summary>
+    IEnumerable<Loaded> Active => Advanced ? _loaded : _loaded.Where(l => !IsAdvanced(l.Dir));
 
     public bool Any => _loaded.Count > 0;
 
@@ -42,14 +53,31 @@ sealed class ExtensionManager
         _loaded.Where(l => l.Ext is IQueueContinuation).Select(l => ((IQueueContinuation)l.Ext, l.Ext.Id))
                .Cast<(IQueueContinuation, string)?>().FirstOrDefault();
 
+    /// <summary>The first module that adds a stage to the DSP chain (after the channel delay, before the volume); null when none.</summary>
+    public IDspStageProvider DspStage => Active.Select(l => l.Ext).OfType<IDspStageProvider>().FirstOrDefault();
+
     /// <summary>The playback cores the modules provide (Audio/AudioCores.cs).</summary>
     public IEnumerable<Miku.Audio.IAudioCoreProvider> Cores => _loaded.Select(l => l.Ext).OfType<Miku.Audio.IAudioCoreProvider>();
 
     /// <summary>Loads and starts every module found; <paramref name="hostFor"/> builds the host object for one.</summary>
     public void LoadAll(Func<string, string, IExtensionHost> hostFor)
     {
+        _hostFor = hostFor;
         if (!Directory.Exists(Root)) return;
         foreach (var dir in Directory.EnumerateDirectories(Root).OrderBy(d => d, StringComparer.OrdinalIgnoreCase))
+            if (Advanced || !IsAdvanced(dir)) LoadDir(dir);
+    }
+
+    /// <summary>進階 DSP switched on: De-Asspy now, if it was left out at the start.</summary>
+    public void LoadAdvanced()
+    {
+        string dir = Path.Combine(Root, AdvancedDir);
+        if (_hostFor != null && Directory.Exists(dir) && !_loaded.Any(l => IsAdvanced(l.Dir))) LoadDir(dir);
+    }
+
+    void LoadDir(string dir)
+    {
+        var hostFor = _hostFor;
         {
             foreach (var dll in Directory.EnumerateFiles(dir, "*.Extension.dll"))
             {
@@ -98,7 +126,7 @@ sealed class ExtensionManager
     }
 
     /// <summary>For the page: which modules are there and what it should load for them.</summary>
-    public object List() => _loaded.Select(l => new { id = l.Ext.Id, scripts = l.Scripts, styles = l.Styles }).ToList();
+    public object List() => Active.Select(l => new { id = l.Ext.Id, scripts = l.Scripts, styles = l.Styles }).ToList();
 
     /// <summary>ext.&lt;id&gt;.&lt;method&gt; from the page.</summary>
     public async Task<object> Rpc(string m, JsonElement a)

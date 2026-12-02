@@ -67,9 +67,15 @@ dsp-mono-M2     | mac/app/engine/dsp-worklet.js     | if \(g\.mono\)
 dsp-mono-ui-W   | windows/wwwroot/dsp.js            | cfg\.mono
 dsp-mono-ui-M   | mac/app/wwwroot/dsp.js            | cfg\.mono
 dsp-panel-status-W | windows/wwwroot/dsp.js            | dsp-status
-dsp-panel-tiles-W  | windows/wwwroot/dsp.js            | dsp-tiles
+dsp-panel-flow-W   | windows/wwwroot/dsp.js            | dsp-flow
+dsp-panel-badge-W  | windows/wwwroot/dsp.js            | dsp-badge
+dsp-panel-why-W    | windows/wwwroot/dsp.js            | dsp-why
+dsp-panel-group-W  | windows/wwwroot/dsp.js            | MIKU 基本 DSP
+dsp-panel-still-W  | windows/wwwroot/dsp.js            | miku\.dsp\.still
+dsp-panel-offfold-W | windows/wwwroot/dsp.js | if \(sw && swOn === true\) el\.addEventListener\('click', e => \{ if \(e\.target === sw\) this\.setOpen\(key, false\)
+dsp-panel-v2-ext   | De-Asspy/web/prodsp.js | ui\.v >= 2
 dsp-panel-list-W   | windows/wwwroot/dsp.js            | bandTable\(\)
-dsp-panel-ab-W     | windows/wwwroot/dsp.js            | enabled: false \}\)
+dsp-panel-ab-W     | windows/wwwroot/dsp.js            | compare: true \}\)
 dsp-fx-W           | windows/Audio/Dsp.cs              | if \(Swap\)
 dsp-fx-W2          | windows/Audio/Dsp.cs              | LoudnessBands
 dsp-fx-W3          | windows/Audio/Dsp.cs              | LimitAt
@@ -77,3 +83,205 @@ dsp-fx-M           | mac/native/audio.mm               | if \(g->limiter\)
 dsp-fx-M2          | mac/native/audio.mm               | std::swap\(l, r\)
 dsp-fx-M3          | mac/app/engine/dsp-worklet.js     | g\.width
 dsp-fx-M4          | mac/app/engine/dsp-worklet.js     | this\.limRel
+dsp-stage-W        | windows/Audio/Dsp.cs              | StageProvider
+dsp-stage-W2       | windows/Audio/Engine.cs           | c\.Dsp\.Latency
+dsp-stage-M        | mac/native/audio.mm               | configureStage\(\)
+dsp-stage-M2       | mac/app/engine/dsp-worklet.js     | st\.process\(sl, sr
+dsp-stage-M3       | mac/app/engine/engine.js          | function heard\(d\)
+dsp-stage-ui-W     | windows/wwwroot/dsp.js            | dsp-ext
+dsp-stage-ui-M     | mac/app/wwwroot/dsp.js            | dsp-ext
+dsp-stage-tail-W   | windows/Audio/Engine.cs           | long HeardFrames\(
+dsp-stage-tail-W2  | windows/Audio/Chain.cs            | _segments\.RemoveAll\(s => s\.Track == null\)
+dsp-stage-tail-M   | mac/native/audio.mm               | d->tail = stageLib\.latency
+dsp-stage-tail-M2  | mac/app/engine/engine.js          | drain: drain\.id
+dsp-stage-tail-M3  | mac/app/engine/dsp-worklet.js     | prototype\.drainStep
+dsp-stage-tail-M4  | mac/app/engine/engine.js          | async function load\(m\) \{\n  const seq = \+\+loadSeq;\n  cancelDrain\(\)
+dsp-stage-kexp-M   | mac/app/engine/engine.js          | kernelExpect: build
+dsp-stage-bp-W     | windows/Audio/Chain.cs            | bool dither = \(!Dsp\.Unchanged
+dsp-stage-bp-W2    | windows/Audio/Dsp.cs              | _bypFrames >= _rate / 20
+dsp-stage-bp-W3    | windows/Audio/Dsp.cs              | if \(_stage != null && _stageBypass\) _bypFrames = rate
+dsp-stage-bp-N     | De-Asspy/native/prodsp.cpp | if \(p->clock == 0\) p->byp = byp \? 1 : 0
+dsp-space-N        | De-Asspy/native/prodsp_space.h | inline SpaceIrs synthesize\(
+dsp-space-N2       | De-Asspy/native/prodsp.cpp | if \(ks\.xLr\) \{   // true stereo
+dsp-space-W        | De-Asspy/src/ProDsp/Stage.cs | _ext\.HeadPath\(sp\.Head\)
+dsp-space-M        | mac/native/audio.mm               | c\.hrtf_path = hrtf\.empty\(\)
+dsp-space-M2       | mac/app/main/web-audio.js         | st\.hrtfBytes = fs\.readFileSync
+dsp-space-M3       | mac/app/engine/engine.js          | hrtfId: st\.hrtfId, hrtfBytes: sendH
+dsp-space-ui       | De-Asspy/web/prodsp.js | const pickHead = async
+dsp-space-ui2      | De-Asspy/web/prodsp.js | Host\.on\('devicesChanged'
+dsp-fx-warm-W      | windows/Audio/Dsp.cs              | _warmup = pending\.DelayFrames
+dsp-fx-warm-M      | mac/native/audio.mm               | class DspTransition
+dsp-fx-warm-M2     | mac/app/engine/dsp-worklet.js     | this\.warmup = Math\.max
+dsp-stage-name-W   | windows/wwwroot/dsp.js            | 「De-Asspy」擴充套件
+dsp-ab-W           | windows/Audio/Dsp.cs              | sealed class KMeter
+dsp-ab-W2          | windows/Host/MainForm.cs          | cfg\.Compare = 
+dsp-ab-M           | mac/native/audio.mm               | struct KMeter
+dsp-ab-M2          | mac/app/engine/dsp-worklet.js     | function kMeter\(
+dsp-ab-M3          | mac/app/main/dsp-trial.js              | const cmp = !!\(a && a\.compare\)
+dsp-ab-ui-W        | windows/wwwroot/dsp.js            | compare: true
+dsp-goto-W         | windows/wwwroot/dsp.js            | Drawer\.close\(\); go\('#/settings/audio'\)
+dsp-daphne-preamp-W | windows/wwwroot/dsp.js           | Daphne 核心一定防削波
+dsp-proeq-N        | De-Asspy/native/prodsp.cpp | PRODSP_LPN \|\| x\.type == PRODSP_HPN
+dsp-proeq-W        | De-Asspy/src/ProDsp/Native.cs | public static Band BandOf
+dsp-proeq-M        | mac/native/audio.mm               | type = type == 3 \? 8 : 9
+dsp-proeq-Mw       | De-Asspy/miku/prodsp-wasm.js | const steep =
+dsp-proeq-ui       | De-Asspy/web/prodsp-eq.js | window\.DeAsspyEq = \{
+dsp-proeq-ui-tags  | De-Asspy/web/prodsp-eq.js | t\.y < tags\[i - 1\]\.y \+ 15
+dsp-proeq-ui-man   | De-Asspy/web/manifest.json | "prodsp-eq\.js"
+dsp-proeq-off      | De-Asspy/miku/extension.js | bandsOn
+dsp-proeq-solo     | De-Asspy/web/prodsp.js | if \(!\(window\.DeAsspyEq && DeAsspyEq\.holding\(\)\)\) pvEnd\(\);
+dsp-proeq-solo-w   | De-Asspy/web/prodsp-eq.js | if \(hold\) solo\.classList\.add\('on'\);
+dsp-eq-geq         | windows/wwwroot/dsp.js | const GEQ = \[25, 40, 63, 100, 160, 250, 400, 630, 1000, 1600, 2500, 4000, 6300, 10000, 16000\]
+dsp-eq-view        | windows/wwwroot/dsp.js | seg\(\[\['basic', T\('基礎'\)\], \['adv', T\('進階'\)\]\]
+dsp-eq-hook        | windows/wwwroot/core.js | dspPanel: \(\{ draw, active, eq, eqState, eqApply, eqText, eqImport, saveState, loadState \}\)
+dsp-eq-undo        | windows/wwwroot/dsp.js | this\.eqUndo = this\.eqSnap\(
+dsp-eq-ext         | De-Asspy/web/prodsp.js | const stageOnly = b =>
+dsp-eq-ext-v3      | De-Asspy/web/prodsp.js | if \(ui\.v >= 3\) \{
+dsp-eq-noscroll    | windows/wwwroot/dragscroll.js | \.eq-handle, \.geq, \.pq-graph
+dsp-eq-badge       | windows/wwwroot/dsp.js | if \(!converted && liveNow\(\) === drawnLive\) return this\.markPreset\(\);
+adv-dsp-setting-W  | windows/wwwroot/settings.js | sw\(!!s\.advancedDsp, async v => \{ await this\.set\(\{ advancedDsp: v \}\); location\.reload\(\); \}\)
+adv-dsp-setting-M  | mac/app/wwwroot/settings.js | sw\(!!s\.advancedDsp, async v => \{ await this\.set\(\{ advancedDsp: v \}\); location\.reload\(\); \}\)
+adv-dsp-lock       | windows/wwwroot/dsp.js | const advOk = !!App\.settings\.advancedDsp, view = advOk \? this\.eqView\(\) : 'basic';
+adv-dsp-load-W     | windows/Host/Extensions.cs | if \(Advanced \|\| !IsAdvanced\(dir\)\) LoadDir\(dir\);
+adv-dsp-stage-W    | windows/Host/Extensions.cs | public IDspStageProvider DspStage => Active\.Select
+adv-dsp-switch-W   | windows/Host/MainForm.cs | if \(pi\.Name == nameof\(Settings\.AdvancedDsp\)\)
+adv-dsp-load-M     | mac/app/main/extensions.js | if \(isAdvanced\(dir\)\) \{ adv\.push\(\{ dir, user: root === userRoot \}\); continue; \}
+adv-dsp-switch-M   | mac/app/main/main.js | if \(k === 'advancedDsp'\) \{ S\.advancedDspChosen = true; exts\.advanced = !!v; if \(v\) exts\.loadAdvanced\(\);
+adv-dsp-build-W    | windows/MIKU.csproj | \.\.\\De-Asspy\\src\\ProDsp\\ProDsp\.Extension\.csproj
+adv-dsp-build-M    | mac/build/build.sh | bash \.\./\.\./De-Asspy/miku/pack-mac\.sh
+adv-dsp-builtin-M  | mac/app/main/extensions.js | const best = adv\.find\(c => !c\.user\) \|\| adv\[0\];
+adv-dsp-noupd-M    | mac/app/main/updater.js | ids\.delete\('prodsp'\);
+adv-dsp-noupd-W    | windows/Host/Updater.cs | ids\.Remove\(ExtensionManager\.AdvancedDir\);
+adv-dsp-webblock   | mac/app/main/web-audio.js | stage = D\.web\(\) \? D\.summary\(\) : null;
+adv-dsp-blocked    | De-Asspy/web/prodsp.js | if \(!s \|\| !s\.on \|\| !ready\) return \[\];
+adv-dsp-recheck    | De-Asspy/web/prodsp.js | Host\.on\('state', \(\) => setTimeout\(recheck\)\)
+dsp-eq-trial-mac   | mac/app/main/main.js | const trial = dspTrial\.apply\(S, a, defaults\(\)\.dsp\);
+dsp-eq-trial-save  | mac/app/main/main.js | Json\.saveAtomic\(AppPaths\.Settings, dspTrial\.forSave\(S\)\)
+dsp-eq-trial-win   | windows/Host/MainForm.cs | if \(trial\) _dspKept \?\?= _s\.Dsp;
+dsp-eq-trial-wsave | windows/Host/MainForm.cs | node\["dsp"\] = JsonSerializer\.SerializeToNode\(kept, Json\.Options\);
+dsp-eq-solo-pv     | De-Asspy/web/prodsp.js | Host\.call\('dsp', \{ \.\.\.cfg, eqOn: false, preview: true \}\)
+dsp-eq-preset-ext  | windows/wwwroot/dsp.js | \(p\.ext = p\.ext \|\| \{\}\)\[id\] = st;
+dsp-eq-reset-ext   | windows/wwwroot/dsp.js | for \(const \[id, m\] of this\.eqExts\(\)\) this\.extApply\(id, m, null\);
+dsp-easy-rel       | windows/wwwroot/dsp.js | cur = Math\.max\(-GEQ_MAX, Math\.min\(GEQ_MAX, base \+ \(by - ev\.clientY\)
+dsp-easy-col       | windows/wwwroot/dsp.js | col\.onpointerdown = e =>
+dsp-easy-type-W    | windows/wwwroot/dsp.js | typeIn\(v, n => \{ set\(typedPos
+dsp-easy-type-M    | mac/app/wwwroot/dsp.js | typeIn\(v, n => \{ set\(typedPos
+dsp-easy-geqtype   | windows/wwwroot/dsp.js | const typeVal = typeIn\(val
+dsp-easy-full-W    | windows/wwwroot/index.html | id="dsp-full"
+dsp-easy-full-M    | mac/app/wwwroot/index.html | id="dsp-full"
+dsp-easy-full-esc  | windows/wwwroot/core.js | Drawer\.open === 'dsp' && Dsp\.full\) return Dsp\.setFull\(false\)
+dsp-easy-full-css  | windows/wwwroot/app.css | #dsp\.full \.geq-plot, #dsp\.full \.geq-all \{ --geq-h: clamp\(200px, calc\(100vh - 800px\), 300px\); \}
+dsp-easy-freq      | De-Asspy/web/prodsp-eq.js | \{ typed: fPos, snaps: ISO\.map\(fPos\) \}
+dsp-core-lacks     | windows/wwwroot/dsp.js | const has = c && Array\.isArray\(c\.dsp\) \? c\.dsp : \['eq', 'preamp', 'cf'\];
+dsp-core-chain     | windows/wwwroot/dsp.js | return r\.filter\(x => x\.mod \|\| !x\.key \|\| !this\.lacks\(x\.key\)\);
+dsp-core-info-W    | windows/Audio/AudioCores.cs | public string\[\] Dsp \{ get; set; \}
+dsp-core-info-M    | mac/app/main/main.js | \.\.\.\(c\.info \|\| \{\}\)
+dsp-fine-snap      | windows/wwwroot/dsp.js | function fineRange\(r, \{ def, snaps = \[\] \} = \{\}\)
+dsp-fine-snap-M    | mac/app/wwwroot/dsp.js | function fineRange\(r, \{ def, snaps = \[\] \} = \{\}\)
+dsp-fine-nudge     | windows/wwwroot/dsp.js | r\.steppers = \(\) =>
+dsp-fine-preamp    | windows/wwwroot/dsp.js | h\('span', \{ class: 'dsp-lbl' \}, T\('降低'\)\), preamp,
+dsp-fine-all       | windows/wwwroot/dsp.js | this\.geqAll\(gains, setters,
+dsp-fine-shift     | windows/wwwroot/dsp.js | this\.shiftRow\(\)
+dsp-fine-node      | De-Asspy/web/prodsp-eq.js | snaps: \[-12, -6, -3, 3, 6, 12\]
+dsp-fine-full      | windows/wwwroot/app.css | #dsp\.full \{ left: 10px; width: auto; background: var\(--bg\); backdrop-filter: none;
+dsp-fine-desc      | windows/wwwroot/dsp.js | class: 'dsp-hint dsp-desc'
+dsp-daphne-room    | windows/wwwroot/dsp.js | function daphneCut\(cfg\) \{ return Math\.max\(0, eqMaxDb\(cfg\) - volRoom\(\)\); \}
+adv-dsp-recheck-keep | De-Asspy/web/prodsp.js | an edit not sent yet is not put back
+dsp-fine-curve     | windows/wwwroot/dsp.js | const N = 96, x = \[\], y = \[\];
+dsp-fine-curve-raf | windows/wwwroot/dsp.js | if \(!curveRaf\) curveRaf = requestAnimationFrame
+dsp-chain-strip    | windows/wwwroot/dsp.js | if \(dop\) this\.stages\(\); else st\.append\(this\.chainStrip\(chain, live\)\);
+dsp-chain-no       | windows/wwwroot/dsp.js | r\.forEach\(\(x, i\) => \{ x\.no = i \+ 1; this\.stepNo\[x\.key\] = x\.no; \}\);
+dsp-full-cols      | windows/wwwroot/dsp.js | cards\.forEach\(\(c, i\) => cols\[i % cols\.length\]\.append\(c\)\);
+dsp-stage-sel      | windows/wwwroot/dsp.js | const go = big \? \(\) => this\.setFullSel\(x\.key\)
+dsp-stage-sw       | windows/wwwroot/dsp.js | nsw\.onclick = e => \{ e\.stopPropagation\(\); this\.flipped = \{ key: nsw\.dataset\.key, on: !on \}; t\.click\(\); \};
+dsp-stage-view-css | windows/wwwroot/app.css | #dsp\.full \.dsp-miku > \.dsp-card:not\(\.stage-sel\) \{ display: none; \}
+dsp-stage-lit-css  | windows/wwwroot/app.css | \.dsp-chain\.big \.dsp-node\.dark b \{ color: var\(--text-2\); \}
+dsp-full-cols-css  | windows/wwwroot/app.css | #dsp\.full \.dsp-cols \{ display: flex;
+slider-vol-curve   | windows/wwwroot/core.js | const VOL_KNEE = 0\.12;
+slider-no-jump     | windows/wwwroot/core.js | if \(Math\.abs\(e\.clientX - \(r\.left \+ x \* w\)\) > 10\) \{ x = at\(e\);
+slider-vol-type    | windows/wwwroot/core.js | typeIn\(dbEl, n =>
+slider-vol-keys    | windows/wwwroot/core.js | volEl\.addEventListener\('keydown'
+slider-range-hit   | windows/wwwroot/app.css | \.range::-webkit-slider-runnable-track \{ height: 4px;
+slider-bar-hit     | windows/wwwroot/app.css | \.slider::before \{ content: ""; position: absolute; left: 0; right: 0; top: -5px; bottom: -5px; \}
+slider-settings    | windows/wwwroot/settings.js | fineSlider\(h\('input', \{ class: 'range', type: 'range', min: 40, max: 200
+slider-font        | windows/wwwroot/fontscale.js | r = fineSlider\(r, 1\)
+prodsp-mac-cmake   | De-Asspy/miku/pack-mac.sh | command -v cmake >/dev/null 2>&1 \|\| \{ echo "prodsp: CMake not found
+prodsp-mac-must   | mac/build/build.sh | MIKU_ALLOW_NO_PRODSP
+dsp-space-cues     | De-Asspy/native/prodsp_space.h | const double own = bandLag\(p->h\(d, 0\), p->h\(d, 1\), p->len, rate\);
+dsp-space-presets  | De-Asspy/web/prodsp.js | const SPACE_PRESETS = \[
+dsp-side-col-css   | windows/wwwroot/app.css | #dsp:not\(\.full\) \.dsp-group, #dsp:not\(\.full\) \.dsp-tips \{ display: none; \}
+dsp-side-col-css2  | windows/wwwroot/app.css | #dsp:not\(\.full\) \.dsp-status \.dsp-chain \{ flex-direction: column;
+dsp-side-open      | windows/wwwroot/dsp.js | : \(\) => this\.setFull\(true, x\.key\);
+dsp-side-morph     | windows/wwwroot/dsp.js | if \(was\) this\.morph\(was, on\);
+dsp-side-still     | windows/wwwroot/dsp.js | const still = !open \|\| this\.lowMotion\(\)
+dsp-side-ghost     | windows/wwwroot/dsp.js | const g = this\.ghost = h\('div', \{ class: 'dsp-ghost'
+dsp-side-ghost-css | windows/wwwroot/app.css | #dsp\.morph-out #dsp-body \{ overflow-x: visible; overflow-y: clip; \}
+dsp-dbl-node       | windows/wwwroot/dsp.js | if \(e\.detail === 1\) this\.clickT = setTimeout\(go, 260\);
+dsp-dbl-sw         | windows/wwwroot/dsp.js | if \(hasSw\) node\.ondblclick = e => \{
+dsp-slots-all      | windows/wwwroot/dsp.js | \$\('#dsp \.drawer-head h2'\)\.after\(this\.slotBar\('all', \(\) => this\.allState\(\), v => this\.allApply\(v\)
+dsp-slots-parts    | windows/wwwroot/dsp.js | part\('ch', \['balance', 'width', 'mono', 'swap', 'invert', 'delayL', 'delayR'\]\)
+dsp-slots-mod      | De-Asspy/web/prodsp.js | part\('ir', irKids\); part\('space', spKids\); part\('comp', compKids\);
+dsp-slots-mod2     | De-Asspy/web/prodsp.js | saveState\(\) \{ return s \?
+dsp-slots-W        | windows/Host/MainForm.cs | case "dspSlots":
+dsp-slots-W2       | windows/Models.cs | public JsonElement\? DspSlots \{ get; set; \}
+dsp-slots-W3       | windows/Models.cs | public JsonElement\? Ext \{ get; set; \}
+dsp-slots-M        | mac/app/main/main.js | case 'dspSlots':
+dsp-slots-name     | windows/wwwroot/dsp.js | this\.askName\(anchor \|\| \$\('#dsp-body'\), T\('預設名稱'\)
+dsp-slots-dropdown | windows/wwwroot/dsp.js | h\('button', \{ class: 'dsp-slot-pick' \+
+dsp-slots-head     | windows/wwwroot/dsp.js | slotRow\.className = 'dsp-slots dsp-slots-head'
+dsp-eq-dropdown    | windows/wwwroot/dsp.js | class: 'dsp-slot-pick dsp-preset-pick'
+dsp-bar-usable     | windows/wwwroot/app.css | :root\.drawer-dsp:not\(:has\(#np\.on\)\) \.scrim
+dsp-bar-usable2    | windows/wwwroot/core.js | classList\.toggle\('drawer-dsp', id === 'dsp'\)
+dsp-ch-values      | windows/wwwroot/dsp.js | T`右 \$\{Math\.round\(bal \* 100\)\}`
+dsp-width-blend    | windows/Audio/Dsp.cs | _gain <= Limit\(_next, _stage\) \* 1\.002
+dsp-width-blend-M  | mac/native/audio.mm | gain <= waiting->limit \* 1\.002
+dsp-width-blend-W  | mac/app/engine/dsp-worklet.js | this\.gain <= this\.next\.limit \* 1\.002
+dsp-width-hold     | windows/Audio/Dsp.cs | _holdN = FadeLength \+ \(_stage\?\.Latency \?\? 0\)
+vol-grab-still     | windows/wwwroot/core.js | still = true;   // the knob grabbed
+dsp-width-room-W   | windows/Audio/Dsp.cs              | g\.BoostDb \+= 20 \* Math\.Log10\(wide\)
+dsp-width-room-M   | mac/native/audio.mm               | boost \+= 20\*log10\(wide\)
+dsp-width-room-M2  | mac/app/engine/dsp-worklet.js     | g\.boost \+= 20 \* Math\.log10\(wide\)
+dsp-space-room-N   | De-Asspy/native/prodsp_space.h | pDir \* std::pow\(10, -10\.0 / 10\) \* amount \* amount
+dsp-space-room-N2  | De-Asspy/native/prodsp_space.h | lim\[i\] = pr\[i\] > cap \* pd\[i\]
+dsp-cf-presets     | windows/wwwroot/dsp.js | const CROSSFEED_PRESETS = \[\[T\('輕微'\), 650, 9\.5\], \[T\('自然'\), 700, 6\.0\], \[T\('喇叭感'\), 700, 4\.5\]\];
+dsp-cf-other-ear   | windows/wwwroot/dsp.js | slide\(T\('對側音量'\), -15, -1, 0\.5, -cf\.feed
+dsp-cf-default-W   | windows/Models.cs | public double Feed \{ get; set; \} = 6;
+dsp-cf-default-M   | mac/app/main/main.js | crossfeed: \{ on: false, fc: 700, feed: 6 \}
+wasm-clock-stub    | De-Asspy/miku/prodsp-wasm.js | clock_time_get: nosys
+wasm-wasi-sdk      | De-Asspy/native/build-wasm.sh | \$HOME/\.local/opt/wasi-sdk
+dsp-save-no-clobber | windows/wwwroot/dsp.js | const l = this\.slotList\(kind\), name = this\.freeName\(want, l\.map\(y => y\.name\)\);
+dsp-save-no-clobber2 | windows/wwwroot/dsp.js | const free = this\.freeName\(to, l\.filter\(y => y !== x\)\.map\(y => y\.name\)\);
+dsp-save-no-clobber3 | windows/wwwroot/dsp.js | const name = this\.freeName\(want, this\.presetNames\(\)\);
+dsp-eq-builtin-chips | windows/wwwroot/dsp.js | for \(const p of allPresets\.filter\(p => p\.builtin\)\) builtins\.append\(
+dsp-eq-own-all     | windows/wwwroot/dsp.js | const mine = App\.settings\.presets \|\| \[\], cur = this\.isOwn\(this\.cfg\.presetName \|\| ''\)
+dsp-eq-own-curve   | windows/wwwroot/dsp.js | const u = is\(mine\.bands\), i = is\(b\.bands\.map
+dsp-eq-own-remember | windows/wwwroot/dsp.js | this\.setOwn\(p\.builtin \? '' : p\.name\)
+dsp-short-window   | windows/wwwroot/app.css | @media \(max-height: 1000px\) \{\n  #dsp\.full \.dsp-status \{ gap: 8px;
+dsp-short-plot     | windows/wwwroot/app.css | --geq-h: clamp\(150px, calc\(100vh - 472px\), 300px\);
+dsp-no-captions    | windows/wwwroot/dsp.js | const eqKids = \[h\('div', \{ class: 'dsp-row dsp-eqview' \}, viewSeg, builtins\)\];
+dsp-edge-fade      | windows/wwwroot/app.css | #dsp\.full::after \{ bottom: 1px; height: 28px;
+menu-keys          | windows/wwwroot/core.js | if \(e\.key === 'ArrowDown'\) to = l\[\(i \+ 1\) % l\.length\];
+menu-keys-esc      | windows/wwwroot/core.js | Popover\.close\(\); if \(here\) back\(\); return;
+vol-low-tail       | windows/wwwroot/core.js | grab: \(\) => this\.state\.muted \? null : volToX\(this\.state\.volumeDb \?\? -20\),
+dsp-geq-notes-row  | windows/wwwroot/dsp.js | actions\(\.\.\.\(this\.geqNotes\.length \? \[h\('div', \{ class: 'geq-notes' \}
+dsp-short-values   | windows/wwwroot/app.css | #dsp\.full \.dsp-chain\.big \.dsp-node small \{ grid-column: 1 / 3; grid-row: 2; width: 0; min-width: 100%;
+dsp-merged-stages  | windows/wwwroot/dsp.js | const r = \[\{ key: 'eq', name: 'EQ' \}, \{ key: 'loud', name: T\('響度'\) \}, \{ key: 'cf', name: 'Crossfeed' \}, \{ key: 'ch', name: T\('聲道'\) \}\];
+dsp-merged-of      | windows/wwwroot/dsp.js | const STAGE_OF = \{ preamp: 'eq', eq: 'eq', loud: 'loud', cf: 'cf', ch: 'ch', fx: 'fx', vol: 'out', lim: 'out', out: 'out' \};
+dsp-merged-fx      | windows/wwwroot/dsp.js | if \(Object\.keys\(MikuExt\.dsp\)\.length\) r\.push\(\{ key: 'fx', name: T\('進階效果'\), icon: 'mod' \}\);
+dsp-merged-fx-at   | De-Asspy/web/prodsp.js | AT = \{ lp: 'eq', bands: 'eq', ir: 'fx', space: 'fx', comp: 'fx' \}
+dsp-merged-parts   | windows/wwwroot/dsp.js | for \(const card of body\.querySelectorAll\(`\.dsp-card\[data-at~=\"\$\{key\}\"\]`\)\)
+dsp-title-module   | windows/wwwroot/dsp.js | if \(h2\) h2\.textContent = MikuExt\.dsp\.prodsp \? 'De-Asspy' : 'DSP';
+dsp-merged-module  | De-Asspy/web/prodsp.js | const send = \(\) => \{ if \(s && merged\(\)\) s\.on = anyTool\(\);
+dsp-merged-legacy  | De-Asspy/web/prodsp.js | if \(!s \|\| !merged\(\) \|\| s\.on \|\| !anyTool\(\)\) return false;
+dsp-bar-pinned     | windows/wwwroot/select.js | if \(!on && pinned\) return;
+dsp-bar-pin        | windows/wwwroot/core.js | if \(window\.BarPeek\) BarPeek\.pin\(id === 'dsp'\);
+dsp-bar-nohandle   | windows/wwwroot/app.css | :root\.drawer-dsp #bar-peek \{ opacity: 0 !important; pointer-events: none !important; \}
+poster-switch-pill | windows/wwwroot/themes/poster.css | :root\[data-theme=\"poster\"\] \.switch \{ border-radius: 12px;
+badge-read-neon    | windows/wwwroot/themes/common.css | \[data-theme="neon"\]:where\(\[data-mode="day"\]\) #bar \.sig\.dsp:not\(:hover\) \{ color: #d6dd9a; \}
+badge-read-sakura  | windows/wwwroot/themes/common.css | \[data-theme="sakura"\]:where\(\[data-mode="day"\]\) #bar \.sig\.dsp \{ color: #4f5a12;
+badge-read-low     | windows/wwwroot/themes/common.css | :not\(\.lite-signal\) #bar \.sig\.q-low:hover \{ background: #2a0407; color: #ffe1e3; \}
+badge-read-still   | windows/wwwroot/themes/common.css | \.lite-signal\[data-theme="sakura"\]:where\(\[data-mode="day"\]\) #bar \.sig\.q-low \{ color: #a80f25;
+badge-read-test    | tools/regress.sh | badge-test\.js
+dsp-scrim-glass    | windows/wwwroot/app.css | :root\[data-theme="glass"\]\.drawer-dsp\.bar-peek \.scrim \{ bottom: calc\(var\(--bar\) \+ 12px\);
+dsp-ab-held        | windows/wwwroot/dsp.js | ab\.classList\.add\('on', 'primary'\)
+pop-primary-night-hover | windows/wwwroot/themes/pop.css | \[data-mode="night"\]\) \.btn\.primary:hover \{ background: #ff4f6d; \}

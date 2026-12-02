@@ -50,21 +50,26 @@ process.on('unhandledRejection', e => Log.error('Task', e));
 const defaults = () => ({
   folders: [], watchFolders: true, audioCore: 'miku', ytThroughCore: false, dsdMode: 'pcm', maxDsd: 0, ext: {}, outputMode: 'coreaudio', deviceId: null, asioDriver: null, bufferMs: 100, upsampling: 'off', fixedRate: 192000, dop: false,
   dsdPcmRate: 176400, autoSampleRate: true, gapless: true, replayGain: 'off', replayGainPreamp: 0, volumeMode: 'digital', volumeDb: -20, muted: false,
-  dsp: { enabled: false, eqOn: true, preampDb: 0, autoPreamp: true, bands: [], presetName: '', crossfeed: { on: false, fc: 700, feed: 4.5 }, balance: 0, invert: false, mono: false, width: 100, swap: false, loudnessOn: false, loudness: 50, limiter: false, delayL: 0, delayR: 0 },
+  dsp: { enabled: false, eqOn: true, preampDb: 0, autoPreamp: true, bands: [], presetName: '', crossfeed: { on: false, fc: 700, feed: 6 }, balance: 0, invert: false, mono: false, width: 100, swap: false, loudnessOn: false, loudness: 50, limiter: false, delayL: 0, delayR: 0 },
   presets: [], onlineArt: true, onlineLyrics: true, artistImages: true, lyricsTranslation: true,
   repeat: 'off', autoContinue: 'off', shuffle: false, queue: [], queueIndex: -1, resumePosition: 0, favorites: [], playlists: [], recent: [], searchHistory: [], artConfirmed: [],
-  lyricOffsets: {}, ui: {}, acoustIdKey: null, remoteEnabled: true, remotePort: 8765, window: null, maximized: false, autoUpdate: true,
+  lyricOffsets: {}, ui: {}, acoustIdKey: null, advancedDsp: null, advancedDspChosen: false, remoteEnabled: true, remotePort: 8765, window: null, maximized: false, autoUpdate: true,
 });
 const S = Object.assign(defaults(), Json.load(AppPaths.Settings, {}));
 S.dsp = Object.assign(defaults().dsp, S.dsp || {});
 if (!S.dsp.bands || !S.dsp.bands.length) S.dsp.bands = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000].map((f, i) => ({ on: true, type: i === 0 ? 'LSC' : i === 9 ? 'HSC' : 'PK', fc: f, gain: 0, q: 1 }));
 if (S.volumeMode === 'hardware') S.volumeMode = 'digital';
 if (!['coreaudio', 'coreaudio-exclusive'].includes(S.outputMode)) S.outputMode = 'coreaudio';
+// 進階 DSP (De-Asspy) is off unless chosen; until it is switched by hand it follows De-Asspy's own switch, so someone who
+// had it on before the choice existed keeps it
+if (!S.advancedDspChosen) { const ps = S.ext && S.ext.prodsp && S.ext.prodsp.settings; S.advancedDsp = !!(ps && (ps.on === true || ps.On === true)); }
 if (!S.ext || typeof S.ext !== 'object' || Array.isArray(S.ext)) S.ext = {};
 const favs = () => new Set(S.favorites);
 const setFav = (id, on) => { const f = favs(); if (on) f.add(id); else f.delete(id); S.favorites = [...f]; };
 
-function saveSettings() { try { Json.saveAtomic(AppPaths.Settings, S); } catch (e) { Log.error('Save settings', e); } }
+// a DSP setting only being tried (compare, a soloed band) is never saved (dsp-trial.js)
+const dspTrial = new (require('./dsp-trial').DspTrial)();
+function saveSettings() { try { Json.saveAtomic(AppPaths.Settings, dspTrial.forSave(S)); } catch (e) { Log.error('Save settings', e); } }
 let saveTimer = null;
 const saveSoon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(saveSettings, 1500); };
 
@@ -446,14 +451,33 @@ app.on('browser-window-focus', () => clearTimeout(letGoTimer));
 if (process.platform === 'darwin') app.on('did-resign-active', () => considerLettingGo());
 
 // ───────────── extension modules ─────────────
+/** The module that adds a stage to the DSP chain (dsp-stage.js), or none (進階 DSP off): MIKU's cores run it; a change to
+ *  its settings reaches them, and what they report about it reaches its page. Again whenever 進階 DSP is switched. */
+const stageWired = new Set();
+function wireDspStage() {
+  const DspStage = require('./dsp-stage'), ds = exts.dspStage();
+  DspStage.provider = ds;
+  DspStage.onStatus = ds ? st => post(`ext.${ds.id}.status`, [st]) : null;
+  if (ds && !stageWired.has(ds.id) && typeof ds.onChange === 'function') {
+    stageWired.add(ds.id);
+    ds.onChange(() => { if (exts.dspStage()) engine.applyDsp(); });
+  }
+}
 /** What one module gets from MIKU (the Mac side of IExtensionHost). */
 function loadExtensions() {
+  exts.advanced = !!S.advancedDsp;   // De-Asspy: loaded only while 進階 DSP is on (extensions.js)
   exts.loadAll((id, dir) => {
     const dataDir = path.join(AppPaths.Root, 'ext', id);
     try { fs.mkdirSync(dataDir, { recursive: true }); } catch { }
     return {
       dataDir, extensionDir: dir,
       get ffmpegPath() { return ff.Ffmpeg.available ? ff.Ffmpeg.path : null; },
+      // a DSP stage module: whether the playback in use can run its stage now (null: it can), else why not. MIKU's own
+      // core on Web Audio needs its WebAssembly build; the native core and the other cores need its library
+      dspStageBlocked: () => {
+        const D = require('./dsp-stage'), web = engine.coreId === 'miku' && engine.backend && !engine.nativeAvailable;
+        return web ? (D.web() ? null : 'web') : (D.native() ? null : 'native');
+      },
       get tracks() { return lib.allTracks; },
       get isPlaying() { return engine.isPlaying; },
       // the track playing and the ones after it (a module analyses what is about to play first)
@@ -477,6 +501,12 @@ function loadExtensions() {
       // a core that plays the live track reads the page's audio here (float32 stereo frames; live-relay.js)
       liveSocket,
       replayGainDb: t => require('./web-audio').WebAudioEngine.prototype.rgDb.call({ s: S }, t),
+      // an installed module's DSP stage as a native core runs it ({ id, name, lib, settings, takesEq, summary }; null when
+      // none): a core of its own (Daphne) loads the same library, after its channel tools and before its limiter
+      get dspStage() {
+        const D = require('./dsp-stage'), n = D.native();
+        return n && Object.assign(n, { name: D.provider.name || '', summary: D.summary() });
+      },
       // the media keys are MIKU's for the whole run (mediaKeys below): a core's own register / unregister of them is
       // ignored, so a core that stops after a pause no longer takes them away
       globalShortcut: mediaKeyShield,
@@ -486,6 +516,9 @@ function loadExtensions() {
   if (S.audioCore && S.audioCore !== 'miku' && !exts.core(S.audioCore)) Log.info(`Playback core "${S.audioCore}" is not available: using MIKU's own`);
   // a module that chooses what plays when the queue runs out (「佇列播完後」, its own lists)
   player.continuation = exts.continuation();
+  // a module that adds a stage to the DSP chain (dsp-stage.js): MIKU's cores run it; a change to its settings reaches
+  // them, and what they report about it reaches its page
+  wireDspStage();
   // a module that measures loudness: ReplayGain levels tracks without tags by it (web-audio.js rgDb)
   const lp = exts.loudness();
   if (lp) {
@@ -948,7 +981,7 @@ async function applySettings(patch) {
     S[k] = v;
     if (k === 'audioCore' && v !== 'miku' && !exts.core(v)) { S[k] = 'miku'; }
     if (k === 'outputMode' || k === 'autoSampleRate' || k === 'audioCore' || k === 'dsdMode' || k === 'maxDsd') output = true;
-    if (k === 'dsp') { S.dsp = Object.assign(defaults().dsp, v || {}); dsp = true; }
+    if (k === 'dsp') { S.dsp = Object.assign(defaults().dsp, v || {}); dspTrial.clear(); dsp = true; }
     if (k === 'deviceId') device = true;
     if (k === 'volumeMode' || k === 'muted' || k === 'volumeDb') volume = true;
     if (k === 'replayGain' || k === 'replayGainPreamp') rg = true;
@@ -956,6 +989,8 @@ async function applySettings(patch) {
     if (k === 'autoContinue' && engine.isPlaying) player.ensureAutoNext();
     if (k === 'gapless' && !v) engine.invalidateNext();
     if (k === 'dsdPcmRate' && engine.track) { engine.invalidateNext(); dsdRate = isDsd(engine.track); }
+    // 進階 DSP: De-Asspy is loaded (once) or left out of the chain, and the stream is made again with or without it
+    if (k === 'advancedDsp') { S.advancedDspChosen = true; exts.advanced = !!v; if (v) exts.loadAdvanced(); wireDspStage(); engine.invalidateNext(); output = true; }
   }
   if (S.volumeMode === 'hardware') S.volumeMode = 'digital';
   saveSoon();
@@ -1103,8 +1138,13 @@ async function handleRpc(m, a) {
     case 'queue.jump': await player.jumpTo(N(a, 'i')); return null;
     case 'queue.clear': player.clearUpcoming(); return null;
     case 'settings': return applySettings(a);
-    case 'dsp': S.dsp = Object.assign(defaults().dsp, a || {}); engine.applyDsp(); saveSoon(); return null;
+    case 'dsp': {   // compare: "hold to hear the original" (every effect off for the moment, matched in loudness);
+      // preview: a setting heard for the moment (a band soloed in the EQ). Neither is saved (dsp-trial.js).
+      const trial = dspTrial.apply(S, a, defaults().dsp);
+      engine.applyDsp(); if (!trial) saveSoon(); return null;
+    }
     case 'presets': S.presets = Array.isArray(a) ? a : []; saveSoon(); return null;
+    case 'dspSlots': S.dspSlots = a && typeof a === 'object' && !Array.isArray(a) ? a : null; saveSoon(); return null;
     case 'devices': return devicesDto();
     case 'probe': return (await devicesDto()).caps;
     case 'folder.add': {

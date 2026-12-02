@@ -368,6 +368,7 @@ public sealed class MusicLibrary
             var offlineRoots = new List<string>();
             foreach (var root in _settings.Folders.ToList())
             {
+                if (string.IsNullOrEmpty(root)) continue;
                 if (!Directory.Exists(root)) { offlineRoots.Add(root); continue; }
                 Walk(new DirectoryInfo(root), files, folderArt, ct, p);
             }
@@ -385,7 +386,7 @@ public sealed class MusicLibrary
             }
             // keep tracks from folders that are temporarily offline (e.g. unplugged drive)
             foreach (var t in existing.Values)
-                if (offlineRoots.Any(r => t.Path.StartsWith(r, StringComparison.OrdinalIgnoreCase))) result.Add(t);
+                if (offlineRoots.Any(r => IsUnder(t.Path, r))) result.Add(t);
 
             p.Done = result.Count;
             Report(p);
@@ -624,7 +625,8 @@ public sealed class MusicLibrary
     static string TrimDir(string d) => d.Length > 3 ? d.TrimEnd('\\', '/') : d;
     static bool IsUnder(string path, string root)
     {
-        root = TrimDir(root);
+        path = path.Replace('/', '\\');
+        root = TrimDir(root.Replace('/', '\\'));
         return path.Equals(root, StringComparison.OrdinalIgnoreCase) || path.StartsWith(root.EndsWith("\\") ? root : root + "\\", StringComparison.OrdinalIgnoreCase);
     }
 

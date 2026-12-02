@@ -39,7 +39,7 @@ public sealed class MainForm : Form
     readonly System.Windows.Forms.Timer _tick;
     readonly System.Windows.Forms.Timer _saveTimer;
     bool _ready;
-    bool _closing;
+    volatile bool _closing;
     long _lastWebRecovery;
     CancellationTokenSource _artJob;
     CancellationTokenSource _artSearch;
@@ -681,6 +681,24 @@ public sealed class MainForm : Form
     /// <summary>What was playing when the core switch started; the state shows it until the new core has loaded it.</summary>
     sealed record CoreSwitch(Track Track, bool Playing, double Pos, SignalInfo Signal);
     volatile CoreSwitch _switching;
+    readonly SemaphoreSlim _coreSwitchGate = new(1, 1);
+    int _coreSwitchRequest;
+
+    async Task SwitchCoreAsync(int request)
+    {
+        await _coreSwitchGate.WaitAsync();
+        try
+        {
+            if (!_closing && request == Volatile.Read(ref _coreSwitchRequest))
+                await SwitchCoreOnceAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Switch core", ex);
+            if (!_closing) Post("error", new { message = "切換播放內核失敗：" + ex.Message });
+        }
+        finally { _coreSwitchGate.Release(); }
+    }
 
     /// <summary>
     /// 設定切換了播放內核：短暫停頓後從同一個位置繼續（原本在播就繼續播，YouTube Music 也接著播）。
@@ -688,7 +706,7 @@ public sealed class MainForm : Form
     /// 2. 舊內核放開 DAC 之後才開新的：回收殘留的 WASAPI / COM 物件，再等一下（獨佔模式、ASIO 都需要時間交接）
     /// 3. 新內核開不到裝置時重試幾次
     /// </summary>
-    async Task SwitchCoreAsync()
+    async Task SwitchCoreOnceAsync()
     {
         var old = _engine;
         var t = old.Track;
@@ -715,7 +733,7 @@ public sealed class MainForm : Form
 
             if (t != null)
             {
-                for (int attempt = 1; attempt <= 3; attempt++)
+                for (int attempt = 1; !_closing && attempt <= 3; attempt++)
                 {
                     await engine.LoadAsync(t, isLive ? 0 : pos, play);
                     if (!play || engine.IsLoaded || !engine.LastFailureWasDevice) break;
@@ -725,7 +743,7 @@ public sealed class MainForm : Form
             }
         }
         finally { _switching = null; }
-        PostSoon("state");
+        if (!_closing) PostSoon("state");
     }
 
     // ───────────────────────────── full screen (F11) ─────────────────────────────
@@ -803,9 +821,23 @@ public sealed class MainForm : Form
         }
     }
 
+    // While a DSP setting is only being tried ("hold to hear the original", a band soloed), the stored one is kept here:
+    // the file always gets it, so a save in the meantime (or quitting while held) never stores the trial.
+    DspConfig _dspKept;
+
     void SaveSettings()
     {
-        try { lock (_s) Json.SaveAtomic(AppPaths.Settings, _s); }
+        try
+        {
+            lock (_s)
+            {
+                var kept = _dspKept;
+                if (kept == null) { Json.SaveAtomic(AppPaths.Settings, _s); return; }
+                var node = JsonSerializer.SerializeToNode(_s, Json.Options)!.AsObject();
+                node["dsp"] = JsonSerializer.SerializeToNode(kept, Json.Options);
+                Json.SaveAtomic(AppPaths.Settings, node);
+            }
+        }
         catch (Exception ex) { Log.Error("Save settings", ex); }
     }
 
@@ -896,6 +928,19 @@ public sealed class MainForm : Form
     readonly Updater _update;
     readonly List<ExtensionHost> _extHosts = new();
 
+    /// <summary>
+    /// The module that adds a stage to the DSP chain, or none (進階 DSP off): every stream of MIKU's core runs one
+    /// (Audio/Dsp.cs), Daphne reads it too; a change to its settings rebuilds the signal path. Again when 進階 DSP is switched.
+    /// </summary>
+    readonly HashSet<Miku.Extensibility.IDspStageProvider> _stageWired = new();
+    void WireDspStage()
+    {
+        var ds = _ext.DspStage;
+        Miku.Audio.DspProcessor.StageProvider = ds;
+        if (ds != null && _stageWired.Add(ds))
+            ds.SettingsChanged += () => OnUi(() => { if (_ext.DspStage != null) _engine.ApplyDsp(); return Task.CompletedTask; });
+    }
+
     /// <summary>Starts the optional modules in ext\ (Host/Extensions.cs) once the library is loaded, before the page asks for them.</summary>
     void StartExtensions(CoreWebView2 core)
     {
@@ -903,6 +948,12 @@ public sealed class MainForm : Form
         try { Updater.ApplyPending(Application.ProductVersion); } catch (Exception ex) { Log.Error("[ext] pending", ex); }
         if (!Directory.Exists(ExtensionManager.Root)) return;
         core.SetVirtualHostNameToFolderMapping(ExtensionManager.WebHost, ExtensionManager.Root, CoreWebView2HostResourceAccessKind.Allow);
+        // 進階 DSP (De-Asspy) is off unless chosen; until it is switched by hand it follows De-Asspy's own switch, so someone
+        // who had it on before the choice existed keeps it (its settings say "On" as the Windows module writes them)
+        if (!_s.AdvancedDspChosen)
+            _s.AdvancedDsp = _s.Ext.TryGetValue("prodsp", out var pd) && pd.TryGetValue("settings", out var ps) && ps.ValueKind == JsonValueKind.Object
+                && ps.EnumerateObject().Any(x => string.Equals(x.Name, "on", StringComparison.OrdinalIgnoreCase) && x.Value.ValueKind == JsonValueKind.True);
+        _ext.Advanced = _s.AdvancedDsp == true;
         _ext.LoadAll((id, dir) =>
         {
             var host = new ExtensionHost(id, dir,
@@ -946,6 +997,9 @@ public sealed class MainForm : Form
             // a loose folder of singles is no album: each track its own
             Settings.MeasuredAlbum = t => _lib.GetAlbum(t?.AlbumId) is { Loose: false } a ? Settings.AlbumLoudness(a.Tracks.ToArray()) : Settings.Measured(t);
         }
+        // a module that adds a stage to the DSP chain: every stream of MIKU's core runs one (Audio/Dsp.cs); a change to its
+        // settings rebuilds the signal path (the stages reconfigure themselves)
+        WireDspStage();
         // what played, for the modules (TrackPlayed); a module that chooses what plays when the queue runs out
         _player.Played += (t, seconds, skipped, stopped, source, back) =>
         {
@@ -959,7 +1013,8 @@ public sealed class MainForm : Form
             _player.Continuation = (played, source, chosen) => cp.Continue(new Miku.Extensibility.ExtContinue(played, source, chosen));
         }
         // the chosen core came with a module: switch to it now that it is there (nothing is playing yet)
-        if (_engine is AudioEngine && CoreProvider() != null) _ = SwitchCoreAsync();
+        if (_engine is AudioEngine && CoreProvider() != null)
+            _ = SwitchCoreAsync(Interlocked.Increment(ref _coreSwitchRequest));
     }
 
     void RaiseExt(bool library)
@@ -1919,12 +1974,28 @@ public sealed class MainForm : Form
             // settings
             case "settings": return ApplySettings(a);
             case "dsp":
-                _s.Dsp = a.Deserialize<DspConfig>(Json.Options) ?? _s.Dsp;
+            {
+                var cfg = a.Deserialize<DspConfig>(Json.Options) ?? _s.Dsp;
+                // "hold to hear the original": every effect off for the moment at the same loudness, never saved
+                cfg.Compare = a.ValueKind == JsonValueKind.Object && a.TryGetProperty("compare", out var cmp) && cmp.ValueKind == JsonValueKind.True;
+                // preview: a setting heard for the moment (a band soloed in the EQ), never saved either
+                bool trial = cfg.Compare || (a.ValueKind == JsonValueKind.Object && a.TryGetProperty("preview", out var pv) && pv.ValueKind == JsonValueKind.True);
+                lock (_s)
+                {
+                    if (trial) _dspKept ??= _s.Dsp;
+                    else _dspKept = null;
+                    _s.Dsp = cfg;
+                }
                 _engine.ApplyDsp();
-                SaveSoon();
+                if (!trial) SaveSoon();
                 return null;
+            }
             case "presets":
                 _s.Presets = a.Deserialize<List<EqPreset>>(Json.Options) ?? new();
+                SaveSoon();
+                return null;
+            case "dspSlots":
+                _s.DspSlots = a.ValueKind == JsonValueKind.Object ? a.Clone() : null;
                 SaveSoon();
                 return null;
             case "devices": return await Task.Run(DevicesDto);
@@ -2456,6 +2527,15 @@ public sealed class MainForm : Form
             if (pi.Name == nameof(Settings.WatchFolders)) _lib.Watch();   // start / stop watching the library folders
             if (pi.Name == nameof(Settings.AutoContinue) && _engine.IsPlaying) _player.EnsureAutoNext();
             if (pi.Name == nameof(Settings.YtOutputMode)) yt = true;
+            // 進階 DSP: De-Asspy is loaded (once) or left out of the chain, and the stream is made again with or without it
+            if (pi.Name == nameof(Settings.AdvancedDsp))
+            {
+                _s.AdvancedDspChosen = true;
+                _ext.Advanced = _s.AdvancedDsp == true;
+                if (_ext.Advanced) _ext.LoadAdvanced();
+                WireDspStage();
+                reconfigure = true;
+            }
             // the output mode picked by hand (also while YouTube plays in its own): that is the library's from now on
             if (pi.Name == nameof(Settings.OutputMode)) _s.YtRestoreMode = null;
         }
@@ -2463,7 +2543,11 @@ public sealed class MainForm : Form
         if (yt && LiveActive && YtOutput(_engine.Track)) reconfigure = true;
         SaveSoon();
         if (remote) StartRemote();
-        if (core) _ = Task.Run(async () => { try { await SwitchCoreAsync(); } catch (Exception ex) { Log.Error("Switch core", ex); Post("error", new { message = "切換播放內核失敗：" + ex.Message }); } });
+        if (core)
+        {
+            int request = Interlocked.Increment(ref _coreSwitchRequest);
+            _ = Task.Run(() => SwitchCoreAsync(request));
+        }
         else if (reconfigure)
         {
             // a device that failed in exclusive mode gets another try after the user changes the output settings

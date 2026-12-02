@@ -1,0 +1,47 @@
+/* De-Asspy's cards in the DSP panel */
+.prodsp-band { gap: 8px; margin-top: 10px; }
+.prodsp-band .grow { flex: 1; }
+.prodsp-head { gap: 8px; flex-wrap: wrap; }
+.prodsp-head .grow { flex: 1; min-width: 140px; }
+/* the dialogs (「幫我挑」, the iPhone scan steps): MIKU's modal, smaller */
+.prodsp-dialog { width: min(520px, calc(100vw - 40px)); height: auto; max-height: calc(100vh - 60px); }
+.prodsp-dialog .modal-body p { margin: 0 0 10px; line-height: 1.6; }
+.prodsp-foot { display: flex; gap: 8px; padding: 10px 20px 18px; flex-wrap: wrap; }
+.prodsp-pick-foot { display: flex; gap: 8px; flex: 1; flex-wrap: wrap; align-items: center; }
+.prodsp-pick-foot .grow { flex: 1; }
+.prodsp-ab { margin: 10px 0 4px; }
+.prodsp-ab .chip { height: 40px; padding: 0 22px; font-size: 14px; }
+.prodsp-pick-result { font-size: 16px; font-weight: 600; margin: 8px 0; }
+.prodsp-auto { margin: 0 2px 6px; }
+/* the EQ (prodsp-eq.js) */
+.pq-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 2px 0 8px; }
+.pq-bar .grow { flex: 1; }
+.pq-ab button { min-width: 38px; font-weight: 700; }
+.pq-graph { position: relative; height: 220px; border-radius: 12px; background: rgba(var(--ink), .035); border: 1px solid var(--line); overflow: hidden; touch-action: none; }
+.pq-graph canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
+.pq-hint { margin-bottom: 4px; }
+.pq-strip { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 8px; }
+.pq-chip { height: 30px; padding: 0 10px 0 8px; border-radius: 15px; display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700;
+  color: var(--text); background: var(--surface-2); border: 1px solid var(--line-2); }
+.pq-chip i { width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
+.pq-chip small { font-weight: 500; color: var(--text-3); }
+.pq-chip.sel { border-color: var(--c); box-shadow: inset 0 0 0 1px var(--c); background: color-mix(in srgb, var(--c) 14%, var(--surface-2)); }
+.pq-chip.off { opacity: .55; }
+.pq-chip.off i { background: transparent; box-shadow: inset 0 0 0 2px var(--c); }
+.pq-add { padding: 0 12px; font-size: 16px; color: var(--text-2); }
+.pq-ed { border-left: 3px solid var(--c); padding: 4px 0 2px 12px; border-radius: 2px; }
+.pq-head { gap: 10px; }
+.pq-head .grow { flex: 1; }
+.pq-n { font-size: 13px; }
+.pq-solo { touch-action: none; user-select: none; }
+.pq-ed .btn.pq-solo.on { background: var(--c); border-color: var(--c); color: #0b1015; }
+.pq-row { gap: 10px; flex-wrap: wrap; }
+.pq-ch button { min-width: 40px; }
+.pq-slopes .chip { height: 26px; padding: 0 9px; }
+/* 虛擬喇叭 → 細調: the head, the angle, the room and the tone, folded */
+.prodsp-more { margin: 4px 0 0; }
+.prodsp-more > summary { display: flex; align-items: center; gap: 6px; padding: 6px 2px; cursor: pointer; list-style: none; font-size: 12.5px; color: var(--text-2); }
+.prodsp-more > summary::-webkit-details-marker { display: none; }
+.prodsp-more > summary::before { content: ""; width: 0; height: 0; border-left: 5px solid currentColor; border-top: 4px solid transparent; border-bottom: 4px solid transparent; transition: transform .15s; }
+.prodsp-more[open] > summary::before { transform: rotate(90deg); }
+.prodsp-more > summary:hover { color: var(--text); }

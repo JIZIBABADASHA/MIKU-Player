@@ -245,6 +245,7 @@ html.fullscreen #fullscreen-exit.is-visible:active {
 .seg button { height: 30px; padding: 0 13px; border-radius: 8px; color: var(--text-2); font-size: 13px; white-space: nowrap; }
 .seg button:hover { color: var(--text); }
 .seg button.on { background: rgba(var(--teal-rgb), .2); color: var(--text); font-weight: 600; box-shadow: inset 0 0 0 1px rgba(var(--teal-rgb), .5); }   /* the chosen one must read at a glance */
+.seg button.locked { opacity: .45; }   /* 進階 EQ before 進階 DSP is on: a click says where to turn it on */
 /* sort direction beside a sort selector (views.js sortDir) */
 .sortdir .i { transition: transform .25s var(--ease); }
 .sortdir.rev .i { transform: rotate(180deg); }
@@ -482,6 +483,10 @@ body.album-dragging, body.album-dragging * { user-select: none; cursor: grabbing
 .seek { width: 100%; display: flex; align-items: center; gap: 10px; color: var(--text-3); font-size: 11.5px; }
 .seek .time { width: 44px; text-align: center; }
 .slider { flex: 1; height: 16px; display: flex; align-items: center; cursor: pointer; position: relative; touch-action: none; }
+/* (a grab area 26 px tall: the bar's sliders are thin) */
+.slider::before { content: ""; position: absolute; left: 0; right: 0; top: -5px; bottom: -5px; }
+.slider:focus-visible { outline: none; }
+.slider:focus-visible .knob { opacity: 1; transform: none; box-shadow: 0 0 0 3px rgba(var(--teal-rgb), .55); }
 .slider .track { width: 100%; height: 4px; border-radius: 4px; background: rgba(var(--ink), .12); position: relative; overflow: hidden; transition: height .15s var(--ease); }
 .slider .fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--text); border-radius: 4px; transform-origin: left; width: 100%; transform: scaleX(0); will-change: transform; }
 .slider:hover .fill, .slider.drag .fill { background: var(--teal); }
@@ -536,7 +541,7 @@ body.album-dragging, body.album-dragging * { user-select: none; cursor: grabbing
 @keyframes star-breathe { 0%, 100% { opacity: .45; transform: scale(.78); } 50% { opacity: 1; transform: scale(1.12); } }
 @keyframes flare-breathe { 0%, 100% { opacity: 0; transform: scale(.4); } 50% { opacity: .6; transform: scale(.9); } }
 @media (prefers-reduced-motion: reduce) { .sig.q-bitperfect:not(.dsd):not(.hires), .sig.q-bitperfect:not(.dsd):not(.hires) .dot::before, .sig.q-bitperfect:not(.dsd):not(.hires) .dot::after, .sigpop .q-bitperfect:not(.dsd):not(.hires) h3 .dot::before, .sigpop .q-bitperfect:not(.dsd):not(.hires) h3 .dot::after, .sig.q-low .dot { animation: none; } }
-.vol { display: flex; align-items: center; gap: 4px; width: 178px; flex: none; }
+.vol { display: flex; align-items: center; gap: 4px; width: 210px; flex: none; }   /* (the slider ~110 px: room to set a dB) */
 .vol .slider { flex: 1; }
 .vol .db { width: 56px; font-size: 11.5px; color: var(--text-3); text-align: right; white-space: nowrap; }
 .vol.disabled .slider { opacity: .35; pointer-events: none; }
@@ -557,6 +562,7 @@ body.album-dragging, body.album-dragging * { user-select: none; cursor: grabbing
    spread, moved up when it opened upwards, and a press near an item's lower edge was released on another (no click) */
 .menu button { position: relative; overflow: hidden; display: flex; width: 100%; align-items: center; gap: 12px; height: 36px; padding: 0 12px; border-radius: 8px; color: var(--text); font-size: 13.5px; text-align: left; }
 .menu button:hover { background: rgba(var(--ink), .08); }
+.menu button:focus-visible { background: rgba(var(--ink), .08); outline: 2px solid var(--teal); outline-offset: -2px; }
 .menu button svg.i { width: 18px; height: 18px; color: var(--text-2); }
 .menu hr { border: 0; border-top: 1px solid var(--line); margin: 5px 4px; }
 /* the chosen one of a choice (album versions): accent tint, thin accent edge, accent check, bolder text; others: no icon */
@@ -1555,6 +1561,15 @@ body.album-dragging, body.album-dragging * { user-select: none; cursor: grabbing
 /* ───────────── drawers ───────────── */
 .scrim { position: fixed; inset: 0; background: rgba(var(--shadow-rgb), calc(.35 * var(--sh))); z-index: 90; opacity: 0; transition: opacity .3s var(--ease); pointer-events: none; }
 .scrim.on { opacity: 1; pointer-events: auto; }
+/* with the DSP panel open the playback bar stays usable: the scrim stops above it (when the bar is shown) */
+:root.drawer-dsp:not(:has(#np.on)) .scrim, :root.drawer-dsp.bar-peek .scrim { bottom: var(--bar); }
+/* 玻璃：播放列是浮著的，下面還有 12px（themes/glass.css #app 的 padding）。暗幕要停在播放列的上緣，
+   不然它會壓住播放列最上面 12px，看起來像有一層東西蓋在播放列上（12-02：「玻璃底下還是會蓋到播放介面」） */
+:root[data-theme="glass"].drawer-dsp:not(:has(#np.on)) .scrim, :root[data-theme="glass"].drawer-dsp.bar-peek .scrim { bottom: calc(var(--bar) + 12px);
+  /* (它的底邊落在面板和播放列中間那 12px 的空隙：淡出，不留一條橫線) */
+  background: linear-gradient(to bottom, rgba(var(--shadow-rgb), calc(.35 * var(--sh))) calc(100% - 12px), rgba(var(--shadow-rgb), 0)); }
+/* …and the handle that puts the bar away over Now Playing is not offered while the panel is shown (the bar stays) */
+:root.drawer-dsp #bar-peek { opacity: 0 !important; pointer-events: none !important; }
 .drawer {
   position: fixed; top: 10px; bottom: calc(var(--bar) + 10px); right: 10px; width: 400px; z-index: 100;
   background: var(--drawer-bg); backdrop-filter: blur(30px); border: 1px solid var(--line-2); border-radius: 18px;
@@ -1778,18 +1793,147 @@ select.sel option { background: var(--surface-2); color: var(--text); }
 .chip { height: 30px; padding: 0 12px; border-radius: 15px; background: var(--surface-2); border: 1px solid var(--line-2); color: var(--text-2); font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px; transition: background .15s, color .15s, border-color .15s; }
 .chip:hover { color: var(--text); background: var(--surface-3); }
 .chip.on { border-color: var(--teal); color: var(--teal-2); background: var(--teal-dim); }
-.range { -webkit-appearance: none; appearance: none; height: 4px; border-radius: 4px; background: rgba(var(--ink), .3); outline: none; width: 180px; }
-.range::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: var(--knob); box-shadow: 0 0 0 1px rgba(var(--ink), .3), 0 2px 6px rgba(var(--shadow-rgb), calc(.4 * var(--sh))); cursor: pointer; }
+/* (the input 22 px tall, so it is easy to grab; the 4 px track drawn inside it: the look unchanged) */
+.range { -webkit-appearance: none; appearance: none; height: 22px; margin: -7px 2px; border-radius: 4px; background: transparent; outline: none; width: 180px; cursor: pointer; }
+.range::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: rgba(var(--ink), .3); }
+.range::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%; background: var(--knob); box-shadow: 0 0 0 1px rgba(var(--ink), .3), 0 2px 6px rgba(var(--shadow-rgb), calc(.4 * var(--sh))); cursor: pointer; }
 .caps { color: var(--text-3); font-size: 12px; margin-top: 4px; }
 .warn { margin: 12px 22px; padding: 11px 14px; border-radius: 10px; background: var(--pink-dim); color: var(--pink-text); font-size: 13px; }
 
 /* DSP */
 .dsp-card { background: rgba(var(--ink), .03); border: 1px solid var(--line); border-radius: 14px; margin: 0 10px 12px; padding: 14px 16px; transition: opacity .3s; }
 .dsp-card.off { opacity: .5; }
+.dsp-ext { display: contents; }   /* a module's cards (MikuExt dspPanel) sit among MIKU's own */
 .dsp-card h3 { margin: 0 0 10px; font-size: 14px; display: flex; align-items: center; gap: 10px; }
 .dsp-card h3 .grow { flex: 1; }
 .eq-graph { position: relative; height: 210px; margin: 0 -4px; border-radius: 10px; background: rgba(var(--shadow-rgb), calc(.18 * var(--sh))); overflow: hidden; }
 .eq-graph canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* the EQ's 基礎 view: 15 sliders over the curve they make */
+.dsp-eqview { gap: 10px; margin-top: 0; }
+.dsp-eqview .dsp-builtins { flex: 1 1 auto; min-width: 0; gap: 6px; }
+.dsp-builtins .chip { height: 28px; }
+.dsp-custom[disabled] { cursor: default; }
+.dsp-custom:not(.on) { display: none; }
+.geq-plot, .geq-all { --geq-h: 140px; } .geq-plot { position: relative; padding-left: 28px; margin: 4px 0 2px; }
+.geq-cols { display: flex; position: relative; }
+.geq-col { flex: 1 1 0; min-width: 22px; display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: ns-resize; touch-action: none; }
+.geq-v, .geq-f { height: 14px; line-height: 14px; font-size: 10.5px; color: var(--text-3); white-space: nowrap; }
+.geq-track { position: relative; width: 100%; height: var(--geq-h); cursor: ns-resize; touch-action: none; outline: none; contain: layout paint; }
+.geq-track::before { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 3px; transform: translateX(-50%); border-radius: 2px; background: rgba(var(--ink), .08); }
+.geq-mid { position: absolute; left: 50%; top: 50%; width: 9px; height: 1px; transform: translate(-50%, -50%); background: rgba(var(--ink), .22); }
+.geq-fill { position: absolute; left: calc(50% - 1.5px); top: 0; width: 3px; height: calc(var(--geq-h) / 2); border-radius: 2px; background: var(--teal); transform-origin: 50% 100%; transform: scaleY(0); }
+.geq-fill.cut { top: calc(var(--geq-h) / 2); transform-origin: 50% 0; background: rgba(var(--teal-rgb), .5); }
+.geq-thumb { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; border-radius: 50%; background: var(--text);
+  transform: translate(-50%, -50%) translateY(calc(var(--v, 0) * var(--geq-h) / -2));
+  box-shadow: 0 0 0 3px rgba(var(--teal-rgb), .3), 0 2px 6px rgba(0, 0, 0, .3); }
+.geq-track:hover .geq-thumb, .geq-track.drag .geq-thumb, .geq-track:focus-visible .geq-thumb { box-shadow: 0 0 0 5px rgba(var(--teal-rgb), .35), 0 2px 6px rgba(0, 0, 0, .3); }
+.geq-track:focus-visible::before { background: rgba(var(--teal-rgb), .35); }
+.geq-curve { position: absolute; left: 28px; top: 18px; width: calc(100% - 28px); height: var(--geq-h); pointer-events: none; overflow: visible; }
+.geq-curve path { fill: none; stroke: rgba(var(--teal-rgb), .55); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.geq-curve .geq-zero-l { stroke: rgba(var(--ink), .1); stroke-dasharray: 3 4; }
+.geq-scale { position: absolute; left: 0; top: 18px; width: 22px; height: var(--geq-h); display: flex; flex-direction: column; justify-content: space-between; font-size: 10px; color: var(--text-3); text-align: right; }
+.geq-scale span { height: 0; line-height: 0; }
+.geq.off .geq-fill, .geq.off .geq-curve path { opacity: .4; }
+/* a value that takes a typed number (a click on it): the box sits over the value, a little wider than it */
+.typein { position: relative; cursor: text; border-radius: 4px; }
+.typein:hover { color: var(--text); background: rgba(var(--ink), .06); }
+.typein:focus-visible { outline: 2px solid rgba(var(--teal-rgb), .6); outline-offset: 1px; }
+.typein.typing { color: transparent; }
+.typein-box { position: absolute; top: 50%; right: 0; transform: translateY(-50%); z-index: 2; width: max(100%, 64px); height: 26px; box-sizing: border-box;
+  padding: 0 6px; border: 1px solid rgba(var(--teal-rgb), .7); border-radius: 6px; background: var(--drawer-bg); color: var(--text);
+  font: inherit; font-size: 12.5px; text-align: right; outline: none; box-shadow: 0 4px 14px rgba(var(--shadow-rgb), calc(.35 * var(--sh))); }
+.geq-v .typein-box { right: auto; left: 50%; transform: translate(-50%, -50%); width: 52px; text-align: center; }
+/* a slider's value with − / ＋ beside it; the value looks like a field to type into */
+.dsp-val { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.dsp-row .dsp-val .v { min-width: 64px; text-align: center; padding: 3px 6px; border: 1px solid var(--line); border-radius: 7px; background: rgba(var(--ink), .03); }
+.dsp-row .dsp-val .v.typein:hover { border-color: rgba(var(--teal-rgb), .55); }
+.dsp-row .dsp-val .typein-box { right: 50%; transform: translate(50%, -50%); width: max(100%, 76px); text-align: center; }
+.dsp-nudge { width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: var(--text-2); font: 600 15px/1 var(--font, inherit); cursor: pointer; flex: none; }
+.dsp-nudge:hover { background: rgba(var(--ink), .08); color: var(--text); }
+.dsp-nudge:active { background: rgba(var(--teal-rgb), .25); }
+.range:disabled ~ .dsp-val .dsp-nudge { opacity: .4; pointer-events: none; }
+/* held on a snap point (0, the middle, a default, a standard value): the knob flashes once */
+.dsp-row.snapped .range::-webkit-slider-thumb { box-shadow: 0 0 0 5px rgba(var(--teal-rgb), .45), 0 2px 6px rgba(var(--shadow-rgb), calc(.4 * var(--sh))); }
+.dsp-row.snapped .dsp-val .v { border-color: rgba(var(--teal-rgb), .8); color: var(--text); }
+.range.drag { cursor: grabbing; }
+.dsp-preamp-now .v { text-align: left; min-width: 0; flex: 1; }
+.dsp-shift { flex-wrap: wrap; gap: 8px; }
+.dsp-shift .v { min-width: 56px; text-align: center; padding: 3px 6px; border: 1px solid var(--line); border-radius: 7px; }
+.dsp-shift-t { font-size: 12px; }
+.dsp-tips { margin-top: 4px; font-size: 12px; color: var(--text-3); }
+.dsp-group-d { margin: -4px 2px 10px; font-size: 12px; color: var(--text-3); }
+/* 整體: the 16th slider, set apart */
+.geq-row { display: flex; align-items: stretch; gap: 6px; }
+.geq-row > .geq-plot { flex: 1; min-width: 0; }
+.geq-all { flex: 0 0 44px; margin: 4px 0 2px; border-left: 1px dashed var(--line-2); padding-left: 6px; }
+.geq-all .geq-fill { background: var(--text-2); }
+.geq-all .geq-f { color: var(--text-2); font-weight: 600; }
+
+/* 放大: the DSP panel over the whole window, opaque (nothing behind it is blurred every frame). Up to 1480 px wide in the
+ * middle; in each group the cards flow in even columns (no holes, every card its own height), the EQ, the group's head
+ * and any loose row across all of them; the EQ's sliders and curves taller */
+#dsp.full { left: 10px; width: auto; background: var(--bg); backdrop-filter: none; -webkit-backdrop-filter: none; }
+#dsp.full .drawer-body { padding: 0 20px 24px; }
+#dsp.full .drawer-body > * { max-width: 1480px; margin-left: auto; margin-right: auto; }
+#dsp.full .dsp-group { padding-left: 16px; }
+#dsp.full .dsp-group > .dsp-card { margin: 0 0 14px; }
+#dsp.full .dsp-group > .dsp-card[data-key="eq"] { margin-bottom: 16px; }
+#dsp.full .dsp-cols { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 14px; }
+#dsp.full .dsp-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+#dsp.full .dsp-col > .dsp-card { margin: 0; }
+#dsp.full .dsp-group > .dsp-row { margin: 0 0 14px; padding: 10px 16px; border: 1px solid var(--line); border-radius: 14px; background: rgba(var(--ink), .03); }
+#dsp.full .dsp-card .dsp-desc { margin: 2px 0 0; }
+#dsp.full .geq-plot, #dsp.full .geq-all { --geq-h: clamp(200px, calc(100vh - 800px), 300px); }   /* (its full 300 px from a 1100 px window up) */
+#dsp.full .geq-v, #dsp.full .geq-f { font-size: 12px; }
+#dsp.full .eq-graph { height: 360px; }
+#dsp.full .pq-graph { height: 380px; }
+#dsp.full .pq-ed { max-width: 1100px; }
+/* 放大: the row of stages and 按住聽原音 beside it (no sentence above them any more); a notice (DSP off, DoP) keeps its own line */
+#dsp.full .dsp-status:not(:has(> b)) { flex-wrap: nowrap; }
+#dsp.full .dsp-status:not(:has(> b)) .dsp-chain.big { order: -1; flex: 1 1 0; min-width: 0; }
+#dsp.full .dsp-status:not(:has(> b)) .dsp-ab { flex: none; margin-left: 4px; }
+/* what scrolls in 放大 fades out at the panel's lower edge and under its head instead of being cut there (12-02:
+   「為什麽下面會蓋到」「超醜」): two strips in the panel's own colour over the scrolling part, no mask (cheap to paint) */
+#dsp.full::before, #dsp.full::after { content: ''; position: absolute; left: 1px; right: 14px; height: 22px; pointer-events: none; z-index: 2; }
+#dsp.full::before { top: var(--dsp-head-h, 66px); background: linear-gradient(to bottom, var(--bg), transparent); opacity: 0; transition: opacity .2s; }
+#dsp.full.scrolled::before { opacity: 1; }
+#dsp.full::after { bottom: 1px; height: 28px; border-radius: 0 0 18px 18px; background: linear-gradient(to top, var(--bg) 15%, transparent); }
+#dsp.full.at-end::after { opacity: 0; }
+#dsp.full::after { transition: opacity .2s; }
+/* 放大 in a short window (12-02: at 980x640 the effect row took 191 px and the EQ's sliders began under the fold): the
+   effect row is one line of small switches (number, name, switch; the value is in its tip and on the card below), and
+   the EQ's plot takes the height left, between 150 px and its usual size. Tall windows keep the large cards; the side
+   panel is as it was. */
+@media (max-height: 1000px) {
+  #dsp.full .dsp-status { gap: 8px; padding: 8px 10px; margin-bottom: 8px; }
+  #dsp.full .dsp-status .dsp-chain.big { padding: 0; }
+  /* (two lines: the name, and under it what the stage does now: 「右 65」 is read without hovering) */
+  #dsp.full .dsp-chain.big .dsp-node { display: grid; grid-template-columns: minmax(min-content, 1fr) auto; grid-template-rows: auto auto; column-gap: 6px; row-gap: 1px; align-content: center; align-items: center;
+    flex: 1 1 0; min-width: min-content; height: 46px; padding: 0 8px; border-radius: 10px; }
+  #dsp.full .dsp-chain.big .dsp-node-ic { display: none; }
+  #dsp.full .dsp-chain.big .dsp-node-h { grid-column: 1; grid-row: 1; min-width: 0; }
+  #dsp.full .dsp-chain.big .dsp-node-h b { overflow: visible; }
+  /* (the value takes the pill's whole width under the name and the switch, and never widens the pill: the names decide the widths) */
+  #dsp.full .dsp-chain.big .dsp-node small { grid-column: 1 / 3; grid-row: 2; width: 0; min-width: 100%; max-width: none; font-size: 10.5px; line-height: 1.2; }
+  #dsp.full .dsp-chain.big .dsp-node-sw { grid-column: 2; grid-row: 1; align-self: center; transform: scale(.7); transform-origin: right center; margin: 0 -2px 0 -12px; }
+  #dsp.full .dsp-status .dsp-chain.big .dsp-link { flex: 0 1 12px; min-width: 4px; }
+  #dsp.full .dsp-chain.big .dsp-node.sel::after { bottom: -10px; width: 10px; height: 8px; margin-left: -5px; }
+  #dsp.full .geq-plot, #dsp.full .geq-all { --geq-h: clamp(150px, calc(100vh - 472px), 300px); }
+  #dsp.full .eq-graph { height: clamp(170px, calc(100vh - 420px), 360px); }
+  #dsp.full .pq-graph { height: clamp(180px, calc(100vh - 700px), 380px); }   /* (De-Asspy's: its band's controls fit under it) */
+}
+/* …and narrow, with a module's stage in the row (8 or more) or longer names (not Chinese): the numbers go so every
+   name still fits whole */
+@media (max-height: 1000px) and (max-width: 1160px) {
+  #dsp.full .dsp-chain.big:has(> .dsp-node:nth-of-type(8)) .dsp-node-h i, :root:not(:lang(zh)) #dsp.full .dsp-chain.big .dsp-node-h i { display: none; }
+  #dsp.full .dsp-chain.big:has(> .dsp-node:nth-of-type(8)) .dsp-node, :root:not(:lang(zh)) #dsp.full .dsp-chain.big .dsp-node { padding: 0 7px; }
+}
+.geq-note { margin-top: 4px; }
+.geq-notes { flex: 1 1 0; min-width: 0; }
+.geq-notes .dsp-hint { margin: 0; }
+.geq-notes .dsp-hint + .dsp-hint { margin-top: 2px; }
+.dsp-actions:has(> .geq-notes) { flex-wrap: nowrap; align-items: flex-start; }
+.dsp-actions:has(> .geq-notes) > .grow { display: none; }
 .eq-handle { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; display: grid; place-items: center; font-size: 10.5px; font-weight: 700; color: var(--on-accent); background: var(--teal); box-shadow: 0 0 0 3px rgba(var(--bg-rgb), .6); cursor: grab; transition: transform .15s var(--spring), background .15s; z-index: 2; }
 .eq-handle:hover { transform: scale(1.15); }
 .eq-handle.sel { background: var(--knob); transform: scale(1.2); }
@@ -1808,19 +1952,154 @@ select.sel option { background: var(--surface-2); color: var(--text); }
 .dsp-status b::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; vertical-align: 1px; background: var(--text-3); }
 .dsp-status.on b::before { background: var(--teal); }
 .dsp-status span { flex: 1; min-width: 160px; }
-.dsp-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 0 10px 12px; }
-.chip.dsp-tile { height: 40px; border-radius: 12px; padding: 0 12px; gap: 10px; justify-content: flex-start; font-size: 13px; }
-.dsp-tile .switch { pointer-events: none; transform: scale(.8); margin-left: -4px; }
-.dsp-tile-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsp-card h3 { min-height: 24px; }
+/* the panel (dsp.js): the processing order, groups with a rail, cards that say whether they change the sound */
+.dsp-master-l { font-size: 13px; color: var(--text-2); }
+.dsp-status .dsp-flow-t { flex: 1; min-width: 160px; font-size: 12.5px; color: var(--text-2); }
+/* the processing order: every stage a small card, linked one to the next; lit when it changes the sound */
+.dsp-chain { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: stretch; row-gap: 6px; padding: 2px 0; }
+.dsp-node { flex: 0 0 auto; display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 9px; border: 1px solid var(--line); background: rgba(var(--ink), .025); color: var(--text-3); font: inherit; text-align: left; }
+button.dsp-node { cursor: pointer; }
+button.dsp-node:hover { border-color: rgba(var(--teal-rgb), .5); }
+.dsp-node-h { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.dsp-node-h i { flex: none; width: 15px; height: 15px; border-radius: 50%; display: grid; place-items: center; font: 600 9.5px/1 var(--font, inherit); font-style: normal; background: rgba(var(--ink), .1); color: var(--text-2); }
+.dsp-node b { font-size: 12px; font-weight: 600; color: var(--text-2); white-space: nowrap; }
+.dsp-node small { max-width: 10em; font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dsp-node.on { border-color: rgba(var(--teal-rgb), .6); background: rgba(var(--teal-rgb), .12); color: var(--text-2); }
+.dsp-node.on b { color: var(--text); }
+.dsp-node.on .dsp-node-h i { background: var(--teal); color: var(--on-accent); }
+.dsp-node.unsup, .dsp-node.dark { opacity: .55; }
+/* 放大: the order is the navigation. Big cards with an icon, the state, a small switch; lit (teal, glowing) when the
+ * stage changes the sound, plain when on but changing nothing, dark and grey when off; the picked one outlined with a
+ * notch toward its settings below. All static (no running animation): one short flash when a switch flips. */
+.dsp-chain.big { flex-wrap: nowrap; row-gap: 0; padding: 8px 0 12px; }
+.dsp-chain.big .dsp-node { flex: 1 1 0; min-width: 0; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto auto;
+  column-gap: 8px; row-gap: 4px; align-items: center; padding: 12px 12px 11px; border-radius: 14px;
+  border: 1px solid var(--line-2); background: rgba(var(--ink), .045); color: var(--text-2); opacity: 1; filter: none;
+  transition: background .25s, border-color .25s, box-shadow .25s, opacity .25s, filter .25s; }
+.dsp-chain.big .dsp-node-ic { justify-self: start; margin-bottom: 4px; width: 36px; height: 36px; padding: 7px; box-sizing: border-box; border-radius: 10px;
+  background: rgba(var(--ink), .07); fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; color: var(--text-2); }
+.dsp-chain.big .dsp-node-h { grid-column: 1 / 3; gap: 6px; }
+.dsp-chain.big .dsp-node b { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; }
+.dsp-chain.big .dsp-node small { grid-column: 1 / 3; max-width: none; font-size: 11.5px; }
+.dsp-chain.big .dsp-node-h i { width: 17px; height: 17px; font-size: 10px; }
+.dsp-chain.big .dsp-node-sw { grid-row: 1; grid-column: 2; align-self: start; transform: scale(.75); transform-origin: top right; margin: -2px -4px 0 0; }
+.dsp-chain.big .dsp-node.on { border-color: rgba(var(--teal-rgb), .9); color: var(--text);
+  background: linear-gradient(140deg, rgba(var(--teal-rgb), .32), rgba(var(--teal-rgb), .1));
+  box-shadow: 0 0 0 1px rgba(var(--teal-rgb), .45), 0 6px 20px rgba(var(--teal-rgb), .28); }
+.dsp-chain.big .dsp-node.on .dsp-node-ic { background: var(--teal); color: var(--on-accent); }
+.dsp-chain.big .dsp-node.on small { color: var(--text); }
+/* a stage that is off: its name stays readable (12-02), the rest of the card goes pale */
+.dsp-chain.big .dsp-node.dark { background: transparent; border-style: dashed; }
+.dsp-chain.big .dsp-node.dark b { color: var(--text-2); }
+.dsp-chain.big .dsp-node.dark > :not(.dsp-node-h), .dsp-chain.big .dsp-node.dark .dsp-node-h i { opacity: .45; filter: grayscale(1); transition: opacity .25s; }
+.dsp-chain.big .dsp-node.dark:hover > :not(.dsp-node-h) { opacity: .8; }
+.dsp-chain.big .dsp-node.sel { outline: 2px solid var(--text-2); outline-offset: 2px; }
+.dsp-chain.big .dsp-node.sel::after { content: ''; position: absolute; left: 50%; bottom: -13px; width: 12px; height: 12px; margin-left: -6px;
+  background: var(--text-2); clip-path: polygon(50% 100%, 0 0, 100% 0); }
+/* (the links give way first in a narrow window: 26 px down to 8, so the eight cards always fit) */
+.dsp-chain.big .dsp-link { flex: 0 1 26px; min-width: 8px; height: 2px; }
+.dsp-status .dsp-chain.big .dsp-link { flex: 0 1 26px; }
+.dsp-chain.big .dsp-link.on { box-shadow: 0 0 6px rgba(var(--teal-rgb), .6); }
+.dsp-chain.big .dsp-link i { display: none; }
+@keyframes dsp-lit { 0% { transform: scale(.96); box-shadow: 0 0 0 0 rgba(var(--teal-rgb), .75); } 55% { transform: scale(1.03); box-shadow: 0 0 0 12px rgba(var(--teal-rgb), 0); } 100% { transform: none; } }
+@keyframes dsp-dim { 0% { transform: scale(1.02); } 100% { transform: none; } }
+.dsp-chain.big .dsp-node.lit-up { animation: dsp-lit .5s ease-out; }
+.dsp-chain.big .dsp-node.dim-down { animation: dsp-dim .45s ease-out; }
+.dsp-still .dsp-chain.big .dsp-node.lit-up, .dsp-still .dsp-chain.big .dsp-node.dim-down { animation: none; }
+/* 放大: under the order only the picked stage (dsp.js stageView) */
+#dsp.full .dsp-group:not(.has-sel) { display: none; }
+#dsp.full .dsp-miku > .dsp-group-h, #dsp.full .dsp-miku > .dsp-group-d, #dsp.full .dsp-miku .dsp-chev { display: none; }
+#dsp.full .dsp-miku > .dsp-card:not(.stage-sel) { display: none; }
+/* (a small card holds several effects, a module's among them: the module's group shows only its cards and rows of that
+   small card, with no head of its own, in line with MIKU's) */
+#dsp.full .dsp-ext .dsp-card:not(.stage-sel), #dsp.full .dsp-ext [data-at]:not(.stage-sel) { display: none; }
+#dsp.full .dsp-ext { padding-left: 0; }
+#dsp.full .dsp-ext::before { display: none; }
+#dsp.full .dsp-stage-cols .dsp-chev { display: none; }
+#dsp.full .dsp-stage-cols .dsp-card h3 { cursor: default; }
+#dsp.full .dsp-miku { padding-left: 0; }
+#dsp.full .dsp-miku::before { display: none; }
+#dsp.full .dsp-miku > .dsp-card.stage-sel:not([data-key="eq"]) { max-width: 760px; margin-left: auto; margin-right: auto; }
+#dsp.full .dsp-miku > .dsp-card.stage-sel h3 { cursor: default; }
+/* (not the status line's own text and dot) */
+.dsp-status .dsp-chain span { min-width: 0; }
+.dsp-status .dsp-chain .dsp-link { flex: 1 0 12px; }   /* the links take the room left: the cards keep their size */
+.dsp-status .dsp-chain b::before { content: none; }
+.dsp-status .dsp-chain .dsp-node-h { flex: none; }
+.dsp-link { flex: 0 0 10px; align-self: center; height: 2px; background: var(--line-2); position: relative; }
+.dsp-link::after { content: ''; position: absolute; right: -1px; top: -3px; border: 4px solid transparent; border-right: 0; border-left: 5px solid var(--line-2); }
+.dsp-link.on { background: rgba(var(--teal-rgb), .7); }
+.dsp-link.on::after { border-left-color: rgba(var(--teal-rgb), .7); }
+/* a card's (and a module group's) number in that order */
+.dsp-no { flex: none; width: 18px; height: 18px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 10.5px; font-weight: 650; background: rgba(var(--ink), .1); color: var(--text-2); }
+.dsp-card.s-on .dsp-no { background: var(--teal); color: var(--on-accent); }
+.dsp-group-h .dsp-no { margin-right: 8px; }
+.dsp-group { position: relative; margin: 4px 10px 8px; padding-left: 12px; }
+.dsp-group::before { content: ""; position: absolute; left: 0; top: 4px; bottom: 12px; width: 2px; border-radius: 1px; background: rgba(var(--teal-rgb), .55); }
+.dsp-group .dsp-card { margin: 0 0 10px; }
+.dsp-ext.dsp-group { display: block; }
+.dsp-group-h { display: flex; align-items: center; gap: 10px; min-height: 30px; margin: 0 2px 8px; }
+.dsp-group-n { font-size: 12.5px; letter-spacing: .04em; color: var(--text-2); font-weight: 600; }
+.dsp-group-h small { font-size: 12px; }
+.dsp-card { border-left-width: 3px; }
+.dsp-card.s-on, .dsp-card.s-idle { border-left-color: var(--teal); }
+.dsp-card h3 { margin: 0; cursor: pointer; user-select: none; }
+.dsp-card.open h3 { margin-bottom: 10px; }
+.dsp-badge { flex: none; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 11.5px; font-weight: 600; display: inline-flex; align-items: center; background: rgba(var(--ink), .08); color: var(--text-3); }
+.s-on .dsp-badge { background: rgba(var(--teal-rgb), .16); color: var(--teal-2); }
+.s-idle .dsp-badge, .s-unsup .dsp-badge { background: color-mix(in srgb, var(--amber) 18%, transparent); color: var(--amber); }
+#dsp .dsp-card.s-unsup > .dsp-why { opacity: 1; }   /* (the card dimmed, the reason not) */
+:root[data-mode="day"] .s-on .dsp-badge { color: color-mix(in srgb, var(--teal) 60%, #000); }
+:root[data-mode="day"] .s-idle .dsp-badge, :root[data-mode="day"] .dsp-why { color: color-mix(in srgb, var(--amber) 55%, #000); }
+.dsp-why { margin: 6px 0 0; font-size: 12.5px; color: var(--amber); }
+.dsp-sum { display: block; width: 100%; text-align: left; margin: 6px 0 0; padding: 0; background: none; border: 0; font-size: 12.5px; color: var(--text-2); cursor: pointer; }
+.dsp-sum:hover .dsp-more { color: var(--teal-2); }
+.dsp-more { color: var(--text-3); white-space: nowrap; }
+.dsp-chev { flex: none; width: 8px; height: 8px; margin: 0 4px; border-right: 1.5px solid var(--text-3); border-bottom: 1.5px solid var(--text-3); transform: rotate(45deg) translate(-2px, -2px); transition: transform .2s; }
+.dsp-card.open .dsp-chev { transform: rotate(-135deg) translate(-2px, -2px); }
+#dsp .dsp-card.off h3 > .dsp-chev { opacity: .5; }
+.dsp-card.flash { box-shadow: 0 0 0 2px rgba(var(--teal-rgb), .6); transition: box-shadow .3s; }
+.dsp-card .dsp-preamp { border-top: 0; margin-top: 0; padding-top: 5px; }
+/* motion: one-shot, transform / opacity only (cheap without a GPU too); nothing loops. The drawer opening: the processing
+ * order lights up step by step like a signal passing through, the rails grow down, the cards come up from below. */
+.dsp-card { position: relative; }
+.dsp-card.s-on { background: linear-gradient(90deg, rgba(var(--teal-rgb), .08), transparent 45%), rgba(var(--ink), .03); }
+.dsp-card:not(.open):hover { border-color: var(--line-2); }
+.dsp-card.s-on:not(.open):hover, .dsp-card.s-idle:not(.open):hover { border-left-color: var(--teal-2); }
+@keyframes dsp-rise { from { opacity: 0; transform: translateY(28px) scale(.97); } 55% { opacity: 1; } to { opacity: 1; transform: none; } }
+@keyframes dsp-node { 0% { opacity: 0; transform: scale(.85); } 60% { opacity: 1; transform: scale(1.03); } 100% { opacity: 1; transform: none; } }
+@keyframes dsp-link { from { opacity: 0; transform: scaleX(0); } to { opacity: 1; transform: none; } }
+@keyframes dsp-drop { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
+@keyframes dsp-rail { from { transform: scaleY(0); } to { transform: none; } }
+@keyframes dsp-pop { 0% { opacity: 0; transform: scale(.4); } 70% { opacity: 1; transform: scale(1.12); } 100% { opacity: 1; transform: none; } }
+@keyframes dsp-unfold { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+@keyframes dsp-chev-open { from { transform: rotate(45deg) translate(-2px, -2px); } to { transform: rotate(-135deg) translate(-2px, -2px); } }
+@keyframes dsp-chev-close { from { transform: rotate(-135deg) translate(-2px, -2px); } to { transform: rotate(45deg) translate(-2px, -2px); } }
+@keyframes dsp-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+.dsp-enter .dsp-node { animation: dsp-node .4s cubic-bezier(.3, 1.3, .5, 1) both; animation-delay: calc(200ms + var(--i, 0) * 45ms); }
+.dsp-enter .dsp-link { transform-origin: 0 50%; animation: dsp-link .25s ease-out both; animation-delay: calc(180ms + var(--i, 0) * 45ms); }
+.dsp-enter .dsp-status { animation: dsp-drop .45s cubic-bezier(.2, .8, .2, 1) both; }
+.dsp-enter .dsp-group.dsp-in::before { transform-origin: top; animation: dsp-rail .9s cubic-bezier(.3, .7, .2, 1) both; animation-delay: calc(140ms + var(--i, 0) * 40ms); }
+.dsp-enter .dsp-group-h.dsp-in, .dsp-enter .dsp-card.dsp-in { animation: dsp-rise .6s cubic-bezier(.2, .85, .25, 1.1) both; animation-delay: calc(160ms + var(--i, 0) * 40ms); }
+.dsp-enter .dsp-in.s-on .dsp-badge { animation: dsp-pop .45s cubic-bezier(.3, 1.4, .5, 1) both; animation-delay: calc(420ms + var(--i, 0) * 40ms); }
+.dsp-card.unfold > :not(h3) { animation: dsp-unfold .32s cubic-bezier(.2, .8, .2, 1) both; }
+.dsp-card.unfold > :nth-child(n+4) { animation-delay: 40ms; }
+.dsp-card.unfold > :nth-child(n+6) { animation-delay: 80ms; }
+.dsp-card.unfold .dsp-chev { animation: dsp-chev-open .25s ease-out both; }
+.dsp-card.fold .dsp-chev { animation: dsp-chev-close .25s ease-out both; }
+.dsp-card.fold .dsp-sum, .dsp-card.fold .dsp-why { animation: dsp-drop .25s ease-out both; }
+.dsp-card.lit { overflow: hidden; }
+.dsp-card.lit::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(100deg, transparent 25%, rgba(var(--teal-rgb), .22) 50%, transparent 75%); animation: dsp-sweep .7s cubic-bezier(.3, .6, .3, 1) both; }
+.dsp-card.lit .dsp-badge { animation: dsp-pop .45s cubic-bezier(.3, 1.4, .5, 1) both; }
+#dsp-body.dsp-still *, #dsp-body.dsp-still *::before, #dsp-body.dsp-still *::after { animation: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  #dsp-body *, #dsp-body *::before, #dsp-body *::after { animation: none !important; }
+}
 #dsp .dsp-card.off { opacity: 1; }
 #dsp .dsp-card.off > :not(h3), #dsp .dsp-card.off h3 > :not(.switch) { opacity: .5; transition: opacity .3s; }
 .dsp-center { cursor: pointer; border-radius: 6px; }
 .dsp-center:hover { color: var(--teal-2); }
-.dsp-presets { margin-bottom: 10px; }
-.dsp-presets .chip { height: 28px; }
-.dsp-custom[disabled] { cursor: default; }
-.dsp-custom:not(.on) { display: none; }
 .dsp-hint { margin: 8px 2px 0; font-size: 12px; color: var(--text-3); }
 .dsp-clip { margin: 6px 2px 0; font-size: 12.5px; color: var(--pink-text); }
 .dsp-row { display: flex; align-items: center; gap: 12px; padding: 5px 0; min-height: 34px; }
@@ -1850,6 +2129,8 @@ select.sel option { background: var(--surface-2); color: var(--text); }
 .dsp-foot { margin: 2px 12px 4px; display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--text-3); }
 .band-head td { color: var(--text-3); font-size: 12px; }
 .dsp-ab { margin-left: auto; touch-action: none; user-select: none; }
+/* held: the theme's own primary button (dsp.js adds .primary while it is held), so its text can be read on its
+   fill in every theme (12-02: 「有些主題按著聽原音字會消失」: this rule's colour won, a theme's hover fill stayed) */
 .dsp-ab.on { background: var(--teal); color: var(--on-accent); }
 .dsp-status.ab b::before { background: var(--text-3); }
 .dsp-dim { opacity: .45; }
@@ -1957,7 +2238,7 @@ a.link:hover { text-decoration: underline; }
   #bar { grid-template-columns: minmax(160px, 1fr) minmax(260px, 520px) minmax(max-content, 1fr); gap: 14px; padding: 0 14px; }
   .sig span { display: none; }
   .sig { padding: 0 10px; }
-  .vol { width: 128px; }
+  .vol { width: 148px; }
   .vol .db { display: none; }
   .np-mini .art { --art: 50px; }
 }
@@ -2447,3 +2728,53 @@ mark.hit {
 /* a page or list being dragged with the mouse (dragscroll.js) */
 :root.drag-scrolling, :root.drag-scrolling * { cursor: grabbing !important; }
 :root.drag-scrolling #content *, :root.drag-scrolling .drawer * { pointer-events: none; }
+/* the side panel (12-01: 「小視窗的時候基本上直直地顯示卡片就好」「小視窗只能決定開關」): the order as a column of cards,
+ * each with its icon, what it does now and its small switch; a click opens 放大 on it (dsp.js setFull / morph). The
+ * settings are drawn but hidden here (the switches flip them). */
+#dsp:not(.full) .dsp-group, #dsp:not(.full) .dsp-tips { display: none; }
+#dsp:not(.full) .dsp-status .dsp-chain { flex-direction: column; flex-wrap: nowrap; align-items: stretch; row-gap: 0; padding: 4px 0 2px; }
+#dsp:not(.full) .dsp-chain .dsp-node { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; grid-template-rows: auto auto;
+  column-gap: 10px; row-gap: 1px; align-items: center; padding: 8px 10px; border-radius: 12px; transition: background .25s, border-color .25s, opacity .25s, filter .25s; }
+#dsp:not(.full) .dsp-chain .dsp-node-ic { grid-row: 1 / 3; width: 28px; height: 28px; padding: 5px; box-sizing: border-box; border-radius: 8px;
+  background: rgba(var(--ink), .07); color: var(--text-2); fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#dsp:not(.full) .dsp-chain .dsp-node-h { grid-column: 2; }
+#dsp:not(.full) .dsp-chain .dsp-node small { grid-column: 2; max-width: none; }
+#dsp:not(.full) .dsp-chain .dsp-node-sw { grid-column: 3; grid-row: 1 / 3; transform: scale(.8); transform-origin: right center; }
+#dsp:not(.full) .dsp-chain .dsp-node.on .dsp-node-ic { background: var(--teal); color: var(--on-accent); }
+#dsp:not(.full) .dsp-chain .dsp-node.dark { border-style: dashed; }
+#dsp:not(.full) .dsp-chain .dsp-node.dark b { color: var(--text-2); }
+#dsp:not(.full) .dsp-chain .dsp-node.dark > :not(.dsp-node-h), #dsp:not(.full) .dsp-chain .dsp-node.dark .dsp-node-h i { opacity: .45; filter: grayscale(1); }
+/* 進階效果 / 輸出 hold effects with a switch each: the side panel lists them on the card (dsp.js syncNodes) */
+.dsp-node-parts { display: none; }
+#dsp:not(.full) .dsp-chain .dsp-node-parts { display: grid; grid-column: 2 / 4; gap: 6px; margin-top: 7px; }
+#dsp:not(.full) .dsp-chain .dsp-node-part { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-2); }
+#dsp:not(.full) .dsp-chain .dsp-node-part .dsp-node-sw { flex: none; transform: scale(.8); transform-origin: right center; }
+#dsp:not(.full) .dsp-chain .dsp-node.dark > .dsp-node-parts { opacity: 1; filter: none; }
+#dsp:not(.full) .dsp-status .dsp-chain .dsp-link { flex: 0 0 8px; width: 2px; height: 8px; align-self: flex-start; margin-left: 23px; }
+#dsp:not(.full) .dsp-chain .dsp-link::after { right: auto; top: auto; bottom: -3px; left: -3px; border: 4px solid transparent; border-bottom: 0; border-top: 5px solid var(--line-2); }
+#dsp:not(.full) .dsp-chain .dsp-link.on::after { border-top-color: rgba(var(--teal-rgb), .7); border-left-color: transparent; }
+/* 放大 → side: the big panel's face closing onto the small box, under the panel; the small cards fly back over it */
+.dsp-ghost { position: fixed; z-index: 100; box-sizing: border-box; border-radius: 18px; pointer-events: none; }
+#dsp.morph-out { overflow: visible; }
+#dsp.morph-out #dsp-body { overflow-x: visible; overflow-y: clip; }
+/* 存檔 (DSP saves): a row of chips, a click goes back to one; ⋯ on a saved one (and a right-click): overwrite, rename, delete */
+/* a card's own saves: one row under a line, label + dropdown (12-02: 「讓人困惑」「這應該是一個下拉選單」) */
+.dsp-slots { display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* in a card's head, beside its title (12-02: 「各種存檔欄位請都移到主題旁邊」) */
+.dsp-slots-head { flex: 0 1 auto; margin-left: 4px; font-weight: 400; }
+.dsp-slots-head .dsp-slot-pick { height: 24px; max-width: 170px; padding: 0 6px 0 9px; font-size: 12px; }
+.dsp-slots-l { font-size: 12px; color: var(--text-3); flex: none; }
+.dsp-slot-pick { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; height: 28px; padding: 0 8px 0 11px;
+  border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2, rgba(127, 127, 127, .08)); color: var(--text-1); font-size: 12.5px; cursor: pointer; }
+.dsp-slot-pick:hover { border-color: var(--accent); }
+.dsp-slot-pick.on .dsp-slot-n { color: var(--accent); font-weight: 600; }
+.dsp-slot-k { color: var(--text-3); flex: none; }
+.dsp-slot-k + .dsp-slot-n::before { content: '·'; margin-right: 6px; color: var(--text-3); font-weight: 400; }
+.dsp-slot-n:empty { display: none; }
+.dsp-slot-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.dsp-slot-dd { display: inline-flex; flex: none; opacity: .7; }
+.dsp-slot-dd .i { width: 14px; height: 14px; }
+/* the whole chain's: in the panel's head, beside its name */
+.dsp-slots-all { flex: 0 1 auto; margin-right: auto; }
+#dsp .drawer-head:has(.dsp-slots-all) h2 { flex: none; }
+.dsp-slots-all .dsp-slot-pick { max-width: 210px; }

@@ -47,6 +47,18 @@ MIKU 編譯（build）與發佈（publish）時，都會對每個模組執行 `M
 - 播放內核需要使用 MIKU 自己的型別，所以模組要參考 MIKU 的組件（`$(MikuOutDir)MIKU.dll`，`Private=false`）；MIKU 旁邊已有的組件（MIKU、NAudio…）一律使用 MIKU 那一份，型別才會一致
 - MIKU 啟動時先用自己的內核；模組載入後，若設定選的是模組的內核，就自動切換過去。模組不在時維持 MIKU 自己的內核
 
+## DSP 階段
+
+模組可以在 MIKU 的 DSP 鏈裡加一段處理：`IMikuExtension` 同時實作 `IDspStageProvider`（Mac：`extension.js` 的 `dsp`），例如 De-Asspy（`De-Asspy`）。
+
+- 位置在每個核心都一樣：EQ、響度、Crossfeed、聲道矩陣、聲道延遲之後，音量和限制器之前
+- Windows 用 `CreateStage(rate, maxFrames)` 的 `IDspStage`；Mac 原生核心載入 `library`（`prodsp.h` 的 C ABI 版本 1），Web Audio 用 `wasm` + `wasmScript` + `builderScript`；Daphne 播放內核用同一個 library（設定的 `stage`）
+- `DspName` / `DspSummary`：訊號路徑上的名稱與說明；`TakesHostEq`：為真時 MIKU 的 EQ 頻段交給它（線性相位），MIKU 自己不再跑那些頻段（響度補償仍在 MIKU）
+- `SettingsChanged`：模組的設定變了，MIKU 會重新套用 DSP
+- 階段一直在（裝了就有固定延遲，全關時只有約 0.03–0.3% 一個核心）；DSP 關閉或「按住聽原音」時 bypass（延遲不變）；seek、換歌時重設；播放時間與歌詞扣掉它的延遲；自動防削波算進它的 `MaxGainDb`
+- `InputGain`：音量在它之前的核心才需要（Daphne）；MIKU 自己的核心音量在它之後，維持 1
+- Mac 的播放內核模組可以用 `host.dspStage`（`{ id, name, lib, settings, takesEq, summary }`，沒有就是 null）取得它
+
 ## 播放紀錄與佇列
 
 - `IExtensionHost.TrackPlayed`：每首開始播放的歌離開時通知一次（`ExtPlayed`：播了幾秒、總長、是不是聽到一半就換掉（`Skipped`）、是不是按了停止或關閉 MIKU（`Stopped`）、是不是按「上一首」退回前一首（`Back`，這時 `Skipped` 是 false；舊版 MIKU 沒有 `Back`，退回會算成 `Skipped`）、當時佇列的 `source`）

@@ -32,4 +32,8 @@ public sealed class AudioCoreInfo
     /// <summary>The 升頻 field's title and the description of each choice (off / 2x / max / fixed); null: MIKU's own.</summary>
     public string UpsamplingTitle { get; set; }
     public Dictionary<string, string> UpsamplingText { get; set; }
+    /// <summary>The DSP panel's effects that play with this core (its card keys: eq, preamp, loud, cf, ch, lim, and
+    /// "stage" for a module's DSP stage). null: MIKU's own core plays them all; a core that leaves this out (one from
+    /// before the list) plays only eq, preamp and cf. The panel marks the rest as not playing.</summary>
+    public string[] Dsp { get; set; }
 }

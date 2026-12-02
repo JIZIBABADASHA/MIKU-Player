@@ -135,8 +135,9 @@ function toast(msg, opts = {}) {
   const el = h('div', { class: 'toast' + (opts.error ? ' err' : '') }, msg);
   $('#toasts').append(el);
   const kill = () => { el.classList.add('out'); setTimeout(() => el.remove(), 260); };
-  setTimeout(kill, opts.ms || (opts.error ? 6500 : 3200));
-  el.onclick = kill;
+  setTimeout(kill, opts.ms || (opts.error ? 6500 : opts.undo ? 6000 : 3200));
+  // undo: a click on the toast takes the step back (its text says so)
+  el.onclick = () => { if (opts.undo) { const u = opts.undo; opts.undo = null; u(); } kill(); };
 }
 
 /* ═════════════════════════════ artwork ═════════════════════════════ */
@@ -638,7 +639,7 @@ const BarSwap = {
 };
 
 const MikuExt = {
-  defs: {}, settings: {}, slots: {}, paths: {}, labels: {}, menus: {}, queueHeads: {}, queueRows: {}, slotKey: null, slotDef: null, slotSeq: 0, slotDrawn: false,
+  defs: {}, settings: {}, slots: {}, paths: {}, labels: {}, menus: {}, queueHeads: {}, queueRows: {}, dsp: {}, slotKey: null, slotDef: null, slotSeq: 0, slotDrawn: false,
   /** MIKU swaps the bar's left part as a whole when a module's slot changes (BarSwap): modules leave their slot's own entrances and exits. */
   swapsBar: true,
   register(def) { if (def && def.id) this.defs[def.id] = def; },
@@ -795,6 +796,24 @@ const MikuExt = {
       queueRow: fn => { this.queueRows[id] = fn; },
       /** fn() → a node: this module's mark before 「… 已開啟」 under 佇列播完後 while its queue continuation is on. */
       continueMark: fn => { this.labels.continue = fn; },
+      /**
+       * The module's part of the DSP panel, for a module with a DSP stage (IDspStageProvider: after the channel tools,
+       * before the volume and the limiter). draw(box, ui) adds its cards to box, drawn each time the panel is; ui:
+       * { card(on, title, switch, ...kids), sw(on, toggle, title), slide(label, min, max, step, value, fmt, set, title),
+       * live (DSP on), redraw() }. active() → the names of what it does now, for the panel's status line.
+       * eq(ui) (Dsp.v 3), optional: a node for the EQ card's 進階 view, editing MIKU's bands (ui: { cfg, push, edited,
+       * render, sw, slide, live, T }); a module that has it leaves its own EQ cards out.
+       * The EQ bands it keeps itself are part of the same EQ, so presets, 全部歸零 and the text export carry them, all
+       * optional (cfg: MIKU's DSP settings): eqState(cfg) → its part as JSON, kept in a saved preset (preset.ext[id]);
+       * eqApply(state, cfg): sets it (null: a preset without it, or 全部歸零 — its bands go, its other choices stay);
+       * eqText(cfg) → { text, left: [what the Equalizer APO text cannot hold] }; eqImport(text, cfg) → the bands taken.
+       * 存檔 (12-01), optional: saveState() → all its settings as JSON, kept in a whole-chain save (整組存檔);
+       * loadState(state) sets them back. ui.slots(kind, get, apply, label?) → a card's own 存檔 row.
+       */
+      dspPanel: ({ draw, active, eq, eqState, eqApply, eqText, eqImport, saveState, loadState }) => {
+        this.dsp[id] = { draw, active, eq, eqState, eqApply, eqText, eqImport, saveState, loadState };
+        if (typeof Dsp !== 'undefined' && Drawer.open === 'dsp') Dsp.render();
+      },
     };
   },
 };
@@ -1080,7 +1099,9 @@ const App = {
     if (vol.style.display !== display) vol.style.display = display;
     const db = s.volumeDb ?? -20;
     const x = s.muted ? 0 : dbToX(db);
-    if (!this.volDrag) setSlider($('#b-volslider'), x);
+    const vs = $('#b-volslider');
+    if (!this.volDrag) setSlider(vs, x);
+    vs.setAttribute('aria-valuetext', s.muted ? T('靜音') : db <= -79.5 ? '−∞' : db.toFixed(1) + ' dB');
     setText($('#b-db'), mode === 'fixed' ? '0 dB' : s.muted ? T('靜音') : (db <= -79.5 ? '−∞' : (db === 0 ? '0' : '−' + Math.abs(db).toFixed(1)) + ' dB'));
     const mute = $('#b-mute');
     setIcon(mute, s.muted || db <= -79.5 ? 'mute' : db < -30 ? 'vollow' : 'vol');
@@ -1209,17 +1230,35 @@ const App = {
 
     const sendVol = throttle(() => Host.call('volume', { db: this.state.volumeDb, muted: this.state.muted }), 40);
     this.sendVolume = sendVol;
-    slider($('#b-volslider'), {
-      tip: x => x <= 0 ? '−∞' : xToDb(x).toFixed(1) + ' dB',
+    const volEl = $('#b-volslider');
+    slider(volEl, {
+      tip: x => x <= 0 ? '−∞' : (Math.round(xToDb(x) * 2) / 2).toFixed(1) + ' dB',
       start: () => { this.volDrag = true; },
-      move: x => this.setVolume(x <= 0.001 ? -80 : xToDb(x), false),
-      end: () => { this.volDrag = false; },
+      // below −60 dB the knob sits at the left end: a grab there drags from the real level (1 px no longer jumps to −56 dB)
+      grab: () => this.state.muted ? null : volToX(this.state.volumeDb ?? -20),
+      move: (x, v) => this.setVolume(v !== undefined ? xToVol(v) : x <= 0.001 ? -80 : xToDb(x), false),
+      end: () => { this.volDrag = false; this.renderVolume(); },
     });
+    // the wheel: 1 dB (Shift: 0.5); focused, the arrow keys 0.5 dB (Shift / Page: 3 dB), Home 0 dB, End silence
     $('#b-vol').addEventListener('wheel', e => {
       e.preventDefault();
       if (this.state.volumeMode === 'fixed') return;
-      this.setVolume((this.state.volumeDb ?? -20) + (e.deltaY < 0 ? 1 : -1), false);
+      const d = e.deltaY || e.deltaX;
+      if (!d) return;
+      this.setVolume((this.state.volumeDb ?? -20) + (d < 0 ? 1 : -1) * (e.shiftKey ? 0.5 : 1), false);
     }, { passive: false });
+    volEl.tabIndex = 0; volEl.setAttribute('role', 'slider'); volEl.setAttribute('aria-label', T('音量'));
+    volEl.addEventListener('keydown', e => {
+      const db = this.state.volumeDb ?? -20, big = e.shiftKey || /^Page/.test(e.key) ? 3 : 0.5;
+      const to = /^(ArrowUp|ArrowRight|PageUp)$/.test(e.key) ? db + big : /^(ArrowDown|ArrowLeft|PageDown)$/.test(e.key) ? db - big
+        : e.key === 'Home' ? 0 : e.key === 'End' ? -80 : null;
+      if (to == null || e.ctrlKey || e.metaKey || e.altKey || this.state.volumeMode === 'fixed') return;
+      e.preventDefault(); e.stopPropagation();   // not the player's own arrow keys (seek)
+      this.setVolume(to, false);
+    });
+    // the dB beside it takes a typed value (3 or −3: −3 dB)
+    const dbEl = $('#b-db');
+    if (dbEl && typeof typeIn === 'function') typeIn(dbEl, n => { if (this.state.volumeMode !== 'fixed') this.setVolume(-Math.abs(n), false); });
 
     for (const id of ['#b-seek', '#np-seek']) {
       slider($(id), {
@@ -1269,16 +1308,21 @@ const App = {
       if (Keys.recording) return;
       const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
       if (e.key === 'F12' || (e.metaKey && e.altKey && e.key.toLowerCase() === 'i')) { Host.call('devtools'); return; }
-      if (e.key === 'Escape' && !typing) { if (CoverView.close()) return; if (ArtPicker.close()) return; if (Popover.close()) return; if (Drawer.open) return Drawer.close(); if (NowPlaying.open) return NowPlaying.hide(); if (this.fullscreen) return Host.call('fullscreen', { on: false }); return; }
+      if (e.key === 'Escape' && !typing) { if (CoverView.close()) return; if (ArtPicker.close()) return; if (Popover.close()) return; if (Drawer.open === 'dsp' && Dsp.full) return Dsp.setFull(false); if (Drawer.open) return Drawer.close(); if (NowPlaying.open) return NowPlaying.hide(); if (this.fullscreen) return Host.call('fullscreen', { on: false }); return; }
       Keys.handle(e, typing);
     });
     // mouse side buttons: handled in mac-bridge.js
   },
 };
 
-/* volume curve: slider position is linear in dB over 60 dB, with a steeper tail to silence */
-function xToDb(x) { return x <= 0 ? -80 : x < 0.1 ? -60 - (0.1 - x) * 200 : (x - 1) * (60 / 0.9); }
-function dbToX(db) { return db <= -80 ? 0 : db < -60 ? 0.1 - (-60 - db) / 200 : 1 + db * 0.9 / 60; }
+/* volume curve: the range people use (0 to −30 dB) linear over the slider's right 88 %, twice the travel it had; −30 to
+ * −60 dB squeezed into the rest, the very left end silence (−∞). The wheel, the keys and a typed value still reach −80. */
+const VOL_KNEE = 0.12;
+function xToDb(x) { return x <= 0 ? -80 : x < VOL_KNEE ? -60 + x / VOL_KNEE * 30 : -30 + (x - VOL_KNEE) / (1 - VOL_KNEE) * 30; }
+// the same curve without the left end's stop: the low part's slope goes on below −60 dB (a drag from down there)
+function volToX(db) { return db < -30 ? (db + 60) / 30 * VOL_KNEE : dbToX(db); }
+function xToVol(v) { return v < VOL_KNEE ? Math.max(-80, -60 + v / VOL_KNEE * 30) : xToDb(v); }
+function dbToX(db) { return db <= -79.5 ? 0 : db < -30 ? Math.max(0.004, (db + 60) / 30 * VOL_KNEE) : VOL_KNEE + (db + 30) / 30 * (1 - VOL_KNEE); }
 
 function scrollTop(el) {
   if (PageEffects.reduced('scroll')) { el.scrollTop = 0; return; }
@@ -1314,29 +1358,45 @@ function setSlider(el, x) {
   p[0].style.transform = `scaleX(${x})`;
   p[1].style.left = (x * 100) + '%';
 }
-function slider(el, { start, move, end, tip }) {
+/** The bar's sliders (volume, seek): a drag moves the knob from where it is (grabbed within 10 px: no jump; a click
+ * elsewhere: there first), Shift a tenth of the speed, and the hover tip shows the value under the pointer. */
+/* grab(): where the value really is on the slider's scale when its knob is grabbed, if the knob cannot show it (the
+ * volume below −60 dB sits at the left end): the drag is relative to that, and move gets it as its second argument. */
+function slider(el, { start, move, end, tip, grab }) {
   const tipEl = el.querySelector('.hover-tip');
   const at = e => { const r = el.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); };
-  el.addEventListener('pointermove', e => {
-    if (!tip || !tipEl) return;
-    const x = at(e);
-    tipEl.textContent = tip(x);
-    tipEl.style.left = (x * 100) + '%';
-  });
+  const showTip = x => { if (tip && tipEl) { tipEl.textContent = tip(x); tipEl.style.left = (x * 100) + '%'; } };
+  el.addEventListener('pointermove', e => { if (!el.classList.contains('drag')) showTip(at(e)); });
   el.addEventListener('pointerdown', e => {
     if (e.button !== 0) return;
     el.setPointerCapture(e.pointerId);
     el.classList.add('drag');
     start && start();
-    const x = at(e); setSlider(el, x); move && move(x);
-    const mv = ev => { const x = at(ev); setSlider(el, x); move && move(x); if (tip && tipEl) { tipEl.textContent = tip(x); tipEl.style.left = (x * 100) + '%'; } };
-    const up = ev => {
+    const r = el.getBoundingClientRect(), w = Math.max(1, r.width);
+    let x = el._x || 0, fine = e.shiftKey, bx = e.clientX, base, still = false, v, real = false;
+    if (Math.abs(e.clientX - (r.left + x * w)) > 10) { x = at(e); setSlider(el, x); move && move(x); }
+    else {
+      still = true;   // the knob grabbed: nothing changes until the pointer moves (a volume and its mute stay as they are)
+      const g = grab ? grab() : null;
+      if (typeof g === 'number' && Math.abs(g - x) > 1e-6) { v = g; real = true; }
+    }
+    base = real ? v : x;
+    showTip(x);
+    const mv = ev => {
+      if (still) { if (ev.clientX === bx) return; still = false; }
+      if (ev.shiftKey !== fine) { fine = ev.shiftKey; base = real ? v : x; bx = ev.clientX; }
+      v = Math.min(1, base + (ev.clientX - bx) / w * (fine ? 0.1 : 1));
+      x = Math.max(0, v);
+      if (!real) v = undefined;
+      setSlider(el, x); move && move(x, v); showTip(x);
+    };
+    const up = () => {
       el.releasePointerCapture(e.pointerId);
       el.classList.remove('drag');
       el.removeEventListener('pointermove', mv);
       el.removeEventListener('pointerup', up);
       el.removeEventListener('pointercancel', up);
-      end && end(at(ev));
+      end && end(x);
     };
     el.addEventListener('pointermove', mv);
     el.addEventListener('pointerup', up);
@@ -1401,14 +1461,41 @@ const menuButton = it => h('button', { 'data-key': it.key || null, onclick: () =
   html: (it.selected === false ? '<span class="i i-blank"></span>' : icon(it.icon || 'note')) + `<span>${esc(it.label)}</span>` });
 
 /** A menu of items ('-' a line); it comes in fading only (menu-pop): items that moved under the pointer as it came in lost the click. */
+/* Keyboard (12-02): opened from the keyboard, the chosen (or first) item has the focus; ↓ ↑ Home End move through the
+ * items (from the button that opened it too), Enter / Space pick, Tab closes, and Esc or a pick gives the focus back to
+ * that button (opts.refocus: the button to take it when the menu's own was drawn again). */
 function menu(items, anchor, opts = {}) {
-  const box = h('div', { class: 'menu' });
+  const box = h('div', { class: 'menu', role: 'menu' });
   for (const it of items) {
     if (it === '-') { box.append(h('hr')); continue; }
     if (!it) continue;
-    box.append(menuButton(it));
+    const b = menuButton(it);
+    if (!b.getAttribute('role')) b.setAttribute('role', 'menuitem');
+    box.append(b);
   }
-  Popover.show(box, anchor, { ...opts, cls: ((opts.cls || '') + ' menu-pop').trim() });
+  const btn = anchor instanceof Element ? anchor : null;
+  const byKeys = !!btn && document.activeElement === btn && btn.matches(':focus-visible');
+  const pop = Popover.show(box, anchor, { ...opts, cls: ((opts.cls || '') + ' menu-pop').trim() });
+  if (!pop) return box;
+  const back = () => { const to = (opts.refocus && opts.refocus()) || btn; if (to && to.isConnected) to.focus(); };
+  const key = e => {
+    if (Popover.el !== pop) { document.removeEventListener('keydown', key, true); return; }
+    const l = [...box.querySelectorAll('button:not([disabled])')], i = l.indexOf(document.activeElement);
+    const inMenu = i >= 0, here = inMenu || document.activeElement === btn || document.activeElement === document.body;
+    let to = null;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); document.removeEventListener('keydown', key, true); Popover.close(); if (here) back(); return; }
+    if (e.key === 'Tab') { document.removeEventListener('keydown', key, true); Popover.close(); if (inMenu) back(); return; }
+    if (!here || e.ctrlKey || e.metaKey || e.altKey || !l.length) return;
+    if (e.key === 'ArrowDown') to = l[(i + 1) % l.length];
+    else if (e.key === 'ArrowUp') to = l[(i <= 0 ? l.length : i) - 1];
+    else if (e.key === 'Home') to = l[0];
+    else if (e.key === 'End') to = l[l.length - 1];
+    if (to) { e.preventDefault(); e.stopPropagation(); to.focus(); }
+  };
+  document.addEventListener('keydown', key, true);
+  // a pick made with the keyboard: the focus goes back to the button once the item has run (it may draw the panel again)
+  box.addEventListener('click', e => { if (e.target.closest('button') && box.contains(document.activeElement)) setTimeout(back, 0); }, true);
+  if (byKeys) (box.querySelector('button.is-selected') || box.querySelector('button'))?.focus();
   return box;
 }
 
@@ -2168,10 +2255,14 @@ const Drawer = {
     $('#' + id).classList.add('on');
     $('#scrim').classList.add('on');
     if (id === 'queue') Queue.render(true);
-    if (id === 'dsp') Dsp.render();
+    if (id === 'dsp') Dsp.render(true);   // true: the panel's entrance
     YT.sync();
     $('#b-queue').classList.toggle('on', id === 'queue');
     $('#b-dsp').classList.toggle('on', id === 'dsp');
+    // the DSP panel leaves the playback bar usable (12-02: 「調dsp的時候下面的播放應該也要能夠運作」)
+    document.documentElement.classList.toggle('drawer-dsp', id === 'dsp');
+    // …and shown, over Now Playing too, where it is otherwise sunk (select.js BarPeek)
+    if (window.BarPeek) BarPeek.pin(id === 'dsp');
   },
   close(fromPop) {
     if (!this.open) return;
@@ -2180,6 +2271,8 @@ const Drawer = {
     this.open = null;
     if (fromPop !== true) OverlayHistory.closed(this._close);
     $('#b-queue').classList.remove('on'); $('#b-dsp').classList.remove('on');
+    document.documentElement.classList.remove('drawer-dsp');
+    if (window.BarPeek) BarPeek.pin(false);
     YT.sync();
   },
 };

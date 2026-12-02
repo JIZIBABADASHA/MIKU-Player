@@ -1,4 +1,4 @@
-# Builds every extension module under Extensions/ (git submodules: Daphne, MoodWave) for Windows x64, Mac arm64 and
+# Builds every extension module under Extensions/ (git submodules: Daphne, MoodWave; De-Asspy is part of MIKU now, in De-Asspy/, and ships inside MIKU) for Windows x64, Mac arm64 and
 # Mac x64, one zip per module and platform, so a listener can add a module to an installed MIKU without building it:
 #   MIKU-ext-<id>-<MIKU version>-<win-x64|mac-arm64|mac-x64>.zip     holds <id>/ as MIKU's loader reads it from ext/<id>/
 # A module is built against the MIKU it ships with (Daphne's playback core uses MIKU's own types), hence MIKU's version
@@ -105,6 +105,11 @@ jobs:
           echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+' ||
             v=$(sed -n 's/.*<Version>\(.*\)<\/Version>.*/\1/p' windows/MIKU.csproj | head -1)
           echo "MIKU_VERSION=$v" >> "$GITHUB_ENV"
+      # De-Asspy's Web Audio build (prodsp.wasm) needs clang for wasm32-wasi; Apple's clang has no WebAssembly linker
+      - name: WebAssembly toolchain
+        run: |
+          brew install llvm lld wasi-libc wasi-runtimes ||
+            echo "::warning::no wasm32-wasi toolchain: modules pack without their WebAssembly builds"
       # every module packs itself for the Mac with miku/pack-mac.sh into <out>/<arm64|x64>/<id>/ (as mac/build/build.sh)
       - name: Build the modules
         run: |

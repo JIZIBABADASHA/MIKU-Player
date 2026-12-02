@@ -1,12 +1,14 @@
 'use strict';
 // Main-process side of the audio engine: drives the hidden engine window and mirrors its state
 // with the same surface the Windows AudioEngine had (load / pause / seek / signal / meter / events).
+const fs = require('fs');
 const path = require('path');
 const { EventEmitter } = require('events');
 const { BrowserWindow, ipcMain } = require('electron');
 const { Log } = require('./common');
 const { isDsd, isLossy } = require('./library');
 const ff = require('./ffmpeg');
+const DspStage = require('./dsp-stage');
 
 // what Chromium decodes natively; everything else goes through FFmpeg first
 const NativeExt = new Set(['.mp3', '.m4a', '.aac', '.mp4', '.flac', '.wav', '.ogg', '.oga', '.opus']);
@@ -58,12 +60,14 @@ class WebAudioEngine extends EventEmitter {
     switch (m.e) {
       case 'hello':
         this._hello && this._hello();
+        this.stageSent = null;   // a new page: the stage's code and IR again
         this.send({ c: 'init' });
-        this.send({ c: 'dsp', cfg: this.s.dsp });
+        this.send(this.dspMsg());
         this.send({ c: 'gain', v: this.digitalGain(), instant: true });
         if (this.s.deviceId) this.send({ c: 'sink', id: this.s.deviceId, seq: 0 });
         break;
       case 'rate': this.st.rate = m.rate; break;
+      case 'stage': DspStage.report({ latency: m.latency, maxGainDb: m.maxGainDb, error: m.error }); break;
       case 'status': {
         const wasPlaying = this.st.playing;
         Object.assign(this.st, m); this.statusAt = Date.now();
@@ -192,8 +196,45 @@ class WebAudioEngine extends EventEmitter {
     return Math.pow(10, Math.min(0, Math.max(-100, this.s.volumeDb)) / 20);
   }
   applyVolume() { this.send({ c: 'gain', v: this.digitalGain() }); this.refreshSignal(); }
+  // the DSP settings for the engine page, with an installed module's stage (null: none): its code once per page, an IR
+  // file's bytes when it changes (the page's worker reads it as the native engine does)
+  dspMsg() {
+    const w = DspStage.web();
+    if (!w) { this.stageSent = null; return { c: 'dsp', cfg: this.s.dsp, stage: null }; }
+    const st = { id: w.id, settings: w.settings, takesEq: w.takesEq, hostEq: DspStage.hostEq(this.s.dsp, w.takesEq), irId: '', irError: '', hrtfId: '', hrtfError: '' };
+    try {
+      const codeId = [w.wasm, w.script, w.builder].map(f => f + ':' + fs.statSync(f).mtimeMs).join('|');
+      if (!this.stageSent || this.stageSent.code !== codeId) {
+        st.code = { wasm: fs.readFileSync(w.wasm), script: fs.readFileSync(w.script, 'utf8'), builder: fs.readFileSync(w.builder, 'utf8') };
+        this.stageSent = { code: codeId, ir: '', hrtf: '' };
+      }
+    } catch (e) { Log.info('DSP stage code: ' + e.message); this.stageSent = null; return { c: 'dsp', cfg: this.s.dsp, stage: null }; }
+    const s = w.settings || {}, ir = s.on !== false && s.ir && s.ir.on && s.ir.path;
+    if (ir) {
+      try {
+        const f = fs.statSync(ir);
+        if (f.size > 64 * 1024 * 1024) st.irError = 'IR file larger than 64 MB';   // (the native engine's limit)
+        else {
+          st.irId = ir + ':' + f.mtimeMs + ':' + f.size;
+          if (this.stageSent.ir !== st.irId) { st.irBytes = fs.readFileSync(ir); this.stageSent.ir = st.irId; }
+        }
+      } catch { st.irError = 'IR file not found'; }
+    }
+    const hp = s.on !== false && s.space && s.space.on && s.space.path;   // the virtual speakers' head (extension.js resolves it)
+    if (hp) {
+      try {
+        const f = fs.statSync(hp);
+        if (f.size > 32 * 1024 * 1024) st.hrtfError = 'HRTF file larger than 32 MB';
+        else {
+          st.hrtfId = hp + ':' + f.mtimeMs + ':' + f.size;
+          if (this.stageSent.hrtf !== st.hrtfId) { st.hrtfBytes = fs.readFileSync(hp); this.stageSent.hrtf = st.hrtfId; }
+        }
+      } catch { st.hrtfError = 'HRTF file not found'; }
+    }
+    return { c: 'dsp', cfg: this.s.dsp, stage: st };
+  }
   applyDsp() {
-    this.send({ c: 'dsp', cfg: this.s.dsp });
+    this.send(this.dspMsg());
     if (this.signal) { this.signal.dspActive = !!this.s.dsp.enabled; this.signal.dspSummary = this.dspSummary(); this.signal.quality = this.quality(this.signal); }
     this.emit('changed');
   }
@@ -225,6 +266,9 @@ class WebAudioEngine extends EventEmitter {
     if (d.swap) parts.push('左右互換');
     if ((d.delayL || 0) > 0.01 || (d.delayR || 0) > 0.01) parts.push('聲道延遲');
     if (d.invert) parts.push('反相');
+    // an extension's stage (after the channel delay, before the volume): only when this core can run it (its WebAssembly build)
+    const D = require('./dsp-stage'), stage = D.web() ? D.summary() : null;
+    if (stage) parts.push(stage);
     return parts.length ? parts.join(' · ') : null;
   }
 

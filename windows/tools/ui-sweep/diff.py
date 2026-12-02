@@ -51,11 +51,12 @@ def boxes(mask):
 
 def main(a_dir, a2_dir, b_dir, out):
     os.makedirs(out, exist_ok=True)
-    names = sorted(f for f in os.listdir(os.path.join(a_dir, 'shots')) if f.endswith('.png'))
+    shots = [os.path.join(d, 'shots') for d in (a_dir, a2_dir, b_dir)]
+    names = sorted({f for d in shots for f in os.listdir(d) if f.endswith('.png')})
     lines, crops, same, missing = [], [], 0, []
     for n in names:
-        pa, pa2, pb = (os.path.join(d, 'shots', n) for d in (a_dir, a2_dir, b_dir))
-        if not (os.path.exists(pa2) and os.path.exists(pb)):
+        pa, pa2, pb = (os.path.join(d, n) for d in shots)
+        if not all(os.path.isfile(p) for p in (pa, pa2, pb)):
             missing.append(n); continue
         A, A2, B = Image.open(pa), Image.open(pa2), Image.open(pb)
         if A.size != B.size:
@@ -92,8 +93,9 @@ def main(a_dir, a2_dir, b_dir, out):
     open(os.path.join(out, 'summary.txt'), 'w').write(head + '\n\n' + '\n'.join(lines) + '\n')
     print(head)
     for l in lines[:40]: print(l)
+    return 1 if missing or not names else 0
 
 
 if __name__ == '__main__':
     if len(sys.argv) != 5: sys.exit(__doc__)
-    main(*sys.argv[1:])
+    sys.exit(main(*sys.argv[1:]))

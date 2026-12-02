@@ -323,6 +323,8 @@
 :root[data-theme="pop"]:where([data-mode="night"]) .card:hover .art { box-shadow: 8px 8px 0 #ff4f6d; }
 :root[data-theme="pop"]:where([data-mode="night"]) .card:hover .t1 { color: #ffd23f; }
 :root[data-theme="pop"]:where([data-mode="night"]) .btn.primary { background: #ff4f6d; color: #ffffff; }
+/* (滑鼠移上去／按住時也是：不然會換成日間的黃底，白字就看不到了) */
+:root[data-theme="pop"]:where([data-mode="night"]) .btn.primary:hover { background: #ff4f6d; }
 :root[data-theme="pop"]:where([data-mode="night"]) .rail-head a, :root[data-theme="pop"]:where([data-mode="night"]) .rail-head a:hover { color: #ffd23f; }
 
 /* 播放列：深墨藍，上緣一條黃線 */

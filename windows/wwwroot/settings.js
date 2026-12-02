@@ -119,10 +119,11 @@ const Settings = {
       this.redrawDevices = () => { if (devHost.isConnected) redrawDevices(); else this.redrawDevices = null; };
       redrawDevices();
       const bufField = field(T('緩衝大小'), T('大一點更穩，小一點反應更快。'), (() => {
-        const r = h('input', { class: 'range', type: 'range', min: 40, max: 200, step: 10, value: s.bufferMs });
+        const r = fineSlider(h('input', { class: 'range', type: 'range', min: 40, max: 200, step: 10, value: s.bufferMs }), 100);
         const v = h('span', { class: 'num muted', style: { width: '58px', textAlign: 'right' } }, s.bufferMs + ' ms');
         r.oninput = () => v.textContent = r.value + ' ms';
         r.onchange = () => this.set({ bufferMs: +r.value });
+        typeSlider(v, r);
         return [r, v];
       })());
       out.append(bufField);
@@ -232,6 +233,11 @@ const Settings = {
       if (byModule && MikuExt.labels.continue) try { mark = MikuExt.labels.continue(); } catch (e) { console.error('[ext] continueMark', e); }
       play.append(field(T('佇列播完後'), byModule ? h('span', { class: 'ext-cont' }, mark, T`${App.continuation} 已開啟`) : T('播完後要停下，還是隨機接著播。'),
         contSel));
+      /* 進階 DSP: De-Asspy, part of MIKU. Off (the default): not loaded at all, nothing of it runs. Switching loads it or
+       * leaves it out of the chain, and the page is loaded again so its cards come or go. */
+      const dspSect = section('DSP');
+      dspSect.append(field(T('進階 DSP'), T('分聲道 EQ、線性相位、IR 摺積、虛擬喇叭、多頻段壓縮，還有 EQ 的「進階」模式。關閉時完全不載入，不佔任何資源。'),
+        sw(!!s.advancedDsp, async v => { await this.set({ advancedDsp: v }); location.reload(); })));
     }
 
     if (tab === 'library') {
@@ -302,9 +308,10 @@ const Settings = {
       if (window.SmoothScroll) {
         const sc = section(T('捲動'));
         sc.append(field(T('滾輪一次捲動行數'), T('滾輪轉一格捲多遠。'), (() => {
-          const r = h('input', { class: 'range', type: 'range', min: 1, max: 15, step: 1, value: SmoothScroll.lines });
+          const r = fineSlider(h('input', { class: 'range', type: 'range', min: 1, max: 15, step: 1, value: SmoothScroll.lines }), 3);
           const v = h('span', { class: 'num muted', style: { width: '58px', textAlign: 'right' } }, SmoothScroll.lines + T(' 行'));
           r.oninput = () => { v.textContent = r.value + T(' 行'); SmoothScroll.lines = r.value; };
+          typeSlider(v, r);
           return [r, v];
         })()));
       }
@@ -380,3 +387,4 @@ const Settings = {
     ext(tab, root);   // blocks added by extension modules at the end of the tab (MikuExt.addSettings)
   },
 };
+

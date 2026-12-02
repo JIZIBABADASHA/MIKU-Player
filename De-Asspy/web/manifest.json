@@ -1,0 +1,1 @@
+{ "scripts": ["prodsp-hrtf.js", "prodsp-eq.js", "prodsp.js"], "styles": ["prodsp.css"] }
