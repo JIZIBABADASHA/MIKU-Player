@@ -1796,10 +1796,10 @@ Object.assign(I18N_DICT["ja"], {"預設|eqpreset": "プリセット", "{0}（已
 Object.assign(I18N_DICT["zh-Hans"], {"你存的 EQ：換過去、新增、覆蓋、改名、刪除": "你存的 EQ：换过去、新增、覆盖、改名、删除", "新增存檔…": "新增存档…", "已經有「{0}」，存成「{1}」": "已经有「{0}」，存成「{1}」", "已經有「{0}」，改名成「{1}」": "已经有「{0}」，改名成「{1}」"});
 Object.assign(I18N_DICT["en"], {"你存的 EQ：換過去、新增、覆蓋、改名、刪除": "Your saved EQs: switch, add, overwrite, rename, delete", "新增存檔…": "New save…", "已經有「{0}」，存成「{1}」": "“{0}” already exists; saved as “{1}”", "已經有「{0}」，改名成「{1}」": "“{0}” already exists; renamed to “{1}”"});
 Object.assign(I18N_DICT["ja"], {"你存的 EQ：換過去、新增、覆蓋、改名、刪除": "保存した EQ：切り替え・追加・上書き・名前変更・削除", "新增存檔…": "新しく保存…", "已經有「{0}」，存成「{1}」": "「{0}」は既にあるため、「{1}」として保存しました", "已經有「{0}」，改名成「{1}」": "「{0}」は既にあるため、「{1}」に変更しました"});
-/* The merged processing order (12-02): 空間 and 輸出 as small cards. */
-Object.assign(I18N_DICT["zh-Hans"], {"空間": "空间", "輸出": "输出"});
-Object.assign(I18N_DICT["en"], {"空間": "Space", "輸出": "Output"});
-Object.assign(I18N_DICT["ja"], {"空間": "空間", "輸出": "出力"});
+/* The merged processing order (12-02): 進階效果 (a module's tools) and 輸出 as small cards. */
+Object.assign(I18N_DICT["zh-Hans"], {"進階效果": "进阶效果", "輸出": "输出"});
+Object.assign(I18N_DICT["en"], {"進階效果": "Advanced", "輸出": "Output"});
+Object.assign(I18N_DICT["ja"], {"進階效果": "詳細エフェクト", "輸出": "出力"});
 
 // Mac-native audio additions survive Windows UI synchronization.
 Object.assign(I18N_DICT.en, {

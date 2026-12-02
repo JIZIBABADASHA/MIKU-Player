@@ -47,8 +47,8 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   let bad = 0;
   const check = (ok, name, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${info ? ': ' + info : ''}`); };
   // the side panel only switches (user 12-01: 「小視窗的時候基本上直直地顯示卡片就好」「小視窗只能決定開關」): the small
-  // cards one under another, each with its icon and its switch, no settings card shown. Four cards (12-02: 「合併一些鏈路」):
-  // EQ, 響度, 空間 (Crossfeed and the channel tools), 輸出 (the volume and the limiter); 空間 and 輸出 list their
+  // cards one under another, each with its icon and its switch, no settings card shown. Five cards (12-02: 「合併一些鏈路」, 「6 張：只併最明顯的」; a module adds 進階效果):
+  // EQ (with its preamp), 響度, Crossfeed, 聲道, 輸出 (the volume and the limiter); 輸出 lists its
   // effects that have a switch, a switch each
   const side = () => page.evaluate(() => {
     const d = document.querySelector('#dsp'), ns = [...d.querySelectorAll('.dsp-status .dsp-chain .dsp-node')], r = ns.map(n => n.getBoundingClientRect());
@@ -58,16 +58,16 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
       shown: [...d.querySelectorAll('.dsp-card, .dsp-group')].filter(c => c.offsetParent).length, inside: r.every(x => x.right <= d.getBoundingClientRect().right + 0.5) };
   });
   const s0 = await side();
-  check(!s0.full && s0.n === 4 && s0.col && s0.icons === 4 && s0.names === 'EQ,響度,空間,輸出' && s0.sws === 'eq,loud,space,out' && s0.parts === 'Crossfeed,限制器' && s0.title === 'DSP' && s0.shown === 0 && s0.inside,
-    'side panel: four small cards in a column (EQ, 響度, 空間, 輸出) with icons and switches, no settings', JSON.stringify(s0));
-  const cfSw = '.dsp-chain .dsp-node[data-stage="space"] .dsp-node-sw[data-part="Crossfeed"]';
+  check(!s0.full && s0.n === 5 && s0.col && s0.icons === 5 && s0.names === 'EQ,響度,Crossfeed,聲道,輸出' && s0.sws === 'eq,loud,cf,out' && s0.parts === '限制器' && s0.title === 'DSP' && s0.shown === 0 && s0.inside,
+    'side panel: five small cards in a column (EQ, 響度, Crossfeed, 聲道, 輸出) with icons and switches, no settings', JSON.stringify(s0));
+  const cfSw = '.dsp-chain .dsp-node[data-stage="cf"] .dsp-node-sw';
   await page.click(cfSw); await page.waitForTimeout(300);
   const s1 = await page.evaluate(() => ({ cf: Dsp.cfg.crossfeed.on, full: document.querySelector('#dsp').classList.contains('full'),
-    on: document.querySelector('.dsp-chain .dsp-node[data-stage="space"]').classList.contains('on'), sw: document.querySelector('.dsp-chain .dsp-node[data-stage="space"] .dsp-node-sw[data-part="Crossfeed"]').classList.contains('on') }));
-  check(s1.cf && !s1.full && s1.on && s1.sw, 'side panel: 空間\'s Crossfeed switch turns it on, the card lights, the panel stays small', JSON.stringify(s1));
+    on: document.querySelector('.dsp-chain .dsp-node[data-stage="cf"]').classList.contains('on'), sw: document.querySelector('.dsp-chain .dsp-node[data-stage="cf"] .dsp-node-sw').classList.contains('on') }));
+  check(s1.cf && !s1.full && s1.on && s1.sw, 'side panel: Crossfeed\'s switch turns it on, the card lights, the panel stays small', JSON.stringify(s1));
   await page.click(cfSw); await page.waitForTimeout(300);
-  const s1b = await page.evaluate(() => ({ cf: Dsp.cfg.crossfeed.on, cls: document.querySelector('.dsp-chain .dsp-node[data-stage="space"]').className }));
-  check(!s1b.cf && /\bdark\b/.test(s1b.cls), 'side panel: …and off again, 空間 (nothing of it on) is dim', JSON.stringify(s1b));
+  const s1b = await page.evaluate(() => ({ cf: Dsp.cfg.crossfeed.on, cls: document.querySelector('.dsp-chain .dsp-node[data-stage="cf"]').className }));
+  check(!s1b.cf && /\bdark\b/.test(s1b.cls), 'side panel: …and off again, Crossfeed is dim', JSON.stringify(s1b));
   // a double-click on a small card with one switch switches it, and does not open 放大 (user 12-01: 「卡片點兩下可以開關」)
   await page.dblclick('.dsp-chain .dsp-node[data-stage="loud"] .dsp-node-h'); await page.waitForTimeout(500);
   const d1 = await page.evaluate(() => ({ on: Dsp.cfg.loudnessOn, full: document.querySelector('#dsp').classList.contains('full') }));
@@ -337,7 +337,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   const bh2 = await barHit();
   check(bh2 === 'ok,ok,ok', '放大 open: the playback bar is not under the scrim', bh2);
   const use2 = await barUse();
-  check(use2.calls === 'toggle,next,seek' && use2.open === 'dsp' && use2.full && use2.sel === 'space', '放大 open: real clicks on play, next and a seek drag work, 放大 stays on its stage', JSON.stringify(use2));
+  check(use2.calls === 'toggle,next,seek' && use2.open === 'dsp' && use2.full && use2.sel === 'cf', '放大 open: real clicks on play, next and a seek drag work, 放大 stays on its stage', JSON.stringify(use2));
   const cs = await page.evaluate(() => ({ fc: Dsp.cfg.crossfeed.fc, w: Dsp.cfg.width, kinds: Object.keys(App.settings.dspSlots.parts || {}).join(), rows: [...document.querySelectorAll('#dsp .dsp-card .dsp-slots')].map(r => r.dataset.slots).join() }));
   check(cs.fc === 1230 && cs.kinds === 'cf' && /cf/.test(cs.rows), 'Crossfeed\'s own save: back to 1230 Hz, nothing else touched', JSON.stringify(cs));
   await page.evaluate(() => Dsp.setFullSel('ch')); await page.waitForTimeout(300);
@@ -436,7 +436,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
     return { blur: cs.backdropFilter || 'none', alpha: +alpha, shown, big: !!d.querySelector('.dsp-chain.big'), icons: d.querySelectorAll('.dsp-chain.big .dsp-node-ic').length,
       sel: [...d.querySelectorAll('.dsp-node.sel')].map(n => n.dataset.stage) };
   });
-  check(lay.blur === 'none' && lay.alpha === 1 && lay.shown.join() === 'eq,preamp' && lay.big && lay.icons === 4 && lay.sel.join() === 'eq',
+  check(lay.blur === 'none' && lay.alpha === 1 && lay.shown.join() === 'eq,preamp' && lay.big && lay.icons === 5 && lay.sel.join() === 'eq',
     '放大: opaque, big small cards with icons, the EQ (picked at first) and its preamp under them', JSON.stringify(lay));
   const c2 = await col(2), g2 = (await st()).gains[2];
   await drag(c2.r.x + c2.r.width / 2, c2.r.y + c2.r.height / 2 - g2 / 12 * c2.r.height / 2, 50);
@@ -457,11 +457,17 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
     return { cls: n.className, op: +cs.opacity, name: +bs.opacity * +getComputedStyle(b.parentElement).opacity * +cs.opacity, whole: b.scrollWidth <= b.clientWidth + 1, pale: sw ? +getComputedStyle(sw).opacity : null, glow: cs.boxShadow !== 'none', sw: sw ? sw.classList.contains('on') : null, loud: !!Dsp.cfg.loudnessOn,
       shown: [...document.querySelectorAll('#dsp .dsp-card')].filter(c => c.offsetParent).map(c => c.dataset.key), mem: localStorage.getItem('miku.dsp.stage') };
   }, k);
-  // (空間: its effects' cards together, Crossfeed and the channel tools, each with its own switch; no switch on the small card)
-  await page.click(node('space')); await page.mouse.move(2, 2); await page.waitForTimeout(400);
-  const nS = await look('space');
-  check(nS.shown.join() === 'cf,ch' && /\bsel\b/.test(nS.cls) && nS.mem === 'space' && nS.sw === null && nS.name === 1 && nS.whole,
-    '放大: a click on 空間 shows Crossfeed and 聲道 together, each with its own switch', JSON.stringify(nS));
+  // (Crossfeed and 聲道 each their own small card, 12-02: the user picked 「6 張：只併最明顯的」; 聲道 has no switch)
+  await page.click(node('cf')); await page.mouse.move(2, 2); await page.waitForTimeout(500);
+  const nS = await look('cf');
+  check(nS.shown.join() === 'cf' && /\bsel\b/.test(nS.cls) && nS.mem === 'cf' && nS.sw === false && nS.name === 1 && nS.whole,
+    '放大: a click on Crossfeed shows its card alone, its switch on the small card', JSON.stringify(nS));
+  await page.click(node('ch')); await page.mouse.move(2, 2); await page.waitForTimeout(400);
+  const nC = await look('ch');
+  check(nC.shown.join() === 'ch' && /\bsel\b/.test(nC.cls) && nC.mem === 'ch' && nC.sw === null && nC.whole, '放大: a click on 聲道 shows its card alone', JSON.stringify(nC));
+  // (a stage remembered by the four-card order, 空間: Crossfeed now)
+  const oldSel = await page.evaluate(() => { localStorage.setItem('miku.dsp.stage', 'space'); return Dsp.fullSel(); });
+  check(oldSel === 'cf', '放大: a stage remembered as 空間 opens Crossfeed', oldSel);
   await page.click(node('out')); await page.mouse.move(2, 2); await page.waitForTimeout(400);
   const nO = await look('out');
   check(nO.shown.join() === 'preamp,lim' && nO.mem === 'out', '放大: 輸出 shows the clipping guard and the limiter', JSON.stringify(nO));
@@ -480,7 +486,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   check(n2.loud === false && n2.sw === false && /dim-down/.test(n2.cls) && /\bdark\b/.test(n2.cls),
     '放大: and off again, the small card dims', JSON.stringify(n2));
   const sws = await page.evaluate(() => [...document.querySelectorAll('.dsp-chain.big .dsp-node')].filter(n => n.querySelector('.dsp-node-sw')).map(n => n.dataset.stage).join());
-  check(sws === 'eq,loud', '放大: a small switch on the small cards with one effect (EQ, 響度); 空間 and 輸出 open their cards', sws);
+  check(sws === 'eq,loud,cf', '放大: a small switch on the small cards with one switch (EQ, 響度, Crossfeed); 聲道 and 輸出 open their cards', sws);
   await page.click(node('eq')); await page.waitForTimeout(400);
   // the processing order: every stage a small card in order, numbered as the cards, linked; lit when it changes the sound
   const strip = await page.evaluate(() => ({
@@ -488,7 +494,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
     links: document.querySelectorAll('.dsp-chain .dsp-link').length,
     cardNo: document.querySelectorAll('.dsp-card .dsp-no').length, out: document.querySelector('.dsp-chain .dsp-node[data-stage="out"] small').textContent,
   }));
-  check(strip.nodes.join(' ') === '1EQ* 2響度 3空間 4輸出*' && strip.links === 3 && strip.cardNo === 0, 'the order as four linked, numbered small cards; EQ and 輸出 (the volume at −20 dB) lit', JSON.stringify(strip));
+  check(strip.nodes.join(' ') === '1EQ* 2響度 3Crossfeed 4聲道 5輸出*' && strip.links === 4 && strip.cardNo === 0, 'the order as five linked, numbered small cards; EQ and 輸出 (the volume at −20 dB) lit', JSON.stringify(strip));
   // 全部歸零 → 沒有作用; a slider pulled down → 作用中 at once (the badge follows the sliders), and the panel does not
   // scroll with the drag (dragscroll.js leaves the sliders alone)
   const badge = () => page.evaluate(() => document.querySelector('.dsp-card[data-key="eq"] .dsp-badge').textContent);

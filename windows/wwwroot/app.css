@@ -2737,7 +2737,7 @@ mark.hit {
 #dsp:not(.full) .dsp-chain .dsp-node.dark { border-style: dashed; }
 #dsp:not(.full) .dsp-chain .dsp-node.dark b { color: var(--text-2); }
 #dsp:not(.full) .dsp-chain .dsp-node.dark > :not(.dsp-node-h), #dsp:not(.full) .dsp-chain .dsp-node.dark .dsp-node-h i { opacity: .45; filter: grayscale(1); }
-/* 空間 / 輸出 hold several effects: the side panel lists them on the card, a switch each (dsp.js syncNodes) */
+/* 進階效果 / 輸出 hold effects with a switch each: the side panel lists them on the card (dsp.js syncNodes) */
 .dsp-node-parts { display: none; }
 #dsp:not(.full) .dsp-chain .dsp-node-parts { display: grid; grid-column: 2 / 4; gap: 6px; margin-top: 7px; }
 #dsp:not(.full) .dsp-chain .dsp-node-part { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-2); }

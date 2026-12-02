@@ -221,11 +221,11 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   if (!wOk) bad++;
   console.log(`${wOk ? 'ok  ' : 'FAIL'} another backend (blocked=web): the order and the cards follow without a reload (${JSON.stringify([w0, w1, w2])})`);
   // with another playback core that runs the stage (Daphne), De-Asspy's steps stay in the processing order and their small
-  // card (空間, for the virtual speakers) is lit (user 12-02: 「為什麼deasspy明明開了」「還是要寫沒有改變」: the core's list has 'stage', not the module's own keys)
+  // card (進階效果) is lit (user 12-02: 「為什麼deasspy明明開了」「還是要寫沒有改變」: the core's list has 'stage', not the module's own keys)
   const viaCore = await page.evaluate(async () => {
     const was = [App.settings.audioCore, App.cores];
     const m = MikuExt.dsp.prodsp, st = m.saveState(); m.loadState({ ...st, on: true, space: { ...st.space, on: true } });
-    const look = () => { Dsp.render(); const n = document.querySelector('.dsp-chain .dsp-node[data-stage="space"]'); return { steps: Dsp.chain().filter(x => x.mod === 'prodsp').map(x => x.text).join(), lit: !!n && n.classList.contains('on'), what: n ? n.querySelector('small').textContent : '' }; };
+    const look = () => { Dsp.render(); const n = document.querySelector('.dsp-chain .dsp-node[data-stage="fx"]'); return { steps: Dsp.chain().filter(x => x.mod === 'prodsp').map(x => x.text).join(), lit: !!n && n.classList.contains('on'), what: n ? n.querySelector('small').textContent : '' }; };
     const own = look();
     App.cores = [{ id: 'daphne', name: 'Daphne', dsp: ['eq', 'preamp', 'loud', 'cf', 'ch', 'lim', 'stage'] }]; App.settings.audioCore = 'daphne';
     const other = look();
@@ -237,31 +237,33 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   { const v = viaCore, ok = /虛擬喇叭/.test(v.own.steps) && v.own.lit && /虛擬喇叭/.test(v.other.steps) && v.other.lit && /虛擬喇叭/.test(v.other.what) && !v.none.steps && !/虛擬喇叭/.test(v.none.what);
     if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} De-Asspy's steps in the order with MIKU's core and with one that runs the stage (not with one that does not): ${JSON.stringify(v)}`); }
   // MIKU's merged order (Dsp.v 4; user 12-02: 「把鏈路中的de-asspy這個名字拿掉」「合併一些鏈路」「de asspy放在最左上角」): no
-  // small card and no group called De-Asspy; its name is the panel's title; its tools are on 空間 (virtual speakers,
-  // IR) and 輸出 (the compressor), each with its switch; the side panel lists those switches
+  // small card and no group called De-Asspy; its name is the panel's title; its tools are one small card, 進階效果 (the
+  // user picked 「6 張：只併最明顯的」), each with its switch, and its auto clipping guard with them; the side panel lists
+  // those switches. Crossfeed and 聲道 stay MIKU's own cards; 輸出 is the volume's clipping guard and the limiter
   const merged = await page.evaluate(async () => {
     const wait = ms => new Promise(r => setTimeout(r, ms));
     const shown = () => [...document.querySelectorAll('#dsp .dsp-card')].filter(c => c.offsetParent).map(c => c.dataset.key).sort().join();
     const names = () => [...document.querySelectorAll('#dsp .dsp-chain .dsp-node b')].map(b => b.textContent).join();
     const out = { title: document.querySelector('#dsp .drawer-head h2').textContent, names: names(), head: !!document.querySelector('#dsp .dsp-ext > .dsp-group-h'),
       inOrder: Dsp.chain().some(x => /De-Asspy/.test(x.text)) };
-    Dsp.setFullSel('space'); await wait(200); out.space = shown();
-    Dsp.setFullSel('out'); await wait(200); out.out = shown(); out.auto = !!document.querySelector('#dsp .prodsp-auto')?.offsetParent;
+    Dsp.setFullSel('fx'); await wait(200); out.fx = shown(); out.auto = !!document.querySelector('#dsp .prodsp-auto')?.offsetParent;
+    Dsp.setFullSel('cf'); await wait(200); out.cf = shown();
+    Dsp.setFullSel('out'); await wait(200); out.out = shown(); out.autoOut = !!document.querySelector('#dsp .prodsp-auto')?.offsetParent;
     Dsp.setFull(false); await wait(700);
     out.parts = [...document.querySelectorAll('#dsp .dsp-chain .dsp-node')].map(n => n.dataset.stage + ':' + [...n.querySelectorAll('.dsp-node-part')].map(p => p.textContent).join('+')).join(' ');
     Dsp.setFull(true, 'eq'); await wait(700);
     return out;
   });
-  { const m = merged, ok = m.title === 'De-Asspy' && m.names === 'EQ,響度,空間,輸出' && !m.head && !m.inOrder && m.space === 'cf,ch,prodsp.ir,prodsp.space' && m.out === 'lim,preamp,prodsp.comp' && m.auto
-      && m.parts === 'eq: loud: space:Crossfeed+IR 摺積+虛擬喇叭 out:限制器+多頻段壓縮';
-    if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} the merged order: De-Asspy is the panel's title, no card of that name; its tools on 空間 and 輸出, their switches in the side panel: ${JSON.stringify(m)}`); }
+  { const m = merged, ok = m.title === 'De-Asspy' && m.names === 'EQ,響度,Crossfeed,聲道,進階效果,輸出' && !m.head && !m.inOrder && m.fx === 'prodsp.comp,prodsp.ir,prodsp.space' && m.cf === 'cf' && m.out === 'lim,preamp' && m.auto && !m.autoOut
+      && m.parts === 'eq: loud: cf: ch: fx:IR 摺積+虛擬喇叭+多頻段壓縮 out:限制器';
+    if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} the merged order: De-Asspy is the panel's title, no card of that name; its tools on 進階效果, their switches in the side panel: ${JSON.stringify(m)}`); }
   // …no master switch of its own there: the stage is on while any tool is. Settings left with the old master off and
   // tools on keep sounding as they did (the tools are switched off); a tool switched on turns the stage on, off: off
   const master = await page.evaluate(async () => {
     const wait = ms => new Promise(r => setTimeout(r, ms));
     const m = MikuExt.dsp.prodsp, st = m.saveState();
     m.loadState({ ...st, on: false, linearPhase: false, bands: [], space: { ...st.space, on: true }, comp: { ...st.comp, on: true } });
-    Dsp.setFullSel('space'); await wait(300);
+    Dsp.setFullSel('fx'); await wait(300);
     const sw = () => document.querySelector('#dsp .dsp-card[data-key="prodsp.space"] > h3 .switch');
     const now = () => ({ on: window.__ps.on, space: window.__ps.space.on, comp: window.__ps.comp.on, sw: sw().classList.contains('on'), steps: Dsp.chain().filter(x => x.mod === 'prodsp').map(x => x.text).join() });
     const legacy = now();

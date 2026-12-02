@@ -236,7 +236,7 @@ function typedPos(n, min, max, step, fmt) {
 /** MIKU's DSP settings as a new install has them (Models.cs DspConfig, main.js): a save keeps every one, so going back
  * to it also sets back what was still at its default then. */
 /* which small card a stage or a settings card belongs to (Dsp.stages) */
-const STAGE_OF = { preamp: 'eq', eq: 'eq', loud: 'loud', cf: 'space', ch: 'space', space: 'space', vol: 'out', lim: 'out', out: 'out' };
+const STAGE_OF = { preamp: 'eq', eq: 'eq', loud: 'loud', cf: 'cf', ch: 'ch', fx: 'fx', vol: 'out', lim: 'out', out: 'out' };
 const DSP_DEFAULTS = { enabled: false, eqOn: true, preampDb: 0, autoPreamp: true, bands: [], presetName: '', crossfeed: { on: false, fc: 700, feed: 6 },
   balance: 0, invert: false, mono: false, width: 100, swap: false, loudnessOn: false, loudness: 50, limiter: false, delayL: 0, delayR: 0 };
 
@@ -388,17 +388,19 @@ const Dsp = {
   },
 
   /** The small cards on top, in the engine's order (Dsp.cs DspGraph.Process, a module's stage, the volume, the limiter).
-   * What belongs together is one card (12-02: 「合併一些鏈路」, and no card called De-Asspy: 「把鏈路中的de-asspy這個名字拿掉」):
-   * EQ with its preamp; loudness; 空間: crossfeed, the channel tools and a module's spatial tools; 輸出: a module's
-   * dynamics, the volume with the clipping guard, the limiter. A click shows that card's effects, each with its switch. */
+   * The plainest pairs are one card (12-02: 「合併一些鏈路」, the user picked 「6 張：只併最明顯的」): the preamp with the
+   * EQ, the volume (and its clipping guard) with the limiter as 輸出. A module's tools are 進階效果, not a card under
+   * its own name (「把鏈路中的de-asspy這個名字拿掉」). A click shows that card's effects, each with its switch. */
   stages() {
-    const r = [{ key: 'eq', name: 'EQ' }, { key: 'loud', name: T('響度') }, { key: 'space', name: T('空間'), icon: 'cf' }, { key: 'out', name: T('輸出'), icon: 'vol' }];
+    const r = [{ key: 'eq', name: 'EQ' }, { key: 'loud', name: T('響度') }, { key: 'cf', name: 'Crossfeed' }, { key: 'ch', name: T('聲道') }];
+    if (Object.keys(MikuExt.dsp).length) r.push({ key: 'fx', name: T('進階效果'), icon: 'mod' });
+    r.push({ key: 'out', name: T('輸出'), icon: 'vol' });
     this.stepNo = {};
     r.forEach((x, i) => { x.no = i + 1; this.stepNo[x.key] = x.no; });
     return r;
   },
-  /** The small card of a step or of a settings card (a module says where its own go: `at`; else with the output). */
-  stageOf(key, at) { return STAGE_OF[key] || STAGE_OF[at] || (String(key || '').startsWith('mod:') ? 'space' : 'out'); },
+  /** The small card of a step or of a settings card (a module's own: 進階效果; its EQ steps: the EQ's). */
+  stageOf(key, at) { return STAGE_OF[key] || STAGE_OF[at] || (key === 'space' ? 'cf' : 'fx'); },
   /** The processing order as small cards linked one to the next: every stage, its number, what it does now (lit) or
    * why not; a click opens its card. */
   chainStrip(chain, live) {
@@ -406,13 +408,13 @@ const Dsp = {
     const strip = h('div', { class: 'dsp-chain' + (big ? ' big' : ''), role: 'list' });
     this.stages().forEach((x, i) => {
       const mine = chain.filter(y => this.stageOf(y.vol ? 'vol' : y.key, y.at) === x.key);
-      // (空間 and 輸出 hold several effects: which of them the core does not play is said on their cards)
-      const one = x.key === 'eq' || x.key === 'loud', lack = one ? this.lacks(x.key) : '';
+      // (one effect with a switch: the small card carries it. 輸出: the volume is always played; its cards say the rest)
+      const one = x.key === 'eq' || x.key === 'loud' || x.key === 'cf', lack = x.key === 'out' ? '' : this.lacks(x.key === 'fx' ? 'stage' : x.key);
       const on = live && mine.length > 0;
-      const strip1 = t => t.replace(/^De-Asspy[：:·\s]*/, '').replace(x.key === 'eq' ? /^EQ[：:·\s]*/ : /^$/, '');
+      const strip1 = t => t.replace(new RegExp('^(' + x.name + '|De-Asspy)[：:·\\s]*'), '');
       const now = x.key === 'loud' ? `${Math.round(c.loudness ?? 50)}%` : mine.map(y => strip1(y.text)).filter(Boolean).join('、') || T('作用中');
-      // switched off (空間 / 輸出: nothing of theirs is on; a module's own switches: syncNodes), the master off, or the core does not play it
-      const offNow = { eq: !c.eqOn, loud: !c.loudnessOn, space: !mine.length && !(c.crossfeed && c.crossfeed.on), out: !mine.length && !c.limiter }[x.key];
+      // switched off (進階效果 / 輸出: nothing of theirs is on; a module's own switches: syncNodes), the master off, or the core does not play it
+      const offNow = { eq: !c.eqOn, loud: !c.loudnessOn, cf: !(c.crossfeed && c.crossfeed.on), fx: !mine.length, out: !mine.length && !c.limiter }[x.key];
       const dark = !live || !!lack || !!offNow;
       const what = on ? now : !live ? T('關閉', 'off') : lack ? T('不支援') : offNow ? T('關閉', 'off') : T('沒有改變');
       // a click: 放大 shows that stage's settings alone; the side panel goes to its card (a module: its group; the volume:
@@ -474,7 +476,7 @@ const Dsp = {
       nsw.setAttribute('aria-checked', String(on));
       nsw.onclick = e => { e.stopPropagation(); this.flipped = { key: nsw.dataset.key, on: !on }; t.click(); };
     }
-    // 空間 and 輸出 hold several effects with a switch each (Crossfeed, 限制器, a module's tools). The side panel, which
+    // 進階效果 and 輸出 hold effects with a switch each (a module's tools; 限制器). The side panel, which
     // only switches (12-01: 「小視窗只能決定開關」), lists them on the card, a switch each; 放大 shows their cards.
     for (const node of body.querySelectorAll('.dsp-chain .dsp-node')) {
       const key = node.dataset.stage, parts = [];
