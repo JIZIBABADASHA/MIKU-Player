@@ -1560,6 +1560,8 @@ body.album-dragging, body.album-dragging * { user-select: none; cursor: grabbing
 /* ───────────── drawers ───────────── */
 .scrim { position: fixed; inset: 0; background: rgba(var(--shadow-rgb), calc(.35 * var(--sh))); z-index: 90; opacity: 0; transition: opacity .3s var(--ease); pointer-events: none; }
 .scrim.on { opacity: 1; pointer-events: auto; }
+/* with the DSP panel open the playback bar stays usable: the scrim stops above it (when the bar is shown) */
+:root.drawer-dsp:not(:has(#np.on)) .scrim, :root.drawer-dsp.bar-peek .scrim { bottom: var(--bar); }
 .drawer {
   position: fixed; top: 10px; bottom: calc(var(--bar) + 10px); right: 10px; width: 400px; z-index: 100;
   background: var(--drawer-bg); backdrop-filter: blur(30px); border: 1px solid var(--line-2); border-radius: 18px;
@@ -2033,10 +2035,6 @@ button.dsp-node:hover { border-color: rgba(var(--teal-rgb), .5); }
 #dsp .dsp-card.off > :not(h3), #dsp .dsp-card.off h3 > :not(.switch) { opacity: .5; transition: opacity .3s; }
 .dsp-center { cursor: pointer; border-radius: 6px; }
 .dsp-center:hover { color: var(--teal-2); }
-.dsp-presets { margin-bottom: 10px; }
-.dsp-presets .chip { height: 28px; }
-.dsp-custom[disabled] { cursor: default; }
-.dsp-custom:not(.on) { display: none; }
 .dsp-hint { margin: 8px 2px 0; font-size: 12px; color: var(--text-3); }
 .dsp-clip { margin: 6px 2px 0; font-size: 12.5px; color: var(--pink-text); }
 .dsp-row { display: flex; align-items: center; gap: 12px; padding: 5px 0; min-height: 34px; }
@@ -2685,13 +2683,22 @@ mark.hit {
 #dsp.morph-out { overflow: visible; }
 #dsp.morph-out #dsp-body { overflow-x: visible; overflow-y: clip; }
 /* 存檔 (DSP saves): a row of chips, a click goes back to one; ⋯ on a saved one (and a right-click): overwrite, rename, delete */
-.dsp-slots { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
-.dsp-slots-l { font-size: 12px; color: var(--text-3); margin-right: 4px; }
-.dsp-slots .chip { height: 26px; padding: 0 10px; font-size: 12px; max-width: 220px; }
+/* a card's own saves: one row under a line, label + dropdown (12-02: 「讓人困惑」「這應該是一個下拉選單」) */
+.dsp-slots { display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* in a card's head, beside its title (12-02: 「各種存檔欄位請都移到主題旁邊」) */
+.dsp-slots-head { flex: 0 1 auto; margin-left: 4px; font-weight: 400; }
+.dsp-slots-head .dsp-slot-pick { height: 24px; max-width: 170px; padding: 0 6px 0 9px; font-size: 12px; }
+.dsp-slots-l { font-size: 12px; color: var(--text-3); flex: none; }
+.dsp-slot-pick { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; height: 28px; padding: 0 8px 0 11px;
+  border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2, rgba(127, 127, 127, .08)); color: var(--text-1); font-size: 12.5px; cursor: pointer; }
+.dsp-slot-pick:hover { border-color: var(--accent); }
+.dsp-slot-pick.on .dsp-slot-n { color: var(--accent); font-weight: 600; }
+.dsp-slot-k { color: var(--text-3); flex: none; }
+.dsp-slot-k + .dsp-slot-n::before { content: '·'; margin-right: 6px; color: var(--text-3); font-weight: 400; }
 .dsp-slot-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.dsp-slot-more { display: inline-flex; width: 18px; height: 18px; margin-right: -6px; border-radius: 9px; align-items: center; justify-content: center; opacity: .55; flex: none; }
-.dsp-slot-more .i { width: 14px; height: 14px; }
-.dsp-slot-more:hover { opacity: 1; background: var(--surface-3, rgba(127, 127, 127, .18)); }
-.dsp-presets .chip .dsp-slot-more { margin-left: -2px; }
-.dsp-slot-add { border-style: dashed; }
-#dsp-body > .dsp-slots[data-slots="all"] { margin: 0 0 12px; padding: 0 2px; }
+.dsp-slot-dd { display: inline-flex; flex: none; opacity: .7; }
+.dsp-slot-dd .i { width: 14px; height: 14px; }
+/* the whole chain's: in the panel's head, beside its name */
+.dsp-slots-all { flex: 0 1 auto; margin-right: auto; }
+#dsp .drawer-head:has(.dsp-slots-all) h2 { flex: none; }
+.dsp-slots-all .dsp-slot-pick { max-width: 210px; }

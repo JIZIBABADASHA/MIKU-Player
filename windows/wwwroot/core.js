@@ -1366,11 +1366,13 @@ function slider(el, { start, move, end, tip }) {
     el.classList.add('drag');
     start && start();
     const r = el.getBoundingClientRect(), w = Math.max(1, r.width);
-    let x = el._x || 0, fine = e.shiftKey, bx = e.clientX, base;
-    if (Math.abs(e.clientX - (r.left + x * w)) > 10) x = at(e);
+    let x = el._x || 0, fine = e.shiftKey, bx = e.clientX, base, still = false;
+    if (Math.abs(e.clientX - (r.left + x * w)) > 10) { x = at(e); setSlider(el, x); move && move(x); }
+    else still = true;   // the knob grabbed: nothing changes until the pointer moves (a volume and its mute stay as they are)
     base = x;
-    setSlider(el, x); move && move(x); showTip(x);
+    showTip(x);
     const mv = ev => {
+      if (still) { if (ev.clientX === bx) return; still = false; }
       if (ev.shiftKey !== fine) { fine = ev.shiftKey; base = x; bx = ev.clientX; }
       x = Math.max(0, Math.min(1, base + (ev.clientX - bx) / w * (fine ? 0.1 : 1)));
       setSlider(el, x); move && move(x); showTip(x);
@@ -2216,6 +2218,8 @@ const Drawer = {
     YT.sync();
     $('#b-queue').classList.toggle('on', id === 'queue');
     $('#b-dsp').classList.toggle('on', id === 'dsp');
+    // the DSP panel leaves the playback bar usable (12-02: 「調dsp的時候下面的播放應該也要能夠運作」)
+    document.documentElement.classList.toggle('drawer-dsp', id === 'dsp');
   },
   close(fromPop) {
     if (!this.open) return;
@@ -2224,6 +2228,7 @@ const Drawer = {
     this.open = null;
     if (fromPop !== true) OverlayHistory.closed(this._close);
     $('#b-queue').classList.remove('on'); $('#b-dsp').classList.remove('on');
+    document.documentElement.classList.remove('drawer-dsp');
     YT.sync();
   },
 };

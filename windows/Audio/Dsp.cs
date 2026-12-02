@@ -231,7 +231,10 @@ public sealed class DspProcessor : IDisposable
     int _fade, _warmup;
     const int FadeLength = 2048;
     double _gain = 1, _target = 1;
-    readonly double _ramp;
+    readonly double _ramp, _rampFast;
+    // the cap of the setting being faded out, for _holdN more frames
+    double _hold = 1;
+    int _holdN;
     // limiter: gain envelope, down at once, back up with ~60 ms
     double _lim = 1;
     readonly double _limRel;
@@ -268,6 +271,7 @@ public sealed class DspProcessor : IDisposable
         if (_stage != null && _stageBypass) _bypFrames = rate;   // a new stage starts at its bypass (no fade to wait for)
         _gain = _target = gain;
         _ramp = 1 - Math.Exp(-1.0 / (0.025 * rate)); // ~25 ms time constant
+        _rampFast = 1 - Math.Exp(-1.0 / (0.005 * rate));
         _kin = new KMeter(rate); _kout = new KMeter(rate);
         _limRel = 1 - Math.Exp(-1.0 / (0.06 * rate));
     }
@@ -327,10 +331,14 @@ public sealed class DspProcessor : IDisposable
             _next = pending;
             _warmup = pending.DelayFrames;
         }
+        // Old and new mix during the fade, so the volume must suit both: a setting that needs more headroom waits for the
+        // volume to come down to it first, and one that needs less keeps the old cap until the old sound is out (stage delay too)
         if (!ForceBypass && _next != null)
         {
-            if (_warmup == 0)
+            if (_warmup == 0 && _gain <= Limit(_next, _stage) * 1.002)
             {
+                _hold = Math.Min(_holdN > 0 ? _hold : 1, Limit(_graph, _stage));
+                _holdN = FadeLength + (_stage?.Latency ?? 0);
                 _old = _graph;
                 _graph = _next;
                 _next = null;
@@ -374,15 +382,12 @@ public sealed class DspProcessor : IDisposable
         if (measure) _kin.Add(buf, frames, volume);
         else if (g.Compare && _kin.E > 1e-10) _matchTo = Math.Clamp(Math.Sqrt(_kout.E / _kin.E), 1 / MatchMax, MatchMax);
         double matchTo = g.Compare ? _matchTo : 1;
-        double limit = g.GainLimit;
-        if (stage != null)
-        {
-            if (_resetStage) { _resetStage = false; stage.Reset(); }
-            // clipping protection counts the stage's largest gain too (0 when it guards itself)
-            double sg = g.AutoPreamp ? stage.MaxGainDb : 0;
-            if (sg > 0) limit = Math.Pow(10, -(g.BoostDb + sg + 0.1) / 20);
-        }
+        if (stage != null && _resetStage) { _resetStage = false; stage.Reset(); }
+        double limit = Limit(g, stage);
+        if (_holdN > 0) limit = Math.Min(limit, _hold);
+        if (_next != null) limit = Math.Min(limit, Limit(_next, stage));
         if (limit < target) target = limit;
+        double ramp = _next != null && _gain > target ? _rampFast : _ramp;   // (~5 ms down before a waiting setting)
         bool active = g.Active || _old != null;
         bool lim = g.Limiter;
         if (stage != null)
@@ -398,7 +403,7 @@ public sealed class DspProcessor : IDisposable
             if (active) Graph(g, ref l, ref r);
             if (_gain != target)
             {
-                _gain += (target - _gain) * _ramp;
+                _gain += (target - _gain) * ramp;
                 if (Math.Abs(_gain - target) < 1e-7) _gain = target;
             }
             l *= _gain; r *= _gain;
@@ -429,6 +434,14 @@ public sealed class DspProcessor : IDisposable
             buf[i] = l; buf[i + 1] = r;
         }
         PeakL = pl; PeakR = pr;
+        if (_holdN > 0) _holdN = Math.Max(0, _holdN - frames);
+    }
+
+    // clipping protection: the graph's cap, counting the stage's largest gain too (0 when it guards itself)
+    static double Limit(DspGraph g, IDspStage stage)
+    {
+        double sg = stage != null && g.AutoPreamp ? stage.MaxGainDb : 0;
+        return sg > 0 ? Math.Pow(10, -(g.BoostDb + sg + 0.1) / 20) : g.GainLimit;
     }
 
     // the graph on one frame, crossfading from the previous one after a change

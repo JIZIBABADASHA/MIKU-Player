@@ -41,7 +41,7 @@ static void room_vs_dry(const SpaceIrs &o, const SpaceIrs &o0, double rate, doub
         for (size_t i = 0; i < c0.size(); ++i) c0[i] = e ? o0.lr[i] + o0.rr[i] : o0.ll[i] + o0.rl[i];
         for (double f = 200; f < 6000; f *= std::pow(2.0, 1 / 24.0)) {
             const double a = tone(c, f, rate), z = tone(c0, f, rate);
-            worst = std::max(worst, std::abs(a - z)); pw += std::pow(10, a / 10) / f; p0 += std::pow(10, z / 10) / f;
+            worst = std::max(worst, std::abs(a - z)); pw += std::pow(10, a / 10); p0 += std::pow(10, z / 10);   // equal log bins: pink
         }
     }
     loud = 10 * std::log10(pw / p0);

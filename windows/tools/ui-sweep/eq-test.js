@@ -49,24 +49,36 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   await page.dblclick('.dsp-chain .dsp-node[data-stage="cf"] .dsp-node-h'); await page.waitForTimeout(500);
   const d2 = await page.evaluate(() => ({ cf: Dsp.cfg.crossfeed.on, full: document.querySelector('#dsp').classList.contains('full') }));
   check(d1.cf && !d1.full && !d2.cf && !d2.full, 'a double-click on a small card switches it (on, off), the panel stays small', JSON.stringify([d1, d2]));
-  // 整組存檔 (user 12-01: 「dsp應該要有好幾個存檔吧」): ＋ saves every setting under a name; a change; a click: back to it
+  // 整組存檔 (user 12-01: 「dsp應該要有好幾個存檔吧」; 12-02: 「這應該是一個下拉選單」「整組存檔應該要在整個dsp介面最上面」):
+  // a dropdown in the panel's head; its menu saves every setting under a name, lists the saves (a click: back to
+  // one), renames and deletes the one picked
   const ask = async name => { await page.waitForSelector('.pl-name .pick-q'); await page.fill('.pl-name .pick-q', name); await page.keyboard.press('Enter'); await page.waitForTimeout(300); };
-  await page.click('.dsp-slots[data-slots="all"] .dsp-slot-add'); await ask('夜晚');
+  const dd = async (sel, pick) => {   // open a save dropdown, click the item whose text contains `pick` (or the item with that key)
+    await page.click(sel + ' .dsp-slot-pick'); await page.waitForTimeout(250);
+    await page.evaluate(pick => { const bs = [...document.querySelectorAll('.menu button')]; (bs.find(b => b.dataset.key === pick) || bs.find(b => b.textContent.trim() === pick) || bs.find(b => b.textContent.includes(pick))).click(); }, pick);
+    await page.waitForTimeout(250);
+  };
+  const top = await page.evaluate(() => { const s = document.querySelector('#dsp-allslots'); return { inHead: !!s && !!s.closest('#dsp .drawer-head'), notInBody: !document.querySelector('#dsp-body .dsp-slots[data-slots="all"]') }; });
+  check(top.inHead && top.notInBody, '整組存檔 is a dropdown at the very top, in the panel head', JSON.stringify(top));
+  await dd('#dsp-allslots', 'new'); await ask('夜晚');
   await page.evaluate(() => { Dsp.cfg.crossfeed.on = true; Dsp.cfg.width = 150; Dsp.cfg.loudnessOn = true; Dsp.render(); });
-  await page.click('.dsp-slots[data-slots="all"] .dsp-slot-add'); await ask('白天');
-  const a0 = await page.evaluate(() => ({ names: [...document.querySelectorAll('.dsp-slots[data-slots="all"] .dsp-slot')].map(c => c.textContent + (c.classList.contains('on') ? '*' : '')).join(), saved: (App.settings.dspSlots.all || []).length }));
-  await page.click('.dsp-slots[data-slots="all"] .dsp-slot:first-of-type .dsp-slot-n'); await page.waitForTimeout(300);
-  const a1 = await page.evaluate(() => ({ cf: Dsp.cfg.crossfeed.on, w: Dsp.cfg.width, loud: Dsp.cfg.loudnessOn, on: [...document.querySelectorAll('.dsp-slots[data-slots="all"] .dsp-slot.on')].map(c => c.textContent).join() }));
-  check(a0.names === '夜晚,白天*' && a0.saved === 2 && !a1.cf && a1.w === 100 && !a1.loud && a1.on === '夜晚', '整組存檔: two saves, a click on the first brings every setting back (and marks it)', JSON.stringify([a0, a1]));
-  // ⋯: rename, delete (a click on the toast: back)
-  await page.click('.dsp-slots[data-slots="all"] .dsp-slot:nth-of-type(2) .dsp-slot-more'); await page.waitForTimeout(250);
-  await page.evaluate(() => [...document.querySelectorAll('.menu button')].find(b => b.textContent.includes('重新命名')).click()); await page.waitForTimeout(250); await ask('白天2');
-  await page.click('.dsp-slots[data-slots="all"] .dsp-slot:nth-of-type(1) .dsp-slot-more'); await page.waitForTimeout(250);
-  await page.evaluate(() => [...document.querySelectorAll('.menu button')].find(b => b.textContent.includes('刪除')).click()); await page.waitForTimeout(250);
+  const mod = await page.evaluate(() => document.querySelector('#dsp-allslots .dsp-slot-n').textContent);
+  await dd('#dsp-allslots', 'new'); await ask('白天');
+  const a0 = await page.evaluate(() => ({ btn: document.querySelector('#dsp-allslots .dsp-slot-pick').textContent + (document.querySelector('#dsp-allslots .dsp-slot-pick').classList.contains('on') ? '*' : ''), saved: (App.settings.dspSlots.all || []).map(x => x.name).join() }));
+  await dd('#dsp-allslots', '夜晚');
+  const a1 = await page.evaluate(() => ({ cf: Dsp.cfg.crossfeed.on, w: Dsp.cfg.width, loud: Dsp.cfg.loudnessOn, btn: document.querySelector('#dsp-allslots .dsp-slot-n').textContent }));
+  check(mod === '夜晚（已修改）' && a0.btn === '整組存檔白天*' && a0.saved === '夜晚,白天' && !a1.cf && a1.w === 100 && !a1.loud && a1.btn === '夜晚', '整組存檔: two saves, picking the first brings every setting back (and the button names it; a change: 已修改)', JSON.stringify([mod, a0, a1]));
+  // rename, delete the one picked (a click on the toast: back)
+  await dd('#dsp-allslots', 'rename'); await ask('夜晚2');
+  await dd('#dsp-allslots', 'delete');
   const a2 = await page.evaluate(() => (App.settings.dspSlots.all || []).map(x => x.name).join());
   await page.evaluate(() => [...document.querySelectorAll('.toast')].pop().click()); await page.waitForTimeout(250);
   const a3 = await page.evaluate(() => (App.settings.dspSlots.all || []).map(x => x.name).join());
-  check(a2 === '白天2' && a3 === '夜晚,白天2', '整組存檔: rename, delete, the toast undoes the delete', `${a2} → ${a3}`);
+  check(a2 === '白天' && a3 === '夜晚2,白天', '整組存檔: rename, delete, the toast undoes the delete', `${a2} → ${a3}`);
+  // the playback bar stays usable with the panel open (12-02: 「調dsp的時候下面的播放應該也要能夠運作」)
+  const barHit = async () => page.evaluate(() => ['#b-play', '#b-seek', '#b-dsp'].map(sel => { const el = document.querySelector(sel); if (!el) return sel + ':none'; const b = el.getBoundingClientRect(), hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return hit && (hit === el || el.contains(hit)) ? 'ok' : sel + ':' + (hit && (hit.id || hit.className)); }).join());
+  const bh = await barHit();
+  check(bh === 'ok,ok,ok', 'side panel open: the playback bar is not under the scrim', bh);
   // a click on a small card: 放大 on that stage (user 12-01: 「用戶按下去後自動轉成大視窗」)
   await page.click('.dsp-chain .dsp-node[data-stage="eq"] .dsp-node-h'); await page.waitForTimeout(600);
   const s2 = await page.evaluate(() => ({ cf: Dsp.cfg.crossfeed.on, full: document.querySelector('#dsp').classList.contains('full'), stage: localStorage.getItem('miku.dsp.stage'),
@@ -90,7 +102,11 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   s = await st();
   check(!s.graphic && s.n === 4, '復原 brings the bands back', s.fc);
   // a preset in 基礎 becomes slider positions
-  await page.evaluate(() => [...document.querySelectorAll('.dsp-presets .chip')].find(x => x.dataset.name === '低頻增強').click());
+  // (the presets: a dropdown beside the card's title, 12-02 「各種存檔欄位請都移到主題旁邊」)
+  const ph = await page.evaluate(() => { const b = document.querySelector('.dsp-card[data-key="eq"] .dsp-preset-pick'); return !!b && !!b.closest('h3') && !document.querySelector('.dsp-card[data-key="eq"] .dsp-actions .btn:not(.ghost)'); });
+  check(ph, 'EQ presets: a dropdown in the card\'s title row (no 儲存預設 button left at the bottom)', String(ph));
+  await page.click('.dsp-card[data-key="eq"] .dsp-preset-pick'); await page.waitForTimeout(250);
+  await page.evaluate(() => document.querySelector('.menu button[data-key="p:低頻增強"]').click());
   await page.waitForTimeout(300);
   s = await st();
   check(s.graphic && s.gains[1] > 2 && Math.abs(s.gains[10]) < 1, 'a preset in 基礎: slider positions of its curve', s.gains.join(' '));
@@ -172,9 +188,11 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   check(cfFc === 1230, 'Crossfeed frequency typed 1234: 1230 Hz (its 10 Hz steps)', String(cfFc));
   // each effect its own saves (user 12-01: 「各種參數也要有分別存檔位」): Crossfeed
   await page.evaluate(() => Dsp.setFullSel('cf')); await page.waitForTimeout(300);
-  await page.click('.dsp-card[data-key="cf"] .dsp-slots .dsp-slot-add'); await ask('cf1');
+  await dd('.dsp-card[data-key="cf"] .dsp-slots', 'new'); await ask('cf1');
   await page.evaluate(() => { Dsp.cfg.crossfeed.fc = 900; Dsp.render(); });
-  await page.click('.dsp-card[data-key="cf"] .dsp-slots .dsp-slot .dsp-slot-n'); await page.waitForTimeout(300);
+  await dd('.dsp-card[data-key="cf"] .dsp-slots', 'cf1');
+  const bh2 = await barHit();
+  check(bh2 === 'ok,ok,ok', '放大 open: the playback bar is not under the scrim', bh2);
   const cs = await page.evaluate(() => ({ fc: Dsp.cfg.crossfeed.fc, w: Dsp.cfg.width, kinds: Object.keys(App.settings.dspSlots.parts || {}).join(), rows: [...document.querySelectorAll('#dsp .dsp-card .dsp-slots')].map(r => r.dataset.slots).join() }));
   check(cs.fc === 1230 && cs.kinds === 'cf' && /cf/.test(cs.rows), 'Crossfeed\'s own save: back to 1230 Hz, nothing else touched', JSON.stringify(cs));
   await page.evaluate(() => Dsp.setFullSel('ch')); await page.waitForTimeout(300);
@@ -378,6 +396,17 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   });
   check(['esc', 'button'].every(k => { const m = motion[k]; return m.grow > 0 && m.nodes >= 7 && m.ghost === 1 && m.out && m.after === 0 && !m.outAfter && !m.full; }),
     '放大 and back both move: back by Esc and by the button, the panel closes onto the side and the cards fly back (then all cleared)', JSON.stringify(motion));
+  // the volume knob grabbed and let go without moving (Codex 12-02): the volume and its mute stay as they were
+  const grab = async (db, muted) => {
+    await page.evaluate(([db, muted]) => { App.setVolume(db, muted); App.renderVolume(); }, [db, muted]);
+    const k = await page.evaluate(() => { const r = document.querySelector('#b-volslider .knob').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+    await page.mouse.move(k[0], k[1]); await page.mouse.down(); await page.mouse.up();
+    await page.waitForTimeout(80);
+    return page.evaluate(() => [App.state.volumeDb, !!App.state.muted]);
+  };
+  const v1 = await grab(-78, false), v2 = await grab(-18, true);
+  check(v1[0] === -78 && !v1[1] && v2[0] === -18 && v2[1], 'grabbing the volume knob without moving keeps the volume and the mute', JSON.stringify([v1, v2]));
+  await page.evaluate(() => { App.setVolume(-20, false); App.renderVolume(); });
   if (errs.length) { bad++; console.log('FAIL page errors:\n  ' + [...new Set(errs)].join('\n  ')); }
   await b.close();
   console.log(bad ? `FAIL ${bad}` : 'PASS');

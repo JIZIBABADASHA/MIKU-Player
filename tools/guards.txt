@@ -198,7 +198,7 @@ dsp-stage-view-css | windows/wwwroot/app.css | #dsp\.full \.dsp-miku > \.dsp-car
 dsp-stage-lit-css  | windows/wwwroot/app.css | \.dsp-chain\.big \.dsp-node\.dark \{ opacity: \.38; filter: grayscale\(1\);
 dsp-full-cols-css  | windows/wwwroot/app.css | #dsp\.full \.dsp-cols \{ display: flex;
 slider-vol-curve   | windows/wwwroot/core.js | const VOL_KNEE = 0\.12;
-slider-no-jump     | windows/wwwroot/core.js | if \(Math\.abs\(e\.clientX - \(r\.left \+ x \* w\)\) > 10\) x = at\(e\);
+slider-no-jump     | windows/wwwroot/core.js | if \(Math\.abs\(e\.clientX - \(r\.left \+ x \* w\)\) > 10\) \{ x = at\(e\);
 slider-vol-type    | windows/wwwroot/core.js | typeIn\(dbEl, n =>
 slider-vol-keys    | windows/wwwroot/core.js | volEl\.addEventListener\('keydown'
 slider-range-hit   | windows/wwwroot/app.css | \.range::-webkit-slider-runnable-track \{ height: 4px;
@@ -218,7 +218,7 @@ dsp-side-ghost     | windows/wwwroot/dsp.js | const g = this\.ghost = h\('div', 
 dsp-side-ghost-css | windows/wwwroot/app.css | #dsp\.morph-out #dsp-body \{ overflow-x: visible; overflow-y: clip; \}
 dsp-dbl-node       | windows/wwwroot/dsp.js | if \(e\.detail === 1\) this\.clickT = setTimeout\(go, 260\);
 dsp-dbl-sw         | windows/wwwroot/dsp.js | if \(hasSw\) node\.ondblclick = e => \{
-dsp-slots-all      | windows/wwwroot/dsp.js | this\.slotBar\('all', \(\) => this\.allState\(\), v => this\.allApply\(v\)
+dsp-slots-all      | windows/wwwroot/dsp.js | \$\('#dsp \.drawer-head h2'\)\.after\(this\.slotBar\('all', \(\) => this\.allState\(\), v => this\.allApply\(v\)
 dsp-slots-parts    | windows/wwwroot/dsp.js | part\('ch', \['balance', 'width', 'mono', 'swap', 'invert', 'delayL', 'delayR'\]\)
 dsp-slots-mod      | De-Asspy/web/prodsp.js | part\('ir', irKids\); part\('space', spKids\); part\('comp', compKids\);
 dsp-slots-mod2     | De-Asspy/web/prodsp.js | saveState\(\) \{ return s \?
@@ -227,6 +227,17 @@ dsp-slots-W2       | windows/Models.cs | public JsonElement\? DspSlots \{ get; s
 dsp-slots-W3       | windows/Models.cs | public JsonElement\? Ext \{ get; set; \}
 dsp-slots-M        | mac/app/main/main.js | case 'dspSlots':
 dsp-slots-name     | windows/wwwroot/dsp.js | this\.askName\(anchor \|\| \$\('#dsp-body'\), T\('預設名稱'\)
+dsp-slots-dropdown | windows/wwwroot/dsp.js | h\('button', \{ class: 'dsp-slot-pick' \+
+dsp-slots-head     | windows/wwwroot/dsp.js | slotRow\.className = 'dsp-slots dsp-slots-head'
+dsp-eq-dropdown    | windows/wwwroot/dsp.js | class: 'dsp-slot-pick dsp-preset-pick'
+dsp-bar-usable     | windows/wwwroot/app.css | :root\.drawer-dsp:not\(:has\(#np\.on\)\) \.scrim
+dsp-bar-usable2    | windows/wwwroot/core.js | classList\.toggle\('drawer-dsp', id === 'dsp'\)
+dsp-ch-values      | windows/wwwroot/dsp.js | T`右 \$\{Math\.round\(bal \* 100\)\}`
+dsp-width-blend    | windows/Audio/Dsp.cs | _gain <= Limit\(_next, _stage\) \* 1\.002
+dsp-width-blend-M  | mac/native/audio.mm | gain <= waiting->limit \* 1\.002
+dsp-width-blend-W  | mac/app/engine/dsp-worklet.js | this\.gain <= this\.next\.limit \* 1\.002
+dsp-width-hold     | windows/Audio/Dsp.cs | _holdN = FadeLength \+ \(_stage\?\.Latency \?\? 0\)
+vol-grab-still     | windows/wwwroot/core.js | else still = true;
 dsp-width-room-W   | windows/Audio/Dsp.cs              | g\.BoostDb \+= 20 \* Math\.Log10\(wide\)
 dsp-width-room-M   | mac/native/audio.mm               | boost \+= 20\*log10\(wide\)
 dsp-width-room-M2  | mac/app/engine/dsp-worklet.js     | g\.boost \+= 20 \* Math\.log10\(wide\)

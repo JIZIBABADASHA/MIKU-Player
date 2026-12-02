@@ -608,6 +608,9 @@ class DspTransition {
     Graph *current = nullptr, *previous = nullptr, *waiting = nullptr;
     int fade = 0;
     size_t warmup = 0;
+    // the cap of the setting being faded out, for holdN more frames (the fade and the stage's delay)
+    double hold = 1;
+    long holdN = 0;
 
     void retire(Graph *g) {
         if (!g) return;
@@ -633,18 +636,23 @@ public:
         delete pending.exchange(g.release(), std::memory_order_acq_rel);
         collect();
     }
-    Graph *begin(bool &reset) {
+    // Old and new mix during the fade, so the volume must suit both: a setting that needs more headroom waits for the
+    // volume (gain) to come down to it first, and one that needs less keeps the old cap until the old sound is out
+    Graph *begin(bool &reset, double gain, int latency) {
         if (Graph *g = pending.exchange(nullptr, std::memory_order_acq_rel)) {
             retire(waiting);
             waiting = g;
             warmup = g->delayFrames();
         }
         reset = waiting && (!current || waiting->epoch != current->epoch);
-        if (waiting && (reset || (!previous && warmup == 0))) {
+        if (waiting && (reset || (!previous && warmup == 0 && gain <= waiting->limit * 1.002))) {
             if (reset) {
                 retire(previous); retire(current);
-                previous = nullptr;
-            } else previous = current;
+                previous = nullptr; holdN = 0;
+            } else {
+                previous = current;
+                if (previous) { hold = std::min(holdN > 0 ? hold : 1.0, previous->limit); holdN = FadeFrames + std::max(0, latency); }
+            }
             current = waiting;
             waiting = nullptr;
             fade = previous ? FadeFrames : 0;
@@ -652,6 +660,15 @@ public:
         return current;
     }
     bool fading() const { return previous != nullptr; }
+    bool waits() const { return waiting != nullptr; }
+    // the gain's cap now: the current setting's, the faded-out one's and a waiting one's
+    double cap() const {
+        double c = current->limit;
+        if (holdN > 0) c = std::min(c, hold);
+        if (waiting) c = std::min(c, waiting->limit);
+        return c;
+    }
+    void advance(size_t frames) { if (holdN > 0) holdN = std::max(0L, holdN - long(frames)); }
     bool warming() const { return waiting != nullptr && !previous; }
     void run(double &l, double &r) {
         double oldL = l, oldR = r;
@@ -769,7 +786,7 @@ class Engine {
     // the extension's stage: made and configured here, run by the IO thread (stageLive); a load or a seek resets it there
     NSDictionary *stageCfg = nil; StageLib stageLib; void *stage = nullptr; double stageRate = 0, stageMaxGain = 0;
     std::atomic<void *> stageLive{nullptr}; std::atomic<bool> stageReset{false};
-    double gain = 1, ramp = 0;
+    double gain = 1, ramp = 0, rampFast = 0;
     std::atomic<double> target{1}; std::atomic<bool> instantGain{false}, gainUnity{true};
 
     // HAL notifications only set flags; tick() on the command thread looks at them.
@@ -866,15 +883,16 @@ class Engine {
             if (ov) ov->pos.store(ovPos, std::memory_order_relaxed);
             return noErr;
         }
-        bool resetGraph = false;
-        Graph *g = dsp.begin(resetGraph);
-        if (resetGraph) lim = 1;
-        if (instantGain.exchange(false)) gain = std::min(target.load(), g->limit);
-        const double goal = std::min(target.load(), g->limit);
-        double pl = 0, pr = 0; bool missed = false;
-        int32_t chunk[512];
         // the extension's stage: on whole chunks between the graph and the volume
         void *st = stageLive.load(std::memory_order_acquire);
+        bool resetGraph = false;
+        Graph *g = dsp.begin(resetGraph, gain, st ? stageLib.latency(st) : 0);
+        if (resetGraph) lim = 1;
+        if (instantGain.exchange(false)) gain = std::min(target.load(), dsp.cap());
+        const double goal = std::min(target.load(), dsp.cap());
+        const double gainRamp = dsp.waits() && gain > goal ? rampFast : ramp;   // (~5 ms down before a waiting setting)
+        double pl = 0, pr = 0; bool missed = false;
+        int32_t chunk[512];
         if (st && stageReset.exchange(false)) stageLib.reset(st);   // (the volume comes after the stage: its input gain stays 1)
         double sb[512];
         const double volume = target.load();
@@ -896,7 +914,7 @@ class Engine {
             for (size_t i = 0; i < n; ++i) {
                 int32_t l = chunk[2 * i], r = chunk[2 * i + 1];
                 if (!exact) {
-                    if (gain != goal) { gain += (goal - gain) * ramp; if (std::abs(gain - goal) < 1e-7) gain = goal; }
+                    if (gain != goal) { gain += (goal - gain) * gainRamp; if (std::abs(gain - goal) < 1e-7) gain = goal; }
                     double dl, dr;
                     if (st) { dl = sb[2 * i]; dr = sb[2 * i + 1]; }
                     else { dl = double(l) / 2147483648.0 * rg; dr = double(r) / 2147483648.0 * rg; dsp.run(dl, dr); }
@@ -955,6 +973,7 @@ class Engine {
             drained.store(true); break;
         }
         if (ov) ov->pos.store(ovPos, std::memory_order_relaxed);
+        dsp.advance(frames);
         gainUnity.store(gain == 1 && goal == 1);
         if (missed) underruns.fetch_add(1, std::memory_order_relaxed);
         if (pl > peakL.load(std::memory_order_relaxed)) peakL.store(pl);
@@ -1150,7 +1169,7 @@ class Engine {
             current.store(p);
         }
         collect();
-        setGraph(true); ramp = 1 - exp(-1 / (0.025 * rate)); limRel = 1 - exp(-1 / (0.06 * rate)); kin.init(rate); kout.init(rate); gain = std::min(target.load(), dspGainLimit);
+        setGraph(true); ramp = 1 - exp(-1 / (0.025 * rate)); rampFast = 1 - exp(-1 / (0.005 * rate)); limRel = 1 - exp(-1 / (0.06 * rate)); kin.init(rate); kout.init(rate); gain = std::min(target.load(), dspGainLimit);
     }
 
     // ───────────── the output ─────────────
@@ -1664,7 +1683,7 @@ class Engine {
                 configureRate(want, bits, play);
                 if (!sameRate(fresh->rate, rate)) fresh = std::make_unique<Deck>(m, rate, pos);
                 if (!fresh->warm() && !(pos > 0)) throw std::runtime_error("FFmpeg 無法解碼這首歌的 PCM 資料");
-                setGraph(true); ramp = 1 - exp(-1 / (0.025 * rate)); limRel = 1 - exp(-1 / (0.06 * rate)); kin.init(rate); kout.init(rate); gain = std::min(target.load(), dspGainLimit);
+                setGraph(true); ramp = 1 - exp(-1 / (0.025 * rate)); rampFast = 1 - exp(-1 / (0.005 * rate)); limRel = 1 - exp(-1 / (0.06 * rate)); kin.init(rate); kout.init(rate); gain = std::min(target.load(), dspGainLimit);
                 Deck *p = adopt(std::move(fresh));
                 current.store(p); announced = p; ended = false; drained.store(false); underruns.store(0); clips.store(0);
                 armIO();

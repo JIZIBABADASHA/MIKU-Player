@@ -162,7 +162,8 @@ class MikuDsp extends AudioWorkletProcessor {
     // out (after the volume, before the limiter) while the DSP plays; held, the original gets their ratio, ramped
     this.kin = kMeter(sampleRate); this.kout = kMeter(sampleRate); this.match = 1; this.matchTo = 1;
     this.gain = 1; this.target = 1;
-    this.ramp = 1 - Math.exp(-1 / (0.025 * sampleRate));
+    this.ramp = 1 - Math.exp(-1 / (0.025 * sampleRate)); this.rampFast = 1 - Math.exp(-1 / (0.005 * sampleRate));
+    this.hold = 1; this.holdN = 0;   // the cap of the setting being faded out, for holdN more frames
     this.lim = 1; this.limRel = 1 - Math.exp(-1 / (0.06 * sampleRate));   // limiter: down at once, back up with ~60 ms
     this.pl = 0; this.pr = 0; this.clips = 0; this.meterFrames = 0;
     this.o = { l: 0, r: 0 }; this.o2 = { l: 0, r: 0 };
@@ -207,7 +208,11 @@ class MikuDsp extends AudioWorkletProcessor {
       this.next = this.pending; this.pending = null;
       this.warmup = Math.max(this.next.dl?.length || 0, this.next.dr?.length || 0);
     }
-    if (this.next && this.warmup === 0) {
+    // Old and new mix during the fade, so the volume must suit both: a setting that needs more headroom waits for the
+    // volume to come down to it first, and one that needs less keeps the old cap until the old sound is out (stage delay too)
+    if (this.next && this.warmup === 0 && this.gain <= this.next.limit * 1.002) {
+      this.hold = Math.min(this.holdN > 0 ? this.hold : 1, this.graph.limit);
+      this.holdN = FADE + (this.st ? this.st.latency : 0);
       this.old = this.graph; this.graph = this.next; this.next = null; this.fade = FADE;
     }
     const iL = none ? this.zero : inp[0], iR = none ? this.zero : inp[1] || inp[0];   // (an ended source: silence into the stage)
@@ -217,7 +222,11 @@ class MikuDsp extends AudioWorkletProcessor {
     if (measure) { const k = this.kin; for (let i = 0; i < L.length; i++) kAdd(k, iL[i] * volume, iR[i] * volume); }
     else if (g.compare && this.kin.e > 1e-10) this.matchTo = Math.min(MATCH_MAX, Math.max(1 / MATCH_MAX, Math.sqrt(this.kout.e / this.kin.e)));
     const matchTo = g.compare ? this.matchTo : 1;
-    if (g.limit < target) target = g.limit;
+    let cap = g.limit;
+    if (this.holdN > 0) cap = Math.min(cap, this.hold);
+    if (this.next) cap = Math.min(cap, this.next.limit);
+    if (cap < target) target = cap;
+    const ramp = this.next && this.gain > target ? this.rampFast : this.ramp;   // (~5 ms down before a waiting setting)
     const active = g.active || this.old, lim = g.limiter;
     let pl = this.pl, pr = this.pr;
     const o = this.o, o2 = this.o2;
@@ -264,7 +273,7 @@ class MikuDsp extends AudioWorkletProcessor {
         }
       }
       if (this.gain !== target) {
-        this.gain += (target - this.gain) * this.ramp;
+        this.gain += (target - this.gain) * ramp;
         if (Math.abs(this.gain - target) < 1e-7) this.gain = target;
       }
       let l = o.l * this.gain, r = o.r * this.gain;
@@ -291,6 +300,7 @@ class MikuDsp extends AudioWorkletProcessor {
       L[i] = l; if (R !== L) R[i] = r;
     }
     this.pl = pl; this.pr = pr;
+    if (this.holdN > 0) this.holdN = Math.max(0, this.holdN - L.length);
     if (this.drainId) this.drainStep(L.length);
     this.meterFrames += L.length;
     if (this.meterFrames >= sampleRate / 10) { // 10 reports/s, including high-rate DACs

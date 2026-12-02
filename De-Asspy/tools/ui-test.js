@@ -133,15 +133,17 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   await page.evaluate(() => { window.__calls = []; MikuExt.dsp.prodsp.eqApply({ bands: [{ on: true, type: 'NOTCH', ch: 'M', fc: 1000, gain: 0, q: 5 }, { on: true, type: 'PK', ch: 'L', fc: 3000, gain: -2, q: 2 }], linearPhase: true }, Dsp.cfg); Dsp.render(); });
   await sendWait();
   // (the name in MIKU's small box: Electron has no prompt())
-  await page.evaluate(() => [...document.querySelectorAll('.dsp-card[data-key="eq"] .dsp-actions button')].find(b => b.textContent.includes('儲存預設')).click());
+  // (the presets are a dropdown beside the EQ card's title, 12-02; 「把目前的 EQ 存成新的預設…」 inside it)
+  const presetItem = async key => { await page.click('.dsp-card[data-key="eq"] .dsp-preset-pick'); await page.waitForTimeout(200); await page.evaluate(k => document.querySelector(`.menu button[data-key="${k}"]`).click(), key); };
+  await presetItem('new');
   await page.waitForSelector('.pl-name .pick-q'); await page.fill('.pl-name .pick-q', 'T1'); await page.keyboard.press('Enter');
   await page.waitForTimeout(200);
   const pre = await page.evaluate(() => (App.settings.presets || []).find(p => p.name === 'T1'));
   const preOk = !!pre && pre.ext && pre.ext.prodsp && pre.ext.prodsp.linearPhase === true && pre.ext.prodsp.bands.map(b => b.type + b.ch).join('/') === 'NOTCHM/PKL';
   if (!preOk) bad++;
   console.log(`${preOk ? 'ok  ' : 'FAIL'} 儲存預設 keeps the stage's bands and linear phase: ${JSON.stringify(pre && pre.ext)}`);
-  const chip = name => page.evaluate(n => [...document.querySelectorAll('.dsp-presets .chip')].find(c => c.dataset.name === n).click(), name);
-  const builtin = await page.evaluate(() => document.querySelector('.dsp-presets .chip').dataset.name);
+  const chip = name => presetItem('p:' + name);
+  const builtin = await page.evaluate(() => BUILTIN_PRESETS[0].name);
   await page.evaluate(() => { window.__calls = []; }); await chip(builtin); await sendWait();
   const b1 = await stage(), lp1 = await page.evaluate(() => MikuExt.dsp.prodsp.eqState().linearPhase);
   await page.evaluate(() => { window.__calls = []; }); await chip('T1'); await sendWait();
