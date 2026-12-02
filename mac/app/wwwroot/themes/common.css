@@ -2318,6 +2318,25 @@
 :root:root:is([data-theme="gold"], [data-theme="luka"], [data-theme="washi"], [data-theme="sakura"], [data-theme="miku"]) #bar .playbtn svg { width: 18px; height: 18px; }
 :root:root:is([data-theme="wood"], [data-theme="gold"]) #bar .sig:is(.hires, .dsd, .upsample, .dsp) { border-radius: 4px; }
 
+/* 播放列的格式標籤，字要看得到（12-02：「這根本看不到寫啥」，霓虹日間開著 DSP：深紫的字在墨綠底上）。
+   這幾個主題替一般標籤換了字色或底色，特殊標籤（DSP、低音質警告）自己的底或字沒跟著換，兩個撞在一起。
+   只改字色（和警告播放時本來就會蓋上的底色），其他主題、其他標籤不動。 */
+/* 霓虹日間的 DSP 標籤：墨綠的底配它本來的淡綠字（滑鼠移上去照舊變回一般標籤） */
+:root:root:root[data-theme="neon"]:where([data-mode="day"]) #bar .sig.dsp:not(:hover) { color: #d6dd9a; }
+/* 櫻花日間的 DSP 標籤：底是主題的白色膠囊，淡綠字改成深橄欖綠 */
+:root:root:root[data-theme="sakura"]:where([data-mode="day"]) #bar .sig.dsp { color: #4f5a12; text-shadow: none; }
+/* 低音質警告在閃的時候底是暗紅（app.css low-alarm）：金色、木質調日間的深色字換回警告自己的淡粉字，
+   底也先是暗紅（不然開頭晃動的 0.6 秒是淡字配主題的淺底）。警告不動的時候（輕量化、減少動態）底是主題的，維持主題的字 */
+@media (prefers-reduced-motion: no-preference) {
+  :root:root:root:is([data-theme="gold"], [data-theme="sakura"], [data-theme="wood"]:where([data-mode="day"])):not(.lite-signal) #bar .sig.q-low,
+  :root:root:root:is([data-theme="gold"], [data-theme="sakura"], [data-theme="wood"]:where([data-mode="day"])):not(.lite-signal) #bar .sig.q-low:hover { background: #2a0407; color: #ffe1e3; }
+}
+/* 櫻花日間，警告不動的時候底是淺粉：淡粉字改成深紅 */
+:root:root:root.lite-signal[data-theme="sakura"]:where([data-mode="day"]) #bar .sig.q-low { color: #a80f25; text-shadow: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:root:root[data-theme="sakura"]:where([data-mode="day"]) #bar .sig.q-low { color: #a80f25; text-shadow: none; }
+}
+
 /* 多了兩層切角邊線，流動的位置也要多兩個 */
 @keyframes nx-dsp-sludge { 0%, 100% { background-position: 0 0, 0 0, 100% 0%, 100% 100%, 0% 40%, 100% 60%, 30% 0%, 0 0; } 50% { background-position: 0 0, 0 0, 100% 0%, 100% 100%, 60% 70%, 40% 20%, 90% 100%, 0 0; } }
 @keyframes tm-dsp-sludge { 0%, 100% { background-position: left top, left top, left bottom, right top, right top, right bottom, 100% 0%, 100% 100%, 0% 40%, 100% 60%, 30% 0%, 0 0; } 50% { background-position: left top, left top, left bottom, right top, right top, right bottom, 100% 0%, 100% 100%, 60% 70%, 40% 20%, 90% 100%, 0 0; } }

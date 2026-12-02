@@ -59,6 +59,10 @@ echo "== 2c. EQ card (windows/tools/ui-sweep/eq-test.js)"
 if node "$SWEEP/eq-test.js" "$ROOT/windows/wwwroot" webkit >"$OUT/eq.log" 2>&1; then echo "  pass"
 else echo "  FAIL: see $OUT/eq.log"; tail -8 "$OUT/eq.log"; fail=1; fi
 
+echo "== 2c2. the bar's format badge can be read in every theme (windows/tools/ui-sweep/badge-test.js)"
+if node "$SWEEP/badge-test.js" "$ROOT/windows/wwwroot" chromium >"$OUT/badge.log" 2>&1; then echo "  pass"
+else echo "  FAIL: see $OUT/badge.log"; tail -12 "$OUT/badge.log"; fail=1; fi
+
 echo "== 2d. 進階 DSP on the Mac: De-Asspy loaded only when on, the built-in copy first (tools/mac-ext-test.js)"
 if node "$ROOT/tools/mac-ext-test.js" >"$OUT/macext.log" 2>&1; then echo "  pass"
 else echo "  FAIL: see $OUT/macext.log"; tail -8 "$OUT/macext.log"; fail=1; fi

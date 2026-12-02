@@ -277,3 +277,8 @@ dsp-bar-pinned     | windows/wwwroot/select.js | if \(!on && pinned\) return;
 dsp-bar-pin        | windows/wwwroot/core.js | if \(window\.BarPeek\) BarPeek\.pin\(id === 'dsp'\);
 dsp-bar-nohandle   | windows/wwwroot/app.css | :root\.drawer-dsp #bar-peek \{ opacity: 0 !important; pointer-events: none !important; \}
 poster-switch-pill | windows/wwwroot/themes/poster.css | :root\[data-theme=\"poster\"\] \.switch \{ border-radius: 12px;
+badge-read-neon    | windows/wwwroot/themes/common.css | \[data-theme="neon"\]:where\(\[data-mode="day"\]\) #bar \.sig\.dsp:not\(:hover\) \{ color: #d6dd9a; \}
+badge-read-sakura  | windows/wwwroot/themes/common.css | \[data-theme="sakura"\]:where\(\[data-mode="day"\]\) #bar \.sig\.dsp \{ color: #4f5a12;
+badge-read-low     | windows/wwwroot/themes/common.css | :not\(\.lite-signal\) #bar \.sig\.q-low:hover \{ background: #2a0407; color: #ffe1e3; \}
+badge-read-still   | windows/wwwroot/themes/common.css | \.lite-signal\[data-theme="sakura"\]:where\(\[data-mode="day"\]\) #bar \.sig\.q-low \{ color: #a80f25;
+badge-read-test    | tools/regress.sh | badge-test\.js
