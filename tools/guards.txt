@@ -285,3 +285,4 @@ badge-read-test    | tools/regress.sh | badge-test\.js
 dsp-scrim-glass    | windows/wwwroot/app.css | :root\[data-theme="glass"\]\.drawer-dsp\.bar-peek \.scrim \{ bottom: calc\(var\(--bar\) \+ 12px\);
 dsp-ab-held        | windows/wwwroot/dsp.js | ab\.classList\.add\('on', 'primary'\)
 pop-primary-night-hover | windows/wwwroot/themes/pop.css | \[data-mode="night"\]\) \.btn\.primary:hover \{ background: #ff4f6d; \}
+ext-pack-builtin   | .github/workflows/extensions.yml | \$got = @\(\$all \| Where-Object \{ \$builtin -notcontains \$_\.Name \}\)

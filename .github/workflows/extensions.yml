@@ -61,9 +61,14 @@ jobs:
         shell: pwsh
         run: |
           $want = @(Get-ChildItem Extensions/*/src/*/*.Extension.csproj)
-          $got = @(if (Test-Path out/ext) { Get-ChildItem out/ext -Directory })
+          # De-Asspy (De-Asspy/, id prodsp) is built into out\ext by the same publish, but it ships inside MIKU's
+          # installer: it has to be there, and it gets no zip of its own (the Mac job packs Extensions/ only too)
+          $builtin = @('prodsp')
+          $all = @(if (Test-Path out/ext) { Get-ChildItem out/ext -Directory })
+          $got = @($all | Where-Object { $builtin -notcontains $_.Name })
           if ($want.Count -eq 0) { throw 'no *.Extension.csproj under Extensions/ (submodules not checked out?)' }
-          if ($got.Count -ne $want.Count) { throw "found $($want.Count) modules but only $($got.Count) built: $($got.Name -join ', ')" }
+          if ($got.Count -ne $want.Count) { throw "found $($want.Count) modules under Extensions/ but $($got.Count) built: $($got.Name -join ', ')" }
+          foreach ($b in $builtin) { if ($all.Name -notcontains $b) { throw "MIKU's own module $b was not built" } }
           New-Item -ItemType Directory -Force zips | Out-Null
           foreach ($d in $got) {
             $zip = "zips/MIKU-ext-$($d.Name)-$env:MIKU_VERSION-win-x64.zip"
