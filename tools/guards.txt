@@ -236,3 +236,5 @@ dsp-cf-presets     | windows/wwwroot/dsp.js | const CROSSFEED_PRESETS = \[\[T\('
 dsp-cf-other-ear   | windows/wwwroot/dsp.js | slide\(T\('對側音量'\), -15, -1, 0\.5, -cf\.feed
 dsp-cf-default-W   | windows/Models.cs | public double Feed \{ get; set; \} = 6;
 dsp-cf-default-M   | mac/app/main/main.js | crossfeed: \{ on: false, fc: 700, feed: 6 \}
+wasm-clock-stub    | De-Asspy/miku/prodsp-wasm.js | clock_time_get: nosys
+wasm-wasi-sdk      | De-Asspy/native/build-wasm.sh | \$HOME/\.local/opt/wasi-sdk

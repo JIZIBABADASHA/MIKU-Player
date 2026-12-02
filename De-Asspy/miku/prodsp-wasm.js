@@ -18,9 +18,10 @@ const CFG = 240;              // sizeof(prodsp_config) on wasm32 (checked in pro
 const PIECE = 1 << 16;        // bytes of a kernel copied per audio callback (new memory's first touch: ~30 us)
 
 function instantiate(bytes) {
-  const ok = () => 0, nosys = () => 52;   // WASI: only what abort() / printf could reach (never on the audio path)
+  const ok = () => 0, nosys = () => 52;   // WASI: only what abort() / printf could reach (never on the audio path);
+  // clock_time_get: newer wasi-libc (wasi-sdk 34) imports it for a wait prodsp never makes
   const mod = bytes instanceof WebAssembly.Module ? bytes : new WebAssembly.Module(bytes);
-  const inst = new WebAssembly.Instance(mod, { wasi_snapshot_preview1: { fd_close: ok, fd_seek: nosys, fd_write: nosys } });
+  const inst = new WebAssembly.Instance(mod, { wasi_snapshot_preview1: { fd_close: ok, fd_seek: nosys, fd_write: nosys, clock_time_get: nosys } });
   const x = inst.exports;
   if (x._initialize) x._initialize();
   if (x.prodsp_abi() !== 1) throw new Error('prodsp ABI ' + x.prodsp_abi());
