@@ -170,10 +170,10 @@ dsp-easy-geqtype   | windows/wwwroot/dsp.js | const typeVal = typeIn\(val
 dsp-easy-full-W    | windows/wwwroot/index.html | id="dsp-full"
 dsp-easy-full-M    | mac/app/wwwroot/index.html | id="dsp-full"
 dsp-easy-full-esc  | windows/wwwroot/core.js | Drawer\.open === 'dsp' && Dsp\.full\) return Dsp\.setFull\(false\)
-dsp-easy-full-css  | windows/wwwroot/app.css | #dsp\.full \.geq-plot, #dsp\.full \.geq-all \{ --geq-h: 300px; \}
+dsp-easy-full-css  | windows/wwwroot/app.css | #dsp\.full \.geq-plot, #dsp\.full \.geq-all \{ --geq-h: clamp\(200px, calc\(100vh - 800px\), 300px\); \}
 dsp-easy-freq      | De-Asspy/web/prodsp-eq.js | \{ typed: fPos, snaps: ISO\.map\(fPos\) \}
 dsp-core-lacks     | windows/wwwroot/dsp.js | const has = c && Array\.isArray\(c\.dsp\) \? c\.dsp : \['eq', 'preamp', 'cf'\];
-dsp-core-chain     | windows/wwwroot/dsp.js | return r\.filter\(x => !x\.key \|\| !this\.lacks\(x\.key\)\);
+dsp-core-chain     | windows/wwwroot/dsp.js | return r\.filter\(x => x\.mod \|\| !x\.key \|\| !this\.lacks\(x\.key\)\);
 dsp-core-info-W    | windows/Audio/AudioCores.cs | public string\[\] Dsp \{ get; set; \}
 dsp-core-info-M    | mac/app/main/main.js | \.\.\.\(c\.info \|\| \{\}\)
 dsp-fine-snap      | windows/wwwroot/dsp.js | function fineRange\(r, \{ def, snaps = \[\] \} = \{\}\)
@@ -195,7 +195,7 @@ dsp-full-cols      | windows/wwwroot/dsp.js | cards\.forEach\(\(c, i\) => cols\[
 dsp-stage-sel      | windows/wwwroot/dsp.js | const go = big \? \(\) => this\.setFullSel\(x\.key\)
 dsp-stage-sw       | windows/wwwroot/dsp.js | nsw\.onclick = e => \{ e\.stopPropagation\(\); this\.flipped = \{ key: nsw\.dataset\.key, on: !on \}; t\.click\(\); \};
 dsp-stage-view-css | windows/wwwroot/app.css | #dsp\.full \.dsp-miku > \.dsp-card:not\(\.stage-sel\) \{ display: none; \}
-dsp-stage-lit-css  | windows/wwwroot/app.css | \.dsp-chain\.big \.dsp-node\.dark \{ opacity: \.38; filter: grayscale\(1\);
+dsp-stage-lit-css  | windows/wwwroot/app.css | \.dsp-chain\.big \.dsp-node\.dark b \{ color: var\(--text-2\); \}
 dsp-full-cols-css  | windows/wwwroot/app.css | #dsp\.full \.dsp-cols \{ display: flex;
 slider-vol-curve   | windows/wwwroot/core.js | const VOL_KNEE = 0\.12;
 slider-no-jump     | windows/wwwroot/core.js | if \(Math\.abs\(e\.clientX - \(r\.left \+ x \* w\)\) > 10\) \{ x = at\(e\);
@@ -237,7 +237,7 @@ dsp-width-blend    | windows/Audio/Dsp.cs | _gain <= Limit\(_next, _stage\) \* 1
 dsp-width-blend-M  | mac/native/audio.mm | gain <= waiting->limit \* 1\.002
 dsp-width-blend-W  | mac/app/engine/dsp-worklet.js | this\.gain <= this\.next\.limit \* 1\.002
 dsp-width-hold     | windows/Audio/Dsp.cs | _holdN = FadeLength \+ \(_stage\?\.Latency \?\? 0\)
-vol-grab-still     | windows/wwwroot/core.js | else still = true;
+vol-grab-still     | windows/wwwroot/core.js | still = true;   // the knob grabbed
 dsp-width-room-W   | windows/Audio/Dsp.cs              | g\.BoostDb \+= 20 \* Math\.Log10\(wide\)
 dsp-width-room-M   | mac/native/audio.mm               | boost \+= 20\*log10\(wide\)
 dsp-width-room-M2  | mac/app/engine/dsp-worklet.js     | g\.boost \+= 20 \* Math\.log10\(wide\)
@@ -249,3 +249,15 @@ dsp-cf-default-W   | windows/Models.cs | public double Feed \{ get; set; \} = 6;
 dsp-cf-default-M   | mac/app/main/main.js | crossfeed: \{ on: false, fc: 700, feed: 6 \}
 wasm-clock-stub    | De-Asspy/miku/prodsp-wasm.js | clock_time_get: nosys
 wasm-wasi-sdk      | De-Asspy/native/build-wasm.sh | \$HOME/\.local/opt/wasi-sdk
+dsp-save-no-clobber | windows/wwwroot/dsp.js | const l = this\.slotList\(kind\), name = this\.freeName\(want, l\.map\(y => y\.name\)\);
+dsp-save-no-clobber2 | windows/wwwroot/dsp.js | const free = this\.freeName\(to, l\.filter\(y => y !== x\)\.map\(y => y\.name\)\);
+dsp-save-no-clobber3 | windows/wwwroot/dsp.js | const name = this\.freeName\(want, this\.presetNames\(\)\);
+dsp-eq-builtin-chips | windows/wwwroot/dsp.js | for \(const p of allPresets\.filter\(p => p\.builtin\)\) builtins\.append\(
+dsp-eq-own-only    | windows/wwwroot/dsp.js | mine = \(App\.settings\.presets \|\| \[\]\)\.filter\(p => !BUILTIN_PRESETS\.some\(b => b\.name === p\.name\)\);
+dsp-short-window   | windows/wwwroot/app.css | @media \(max-height: 1000px\) \{\n  #dsp\.full \.dsp-status \{ gap: 8px;
+dsp-short-plot     | windows/wwwroot/app.css | --geq-h: clamp\(150px, calc\(100vh - 464px\), 300px\);
+dsp-no-captions    | windows/wwwroot/dsp.js | const eqKids = \[h\('div', \{ class: 'dsp-row dsp-eqview' \}, viewSeg, builtins\)\];
+dsp-edge-fade      | windows/wwwroot/app.css | #dsp\.full::after \{ bottom: 1px; height: 28px;
+menu-keys          | windows/wwwroot/core.js | if \(e\.key === 'ArrowDown'\) to = l\[\(i \+ 1\) % l\.length\];
+menu-keys-esc      | windows/wwwroot/core.js | Popover\.close\(\); if \(here\) back\(\); return;
+vol-low-tail       | windows/wwwroot/core.js | grab: \(\) => this\.state\.muted \? null : volToX\(this\.state\.volumeDb \?\? -20\),

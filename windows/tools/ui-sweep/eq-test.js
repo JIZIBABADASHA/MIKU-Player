@@ -25,6 +25,15 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   await page.waitForTimeout(1200);
   await page.evaluate(() => { localStorage.setItem('miku.dsp.full', '0'); Drawer.toggle('dsp'); });
   await page.waitForTimeout(500);
+  // Layout is checked once nothing in the panel is still moving (the entrance and 放大's morph run for over a second;
+  // WebKit was measured mid-transform at 500 ms, 12-02); what the animations themselves do is checked apart (motion).
+  const settle = async () => {
+    await page.evaluate(() => Promise.race([new Promise(r => setTimeout(r, 4000)),
+      (async () => { for (let i = 0; i < 3; i++) { await Promise.all(document.getAnimations().filter(a => a.effect && a.effect.getComputedTiming().endTime !== Infinity).map(a => a.finished.catch(() => { }))); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); } })()]));
+  };
+  await settle();
+  // Host calls made from here on (real clicks on the bar)
+  await page.evaluate(() => { window.__hc = []; const c = Host.call; Host.call = function (m, a) { window.__hc.push(m); return c.apply(this, arguments); }; });
   let bad = 0;
   const check = (ok, name, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${info ? ': ' + info : ''}`); };
   // the side panel only switches (user 12-01: 「小視窗的時候基本上直直地顯示卡片就好」「小視窗只能決定開關」): the small
@@ -75,10 +84,52 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   await page.evaluate(() => [...document.querySelectorAll('.toast')].pop().click()); await page.waitForTimeout(250);
   const a3 = await page.evaluate(() => (App.settings.dspSlots.all || []).map(x => x.name).join());
   check(a2 === '白天' && a3 === '夜晚2,白天', '整組存檔: rename, delete, the toast undoes the delete', `${a2} → ${a3}`);
+  // a name already taken never replaces that save (Codex 12-02: renaming 白天 to 夜晚 dropped the old 夜晚 without a word):
+  // a rename or a new save onto a taken name keeps both (… (2)); only 用目前的設定覆蓋 replaces one
+  const keepSlots = await page.evaluate(() => JSON.stringify(App.settings.dspSlots));
+  await dd('#dsp-allslots', '白天');
+  await dd('#dsp-allslots', 'rename'); await ask('夜晚2');
+  const nm1 = await page.evaluate(() => (App.settings.dspSlots.all || []).map(x => x.name + ':' + x.v.cfg.width).join());
+  await dd('#dsp-allslots', 'new'); await ask('夜晚2');
+  const nm2 = await page.evaluate(() => ({ names: (App.settings.dspSlots.all || []).map(x => x.name + ':' + x.v.cfg.width).join(), toast: [...document.querySelectorAll('.toast')].pop()?.textContent || '' }));
+  check(nm1 === '夜晚2:100,夜晚2 (2):150' && nm2.names === '夜晚2:100,夜晚2 (2):150,夜晚2 (3):150' && /夜晚2 \(3\)/.test(nm2.toast), '整組存檔: a rename or a new save onto a taken name keeps both saves', JSON.stringify([nm1, nm2]));
+  await page.evaluate(k => { const d = JSON.parse(k); Dsp.slotSave('all', d.all); Dsp.allApply(d.all[0].v); Dsp.push(); Dsp.render(); }, keepSlots);
+  // the keyboard on a dropdown: Enter opens it with the focus on an item, ↓ ↑ move, Esc closes and the button has the focus again
+  await page.keyboard.press('Tab');   // (keyboard modality, so :focus-visible holds)
+  await page.evaluate(() => document.querySelector('#dsp-allslots .dsp-slot-pick').focus());
+  await page.keyboard.press('Enter'); await page.waitForTimeout(250);
+  const k0 = await page.evaluate(() => { const a = document.activeElement; return { in: !!a.closest('.menu'), t: a.textContent.trim(), n: document.querySelectorAll('.menu button').length }; });
+  await page.keyboard.press('ArrowDown'); await page.waitForTimeout(60);
+  const k1 = await page.evaluate(() => document.activeElement.textContent.trim());
+  await page.keyboard.press('End'); await page.waitForTimeout(60);
+  const k2 = await page.evaluate(() => document.activeElement.dataset.key || '');
+  await page.keyboard.press('ArrowDown'); await page.waitForTimeout(60);   // wraps to the first
+  const k3 = await page.evaluate(() => document.activeElement.textContent.trim());
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+  const k4 = await page.evaluate(() => ({ menu: !!document.querySelector('.pop .menu') && !!Popover.el, back: document.activeElement === document.querySelector('#dsp-allslots .dsp-slot-pick'), open: Drawer.open }));
+  // …a pick with Enter: the save is taken and the (redrawn) button has the focus
+  await page.keyboard.press('Enter'); await page.waitForTimeout(250);
+  await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter'); await page.waitForTimeout(300);
+  const k5 = await page.evaluate(() => ({ back: document.activeElement === document.querySelector('#dsp-allslots .dsp-slot-pick'), btn: document.querySelector('#dsp-allslots .dsp-slot-n')?.textContent, w: Dsp.cfg.width }));
+  check(k0.in && k0.t === '夜晚2' && k1 === '白天' && k2 === 'delete' && k3 === '夜晚2' && !k4.menu && k4.back && k4.open === 'dsp' && k5.back && k5.btn === '白天' && k5.w === 150,
+    'dropdown by keyboard: Enter opens with the focus inside, ↓ / End / wrap move, Esc closes and gives the focus back, Enter picks', JSON.stringify([k0, k1, k2, k3, k4, k5]));
+  await page.evaluate(k => { const d = JSON.parse(k); Dsp.allApply(d.all[0].v); Dsp.push(); Dsp.render(); document.activeElement.blur(); }, keepSlots);
   // the playback bar stays usable with the panel open (12-02: 「調dsp的時候下面的播放應該也要能夠運作」)
   const barHit = async () => page.evaluate(() => ['#b-play', '#b-seek', '#b-dsp'].map(sel => { const el = document.querySelector(sel); if (!el) return sel + ':none'; const b = el.getBoundingClientRect(), hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return hit && (hit === el || el.contains(hit)) ? 'ok' : sel + ':' + (hit && (hit.id || hit.className)); }).join());
   const bh = await barHit();
   check(bh === 'ok,ok,ok', 'side panel open: the playback bar is not under the scrim', bh);
+  // …with real clicks: play / pause, next and a drag on the seek bar reach the player, and the panel stays as it is
+  const barUse = async () => {
+    const mid = async sel => page.evaluate(sel => { const r = document.querySelector(sel).getBoundingClientRect(); return [r.left, r.top + r.height / 2, r.width]; }, sel);
+    await page.evaluate(() => { window.__hc.length = 0; });
+    for (const sel of ['#b-play', '#b-next']) { const [x, y, w] = await mid(sel); await page.mouse.click(x + w / 2, y); await page.waitForTimeout(80); }
+    const [sx, sy, sw] = await mid('#b-seek');
+    await page.mouse.move(sx + sw * 0.3, sy); await page.mouse.down(); await page.mouse.move(sx + sw * 0.45, sy, { steps: 4 }); await page.mouse.move(sx + sw * 0.6, sy, { steps: 4 }); await page.mouse.up();
+    await page.waitForTimeout(120);
+    return page.evaluate(() => ({ calls: window.__hc.filter(m => /^(toggle|next|seek)$/.test(m)).join(), open: Drawer.open, full: document.querySelector('#dsp').classList.contains('full'), sel: (document.querySelector('#dsp .dsp-node.sel') || {}).dataset?.stage || '' }));
+  };
+  const use1 = await barUse();
+  check(use1.calls === 'toggle,next,seek' && use1.open === 'dsp' && !use1.full, 'side panel open: real clicks on play, next and a seek drag work, the panel stays open', JSON.stringify(use1));
   // a click on a small card: 放大 on that stage (user 12-01: 「用戶按下去後自動轉成大視窗」)
   await page.click('.dsp-chain .dsp-node[data-stage="eq"] .dsp-node-h'); await page.waitForTimeout(600);
   const s2 = await page.evaluate(() => ({ cf: Dsp.cfg.crossfeed.on, full: document.querySelector('#dsp').classList.contains('full'), stage: localStorage.getItem('miku.dsp.stage'),
@@ -102,11 +153,38 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   s = await st();
   check(!s.graphic && s.n === 4, '復原 brings the bands back', s.fc);
   // a preset in 基礎 becomes slider positions
-  // (the presets: a dropdown beside the card's title, 12-02 「各種存檔欄位請都移到主題旁邊」)
-  const ph = await page.evaluate(() => { const b = document.querySelector('.dsp-card[data-key="eq"] .dsp-preset-pick'); return !!b && !!b.closest('h3') && !document.querySelector('.dsp-card[data-key="eq"] .dsp-actions .btn:not(.ghost)'); });
-  check(ph, 'EQ presets: a dropdown in the card\'s title row (no 儲存預設 button left at the bottom)', String(ph));
+  // (the built-in presets: chips in the card beside 基礎 / 進階, where they were, 12-02 「平直溫暖這些選項一樣放在原本的地方」;
+  // the dropdown beside the title: the user's own saves only, 「各種存檔欄位請都移到主題旁邊」; no caption beside the tabs,
+  // 「很多旁邊根本不用寫這些小字」)
+  const ph = await page.evaluate(() => {
+    const card = document.querySelector('.dsp-card[data-key="eq"]'), b = card.querySelector('.dsp-preset-pick'), row = card.querySelector('.dsp-eqview');
+    return { dd: !!b && !!b.closest('h3'), noSave: !card.querySelector('.dsp-actions .btn:not(.ghost)'), chips: [...row.querySelectorAll('.dsp-builtins .chip:not(.dsp-custom)')].map(c => c.textContent).join(),
+      caption: !!row.querySelector('.dsp-eqview-t'), lead: !!document.querySelector('#dsp .dsp-lead') };
+  });
+  check(ph.dd && ph.noSave && ph.chips === '平直,低頻增強,溫暖,人聲清晰,高頻柔和,V 型' && !ph.caption && !ph.lead, 'EQ: the built-in presets are chips beside the tabs, the saves a dropdown in the title row, no captions', JSON.stringify(ph));
+  // the dropdown: 新增存檔 always makes a new save (a name taken, a built-in's too, gets a number), the built-ins are not in it
+  const eqNew = async name => { await page.click('.dsp-card[data-key="eq"] .dsp-preset-pick'); await page.waitForTimeout(250); await page.evaluate(() => document.querySelector('.menu button[data-key="new"]').click()); await ask(name); };
+  await page.evaluate(() => Dsp.set(c => { c.bands = [{ on: true, type: 'PK', fc: 1000, gain: 3, q: 1 }]; c.presetName = ''; }, true));
+  await eqNew('我的'); 
+  await page.evaluate(() => Dsp.set(c => { c.bands = [{ on: true, type: 'PK', fc: 1000, gain: -3, q: 1 }]; c.presetName = ''; }, true));
+  await eqNew('我的'); await eqNew('溫暖');
   await page.click('.dsp-card[data-key="eq"] .dsp-preset-pick'); await page.waitForTimeout(250);
-  await page.evaluate(() => document.querySelector('.menu button[data-key="p:低頻增強"]').click());
+  const pm = await page.evaluate(() => ({ saved: (App.settings.presets || []).map(p => p.name + ':' + p.bands[0].gain).join(), menu: [...document.querySelectorAll('.menu button')].map(b => b.dataset.key || b.textContent.trim()).join(),
+    btn: document.querySelector('.dsp-preset-pick .dsp-slot-n').textContent }));
+  await page.keyboard.press('Escape'); await page.waitForTimeout(250);
+  check(pm.saved === '我的:3,我的 (2):-3,溫暖 (2):-3' && pm.menu === 'p:我的,p:我的 (2),p:溫暖 (2),new,rename,delete' && pm.btn === '溫暖 (2)',
+    'EQ saves: 新增存檔 never replaces one (我的, 我的 (2), 溫暖 (2)); the menu lists only the user\'s own', JSON.stringify(pm));
+  // …a rename onto a taken name keeps both; 覆蓋 is the way to replace (offered once the EQ differs)
+  await page.click('.dsp-card[data-key="eq"] .dsp-preset-pick'); await page.waitForTimeout(250);
+  await page.evaluate(() => document.querySelector('.menu button[data-key="rename"]').click()); await ask('我的');
+  await page.evaluate(() => Dsp.set(c => { c.bands = [{ on: true, type: 'PK', fc: 1000, gain: 5, q: 1 }]; c.presetName = ''; }, true));
+  await page.click('.dsp-card[data-key="eq"] .dsp-preset-pick'); await page.waitForTimeout(250);
+  const pm2 = await page.evaluate(() => { const o = document.querySelector('.menu button[data-key="over"]'); const t = o ? o.textContent.trim() : ''; if (o) o.click(); return t; });
+  await page.waitForTimeout(250);
+  const pm3 = await page.evaluate(() => (App.settings.presets || []).map(p => p.name + ':' + p.bands[0].gain).join());
+  check(/我的 \(3\)/.test(pm2) && pm3 === '我的:3,我的 (2):-3,我的 (3):5', 'EQ saves: a rename onto a taken name keeps both; 覆蓋 replaces the one picked', pm2 + ' → ' + pm3);
+  await page.evaluate(() => { App.settings.presets = []; Host.call('presets', []); Dsp.eqPicked = ''; Dsp.render(); });
+  await page.click('.dsp-card[data-key="eq"] .dsp-builtins .chip[data-name="低頻增強"]');
   await page.waitForTimeout(300);
   s = await st();
   check(s.graphic && s.gains[1] > 2 && Math.abs(s.gains[10]) < 1, 'a preset in 基礎: slider positions of its curve', s.gains.join(' '));
@@ -150,6 +228,8 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   const fineWant = 20 * 24 / c7.r.height / 4;
   check(Math.abs(s.gains[7] - fineWant) <= 0.15 && Math.round(s.gains[7] * 2) !== s.gains[7] * 2, 'Shift: 0.1 dB steps at a quarter of the speed', `${s.gains[7]} (want ≈ ${fineWant.toFixed(2)})`);
   // the wheel over a fader scrolls the panel, the value stays (user 12-01: 「這裡不應該可以用滾輪拖動條」)
+  // (in a window short enough for the panel to scroll: at 900 px the EQ now fits whole)
+  await page.setViewportSize({ width: 1280, height: 640 }); await page.waitForTimeout(200);
   c5 = await col(9);
   await page.mouse.move(c5.r.x + c5.r.width / 2, c5.r.y + c5.r.height / 2);
   const g9 = (await st()).gains[9];
@@ -157,6 +237,8 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   await page.mouse.wheel(0, sc9 > 0 ? -100 : 100); await page.waitForTimeout(500);
   const g9a = (await st()).gains[9], sc9a = await page.evaluate(() => document.querySelector('#dsp-body').scrollTop);
   check(g9a === g9 && sc9a !== sc9, 'wheel over a fader: the panel scrolls, the value stays', `${g9} → ${g9a}, scroll ${sc9} → ${sc9a}`);
+  await page.evaluate(() => { document.querySelector('#dsp-body').scrollTop = 0; });
+  await page.setViewportSize({ width: 1280, height: 900 }); await page.waitForTimeout(200);
   await page.evaluate(() => { document.querySelector('#dsp-body').scrollTop = 0; }); await page.waitForTimeout(200);
   // a typed value: Enter takes it (0.1 dB, held to ±12), Esc keeps the old one
   const typeAt = async (k, text, key) => {
@@ -193,6 +275,8 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   await dd('.dsp-card[data-key="cf"] .dsp-slots', 'cf1');
   const bh2 = await barHit();
   check(bh2 === 'ok,ok,ok', '放大 open: the playback bar is not under the scrim', bh2);
+  const use2 = await barUse();
+  check(use2.calls === 'toggle,next,seek' && use2.open === 'dsp' && use2.full && use2.sel === 'cf', '放大 open: real clicks on play, next and a seek drag work, 放大 stays on its stage', JSON.stringify(use2));
   const cs = await page.evaluate(() => ({ fc: Dsp.cfg.crossfeed.fc, w: Dsp.cfg.width, kinds: Object.keys(App.settings.dspSlots.parts || {}).join(), rows: [...document.querySelectorAll('#dsp .dsp-card .dsp-slots')].map(r => r.dataset.slots).join() }));
   check(cs.fc === 1230 && cs.kinds === 'cf' && /cf/.test(cs.rows), 'Crossfeed\'s own save: back to 1230 Hz, nothing else touched', JSON.stringify(cs));
   await page.evaluate(() => Dsp.setFullSel('ch')); await page.waitForTimeout(300);
@@ -299,6 +383,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   check(Math.abs(s.gains[2] - (g2 + 50 * 24 / c2.r.height)) <= 0.5, '放大: a drag follows the taller track', String(s.gains[2]));
   await page.keyboard.press('Escape'); await page.waitForTimeout(300);
   const small = await page.evaluate(() => ({ full: document.querySelector('#dsp').classList.contains('full'), open: Drawer.open, w: document.querySelector('#dsp').getBoundingClientRect().width, mem: localStorage.getItem('miku.dsp.full') }));
+  await settle();
   const s3 = await side();
   check(!small.full && small.open === 'dsp' && small.w < 700 && small.mem === '0' && s3.col && s3.shown === 0, 'Esc: back to the side panel (the column), still open', JSON.stringify({ ...small, ...s3 }));
   // 放大: a click on a small card shows that stage's settings alone (remembered); its small switch is its card's switch,
@@ -307,13 +392,14 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   const node = k => `.dsp-chain.big .dsp-node[data-stage="${k}"]`;
   const look = k => page.evaluate(k => {
     const n = document.querySelector(`.dsp-chain.big .dsp-node[data-stage="${k}"]`), cs = getComputedStyle(n), sw = n.querySelector('.dsp-node-sw');
-    return { cls: n.className, op: +cs.opacity, glow: cs.boxShadow !== 'none', sw: sw ? sw.classList.contains('on') : null, cf: Dsp.cfg.crossfeed.on,
+    const b = n.querySelector('b'), bs = getComputedStyle(b);
+    return { cls: n.className, op: +cs.opacity, name: +bs.opacity * +getComputedStyle(b.parentElement).opacity * +cs.opacity, whole: b.scrollWidth <= b.clientWidth + 1, pale: sw ? +getComputedStyle(sw).opacity : null, glow: cs.boxShadow !== 'none', sw: sw ? sw.classList.contains('on') : null, cf: Dsp.cfg.crossfeed.on,
       shown: [...document.querySelectorAll('#dsp .dsp-card')].filter(c => c.offsetParent).map(c => c.dataset.key), mem: localStorage.getItem('miku.dsp.stage') };
   }, k);
   await page.click(node('cf')); await page.mouse.move(2, 2); await page.waitForTimeout(400);
   const n0 = await look('cf');
-  check(n0.shown.join() === 'cf' && /\bsel\b/.test(n0.cls) && n0.mem === 'cf' && /\bdark\b/.test(n0.cls) && n0.op < 0.5 && n0.sw === false,
-    '放大: a click on Crossfeed shows its card alone; off, its small card is dim', JSON.stringify(n0));
+  check(n0.shown.join() === 'cf' && /\bsel\b/.test(n0.cls) && n0.mem === 'cf' && /\bdark\b/.test(n0.cls) && n0.name === 1 && n0.whole && n0.pale < 0.6 && n0.sw === false,
+    '放大: a click on Crossfeed shows its card alone; off, its small card is pale but its name stays readable (12-02)', JSON.stringify(n0));
   await page.click(node('cf') + ' .dsp-node-sw'); await page.waitForTimeout(150);
   const n1 = await look('cf');
   await page.waitForTimeout(500);
@@ -340,19 +426,23 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   await page.evaluate(() => [...document.querySelectorAll('.dsp-card[data-key="eq"] .dsp-actions button')].find(x => x.textContent === '全部歸零').click());
   await page.waitForTimeout(300);
   const b0 = await badge();
+  await page.setViewportSize({ width: 1280, height: 640 }); await page.waitForTimeout(200);
   const sc = await page.evaluate(() => {
     let el = document.querySelectorAll('.geq-track')[3];
     while (el && !(el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY))) el = el.parentElement;
     if (!el) return null;
-    el.scrollTop = Math.min(120, el.scrollHeight - el.clientHeight); window.__sc = el; return el.scrollTop;
+    el.scrollTop = Math.min(30, el.scrollHeight - el.clientHeight); window.__sc = el; return el.scrollTop;
   });
-  const t3 = (await page.$$('.geq-track'))[3], r3 = await t3.boundingBox();
+  await page.waitForTimeout(300);   // (the resize draws the panel again: the fader is measured after that)
+  const r3 = await page.evaluate(() => { const r = document.querySelectorAll('.geq-track')[3].getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; });
   await page.mouse.move(r3.x + r3.width / 2, r3.y + r3.height / 2); await page.mouse.down();
   await page.mouse.move(r3.x + r3.width / 2, r3.y + r3.height - 4, { steps: 6 }); await page.mouse.up();
   await page.waitForTimeout(400);
   const b1 = await badge(), sc1 = await page.evaluate(() => window.__sc ? window.__sc.scrollTop : null), g3 = (await st()).gains[3];
   check(b0 === '沒有作用' && b1 === '作用中' && g3 < -6, 'the badge follows the sliders: 全部歸零 → 沒有作用, one pulled down → 作用中', b0 + ' → ' + b1 + ' (100 Hz ' + g3 + ')');
   check(sc != null && sc > 0 && sc === sc1, 'dragging a slider does not scroll the panel', sc + ' → ' + sc1);
+  await page.evaluate(() => { document.querySelector('#dsp-body').scrollTop = 0; });
+  await page.setViewportSize({ width: 1280, height: 900 }); await page.waitForTimeout(200);
   // 進階 comes with 設定 → 進階 DSP: off, the button is locked and the card stays on the sliders
   await page.evaluate(() => [...document.querySelectorAll('.dsp-eqview .seg button')].find(x => x.textContent === '進階').click());
   await page.waitForTimeout(300);
@@ -407,6 +497,32 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   const v1 = await grab(-78, false), v2 = await grab(-18, true);
   check(v1[0] === -78 && !v1[1] && v2[0] === -18 && v2[1], 'grabbing the volume knob without moving keeps the volume and the mute', JSON.stringify([v1, v2]));
   await page.evaluate(() => { App.setVolume(-20, false); App.renderVolume(); });
+  // …and one pixel to the right from −78 dB goes on from −78 (it jumped to −56.5 dB: the knob sits at the left end below −60)
+  await page.evaluate(() => { App.setVolume(-78, false); App.renderVolume(); });
+  const kv = await page.evaluate(() => { const r = document.querySelector('#b-volslider .knob').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+  await page.mouse.move(kv[0], kv[1]); await page.mouse.down(); await page.mouse.move(kv[0] + 1, kv[1]); await page.mouse.up(); await page.waitForTimeout(80);
+  const v3 = await page.evaluate(() => App.state.volumeDb);
+  check(v3 > -78 && v3 <= -70, 'the volume knob moved 1 px from −78 dB: a small step up from −78', String(v3));
+  await page.evaluate(() => { App.setVolume(-20, false); App.renderVolume(); });
+  // A short window, 放大 (Codex 12-02, 980x640: the EQ's sliders began under the fold): the stages are one row of small
+  // switches with every name whole, and the EQ's faders, handles, frequency labels and 全部歸零 are all in view
+  // without scrolling; nothing is cut hard at the panel's lower edge (the fade); the bar still works
+  await page.setViewportSize({ width: 980, height: 640 });
+  await page.evaluate(() => { Dsp.setEqView('basic'); if (Drawer.open !== 'dsp') Drawer.toggle('dsp'); if (!Dsp.full) Dsp.setFull(true, 'eq'); else Dsp.setFullSel('eq'); Dsp.render(); document.querySelector('#dsp-body').scrollTop = 0; });
+  await page.waitForTimeout(300); await settle();
+  const short = await page.evaluate(() => {
+    const body = document.querySelector('#dsp-body').getBoundingClientRect(), inView = el => { const r = el.getBoundingClientRect(); return r.height > 0 && r.top >= body.top - 0.5 && r.bottom <= body.bottom + 0.5; };
+    const nodes = [...document.querySelectorAll('#dsp .dsp-chain.big .dsp-node')], nr = nodes.map(n => n.getBoundingClientRect());
+    const zero = [...document.querySelectorAll('.dsp-card[data-key="eq"] .dsp-actions button')].find(x => x.textContent === '全部歸零');
+    return { row: nr.every(r => Math.abs(r.top - nr[0].top) < 1) && nr[0].height <= 44, names: nodes.every(n => { const b = n.querySelector('b'); return b.scrollWidth <= b.clientWidth + 1; }),
+      strip: Math.round(document.querySelector('#dsp .dsp-status').getBoundingClientRect().height), tracks: [...document.querySelectorAll('.geq-track')].every(inView), h: Math.round(document.querySelector('.geq-track').getBoundingClientRect().height),
+      thumbs: [...document.querySelectorAll('.geq-thumb')].every(inView), labels: [...document.querySelectorAll('.geq-f')].every(inView), zero: !!zero && inView(zero),
+      chips: [...document.querySelectorAll('.dsp-builtins .chip:not(.dsp-custom)')].every(inView), fade: getComputedStyle(document.querySelector('#dsp'), '::after').backgroundImage.includes('gradient') };
+  });
+  const use3 = await barUse();
+  check(short.row && short.names && short.strip <= 60 && short.tracks && short.h >= 150 && short.thumbs && short.labels && short.zero && short.chips && short.fade && use3.calls === 'toggle,next,seek' && use3.open === 'dsp' && use3.full,
+    '980x640, 放大 on the EQ: one row of stages, every fader, handle, label and 全部歸零 in view without scrolling; the bar works', JSON.stringify({ ...short, ...use3 }));
+  await page.setViewportSize({ width: 1280, height: 900 }); await page.waitForTimeout(200);
   if (errs.length) { bad++; console.log('FAIL page errors:\n  ' + [...new Set(errs)].join('\n  ')); }
   await b.close();
   console.log(bad ? `FAIL ${bad}` : 'PASS');

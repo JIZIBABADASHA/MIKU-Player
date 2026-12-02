@@ -555,7 +555,7 @@
             box.append(ui.card(on && s.linearPhase && eqLive, T('線性相位 EQ'), ui.sw(s.linearPhase, lpSw), h('div', { class: 'dsp-hint', style: { marginTop: 0 } }, lpText),
               { key: 'prodsp.lp', summary: T`延遲約 ${lpMs()} ms`, idle: why(eqLive ? '' : T('上面的參數等化器關著或沒有頻段，線性相位沒有東西可做。')) }));
             box.append(ui.card(on && s.bandsOn !== false && n > 0, 'EQ', ui.sw(s.bandsOn !== false, v => set(x => { x.bandsOn = v; if (v) x.on = true; }, true)),
-              h('div', { class: 'dsp-hint', style: { marginTop: 0 } }, T('每一段可以作用在兩聲道、單一聲道、中央（M）或兩側（S），各有自己的顏色和曲線。')), ...bandKids,
+              ...bandKids,
               { key: 'prodsp.bands', summary: n ? T`${n} 段` : '', idle: why(n ? '' : T('還沒有作用中的頻段。')) }));
           }
           box.append(ui.card(on && s.ir.on && !!irName, irName ? T`IR 摺積：${irName}` : T('IR 摺積'), ui.sw(s.ir.on, v => set(x => { x.ir.on = v; if (v) x.on = true; })), ...irKids,

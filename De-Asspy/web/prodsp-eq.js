@@ -86,7 +86,9 @@
 
     /* ── the graph ── */
     const cv = H('canvas'), graph = H('div', { class: 'pq-graph' }, cv);
-    box.append(graph, H('div', { class: 'dsp-hint pq-hint' }, T('拖曳圓點調整頻率和增益，滾輪調 Q（高低通調斜率），空白處點兩下新增頻段。')));
+    // (no line of help under the graph, user 12-02: 「很多旁邊根本不用寫這些小字」: it is the graph's tip)
+    graph.title = T('拖曳圓點調整頻率和增益，滾輪調 Q（高低通調斜率），空白處點兩下新增頻段。');
+    box.append(graph);
     let W = 0, Ht = 0, raf = 0;
     const xOf = f => Math.log(f / F0) / Math.log(F1 / F0) * W, fOf = x => F0 * Math.pow(F1 / F0, x / W);
     const yOf = d => Ht / 2 - d / DB * (Ht / 2 - 12), dOf = y => (Ht / 2 - y) / (Ht / 2 - 12) * DB;

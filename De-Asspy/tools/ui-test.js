@@ -144,7 +144,8 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   console.log(`${preOk ? 'ok  ' : 'FAIL'} 儲存預設 keeps the stage's bands and linear phase: ${JSON.stringify(pre && pre.ext)}`);
   const chip = name => presetItem('p:' + name);
   const builtin = await page.evaluate(() => BUILTIN_PRESETS[0].name);
-  await page.evaluate(() => { window.__calls = []; }); await chip(builtin); await sendWait();
+  // (a built-in: its chip in the card, user 12-02 「平直溫暖這些選項一樣放在原本的地方」; the user's own: the dropdown)
+  await page.evaluate(() => { window.__calls = []; }); await page.click(`.dsp-card[data-key="eq"] .dsp-builtins .chip[data-name="${builtin}"]`); await sendWait();
   const b1 = await stage(), lp1 = await page.evaluate(() => MikuExt.dsp.prodsp.eqState().linearPhase);
   await page.evaluate(() => { window.__calls = []; }); await chip('T1'); await sendWait();
   const b2 = await stage(), r2 = await page.evaluate(() => ({ lp: MikuExt.dsp.prodsp.eqState().linearPhase, host: Dsp.cfg.bands.map(b => b.type + b.fc).join('/') }));
@@ -219,6 +220,22 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   const wOk = w0.order > 0 && !w0.why && w1.order === 0 && w1.why && w2.order > 0 && !w2.why;
   if (!wOk) bad++;
   console.log(`${wOk ? 'ok  ' : 'FAIL'} another backend (blocked=web): the order and the cards follow without a reload (${JSON.stringify([w0, w1, w2])})`);
+  // with another playback core that runs the stage (Daphne), De-Asspy's steps stay in the processing order and its small
+  // card is lit (user 12-02: 「為什麼deasspy明明開了」「還是要寫沒有改變」: the core's list has 'stage', not the module's own keys)
+  const viaCore = await page.evaluate(async () => {
+    const was = [App.settings.audioCore, App.cores];
+    const m = MikuExt.dsp.prodsp, st = m.saveState(); m.loadState({ ...st, on: true, space: { ...st.space, on: true } });
+    const look = () => { Dsp.render(); const n = document.querySelector('.dsp-chain .dsp-node[data-stage="mod:prodsp"]'); return { steps: Dsp.chain().filter(x => x.mod === 'prodsp').map(x => x.text).join(), lit: !!n && n.classList.contains('on'), what: n ? n.querySelector('small').textContent : '' }; };
+    const own = look();
+    App.cores = [{ id: 'daphne', name: 'Daphne', dsp: ['eq', 'preamp', 'loud', 'cf', 'ch', 'lim', 'stage'] }]; App.settings.audioCore = 'daphne';
+    const other = look();
+    App.cores = [{ id: 'old', name: 'Old', dsp: ['eq', 'preamp', 'cf'] }]; App.settings.audioCore = 'old';
+    const none = look();
+    [App.settings.audioCore, App.cores] = was; m.loadState(st); Dsp.render();
+    return { own, other, none };
+  });
+  { const v = viaCore, ok = /虛擬喇叭/.test(v.own.steps) && v.own.lit && /虛擬喇叭/.test(v.other.steps) && v.other.lit && /虛擬喇叭/.test(v.other.what) && !v.none.steps && !v.none.lit;
+    if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} De-Asspy's steps in the order with MIKU's core and with one that runs the stage (not with one that does not): ${JSON.stringify(v)}`); }
   if (errs.length) { bad++; console.log('FAIL page errors:\n  ' + [...new Set(errs)].join('\n  ')); }
   await b.close();
   console.log(bad ? `FAIL ${bad}` : 'PASS');

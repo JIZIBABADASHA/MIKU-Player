@@ -562,6 +562,7 @@ body.album-dragging, body.album-dragging * { user-select: none; cursor: grabbing
    spread, moved up when it opened upwards, and a press near an item's lower edge was released on another (no click) */
 .menu button { position: relative; overflow: hidden; display: flex; width: 100%; align-items: center; gap: 12px; height: 36px; padding: 0 12px; border-radius: 8px; color: var(--text); font-size: 13.5px; text-align: left; }
 .menu button:hover { background: rgba(var(--ink), .08); }
+.menu button:focus-visible { background: rgba(var(--ink), .08); outline: 2px solid var(--teal); outline-offset: -2px; }
 .menu button svg.i { width: 18px; height: 18px; color: var(--text-2); }
 .menu hr { border: 0; border-top: 1px solid var(--line); margin: 5px 4px; }
 /* the chosen one of a choice (album versions): accent tint, thin accent edge, accent check, bolder text; others: no icon */
@@ -1802,7 +1803,10 @@ select.sel option { background: var(--surface-2); color: var(--text); }
 .eq-graph canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 /* the EQ's 基礎 view: 15 sliders over the curve they make */
 .dsp-eqview { gap: 10px; margin-top: 0; }
-.dsp-eqview-t { font-size: 12px; }
+.dsp-eqview .dsp-builtins { flex: 1 1 auto; min-width: 0; gap: 6px; }
+.dsp-builtins .chip { height: 28px; }
+.dsp-custom[disabled] { cursor: default; }
+.dsp-custom:not(.on) { display: none; }
 .geq-plot, .geq-all { --geq-h: 140px; } .geq-plot { position: relative; padding-left: 28px; margin: 4px 0 2px; }
 .geq-cols { display: flex; position: relative; }
 .geq-col { flex: 1 1 0; min-width: 22px; display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: ns-resize; touch-action: none; }
@@ -1872,11 +1876,46 @@ select.sel option { background: var(--surface-2); color: var(--text); }
 #dsp.full .dsp-col > .dsp-card { margin: 0; }
 #dsp.full .dsp-group > .dsp-row { margin: 0 0 14px; padding: 10px 16px; border: 1px solid var(--line); border-radius: 14px; background: rgba(var(--ink), .03); }
 #dsp.full .dsp-card .dsp-desc { margin: 2px 0 0; }
-#dsp.full .geq-plot, #dsp.full .geq-all { --geq-h: 300px; }
+#dsp.full .geq-plot, #dsp.full .geq-all { --geq-h: clamp(200px, calc(100vh - 800px), 300px); }   /* (its full 300 px from a 1100 px window up) */
 #dsp.full .geq-v, #dsp.full .geq-f { font-size: 12px; }
 #dsp.full .eq-graph { height: 360px; }
 #dsp.full .pq-graph { height: 380px; }
 #dsp.full .pq-ed { max-width: 1100px; }
+/* 放大: the row of stages and 按住聽原音 beside it (no sentence above them any more); a notice (DSP off, DoP) keeps its own line */
+#dsp.full .dsp-status:not(:has(> b)) { flex-wrap: nowrap; }
+#dsp.full .dsp-status:not(:has(> b)) .dsp-chain.big { order: -1; flex: 1 1 0; min-width: 0; }
+#dsp.full .dsp-status:not(:has(> b)) .dsp-ab { flex: none; margin-left: 4px; }
+/* what scrolls in 放大 fades out at the panel's lower edge and under its head instead of being cut there (12-02:
+   「為什麽下面會蓋到」「超醜」): two strips in the panel's own colour over the scrolling part, no mask (cheap to paint) */
+#dsp.full::before, #dsp.full::after { content: ''; position: absolute; left: 1px; right: 14px; height: 22px; pointer-events: none; z-index: 2; }
+#dsp.full::before { top: var(--dsp-head-h, 66px); background: linear-gradient(to bottom, var(--bg), transparent); opacity: 0; transition: opacity .2s; }
+#dsp.full.scrolled::before { opacity: 1; }
+#dsp.full::after { bottom: 1px; height: 28px; border-radius: 0 0 18px 18px; background: linear-gradient(to top, var(--bg) 15%, transparent); }
+#dsp.full.at-end::after { opacity: 0; }
+#dsp.full::after { transition: opacity .2s; }
+/* 放大 in a short window (12-02: at 980x640 the effect row took 191 px and the EQ's sliders began under the fold): the
+   effect row is one line of small switches (number, name, switch; the value is in its tip and on the card below), and
+   the EQ's plot takes the height left, between 150 px and its usual size. Tall windows keep the large cards; the side
+   panel is as it was. */
+@media (max-height: 1000px) {
+  #dsp.full .dsp-status { gap: 8px; padding: 8px 10px; margin-bottom: 8px; }
+  #dsp.full .dsp-status .dsp-chain.big { padding: 0; }
+  #dsp.full .dsp-chain.big .dsp-node { display: flex; flex-direction: row; align-items: center; gap: 6px; flex: 1 1 auto; height: 38px; padding: 0 8px; border-radius: 10px; }
+  #dsp.full .dsp-chain.big .dsp-node-ic, #dsp.full .dsp-chain.big .dsp-node small { display: none; }
+  #dsp.full .dsp-chain.big .dsp-node-h { flex: 1 1 auto; min-width: 0; }
+  #dsp.full .dsp-chain.big .dsp-node-sw { flex: none; transform: scale(.7); transform-origin: right center; margin: 0 -2px 0 -12px; }
+  #dsp.full .dsp-status .dsp-chain.big .dsp-link { flex: 0 1 12px; min-width: 4px; }
+  #dsp.full .dsp-chain.big .dsp-node.sel::after { bottom: -10px; width: 10px; height: 8px; margin-left: -5px; }
+  #dsp.full .geq-plot, #dsp.full .geq-all { --geq-h: clamp(150px, calc(100vh - 464px), 300px); }
+  #dsp.full .eq-graph { height: clamp(170px, calc(100vh - 420px), 360px); }
+  #dsp.full .pq-graph { height: clamp(180px, calc(100vh - 700px), 380px); }   /* (De-Asspy's: its band's controls fit under it) */
+}
+/* …and narrow, with a module's stage in the row (8 or more) or longer names (not Chinese): the numbers go so every
+   name still fits whole */
+@media (max-height: 1000px) and (max-width: 1160px) {
+  #dsp.full .dsp-chain.big:has(> .dsp-node:nth-of-type(8)) .dsp-node-h i, :root:not(:lang(zh)) #dsp.full .dsp-chain.big .dsp-node-h i { display: none; }
+  #dsp.full .dsp-chain.big:has(> .dsp-node:nth-of-type(8)) .dsp-node, :root:not(:lang(zh)) #dsp.full .dsp-chain.big .dsp-node { padding: 0 7px; }
+}
 .geq-note { margin-top: 4px; }
 .eq-handle { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; display: grid; place-items: center; font-size: 10.5px; font-weight: 700; color: var(--on-accent); background: var(--teal); box-shadow: 0 0 0 3px rgba(var(--bg-rgb), .6); cursor: grab; transition: transform .15s var(--spring), background .15s; z-index: 2; }
 .eq-handle:hover { transform: scale(1.15); }
@@ -1899,7 +1938,6 @@ select.sel option { background: var(--surface-2); color: var(--text); }
 .dsp-card h3 { min-height: 24px; }
 /* the panel (dsp.js): the processing order, groups with a rail, cards that say whether they change the sound */
 .dsp-master-l { font-size: 13px; color: var(--text-2); }
-.dsp-lead { margin: -4px 12px 12px; font-size: 12.5px; color: var(--text-3); }
 .dsp-status .dsp-flow-t { flex: 1; min-width: 160px; font-size: 12.5px; color: var(--text-2); }
 /* the processing order: every stage a small card, linked one to the next; lit when it changes the sound */
 .dsp-chain { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: stretch; row-gap: 6px; padding: 2px 0; }
@@ -1934,8 +1972,11 @@ button.dsp-node:hover { border-color: rgba(var(--teal-rgb), .5); }
   box-shadow: 0 0 0 1px rgba(var(--teal-rgb), .45), 0 6px 20px rgba(var(--teal-rgb), .28); }
 .dsp-chain.big .dsp-node.on .dsp-node-ic { background: var(--teal); color: var(--on-accent); }
 .dsp-chain.big .dsp-node.on small { color: var(--text); }
-.dsp-chain.big .dsp-node.dark { opacity: .38; filter: grayscale(1); background: transparent; border-style: dashed; }
-.dsp-chain.big .dsp-node.dark:hover { opacity: .7; }
+/* a stage that is off: its name stays readable (12-02), the rest of the card goes pale */
+.dsp-chain.big .dsp-node.dark { background: transparent; border-style: dashed; }
+.dsp-chain.big .dsp-node.dark b { color: var(--text-2); }
+.dsp-chain.big .dsp-node.dark > :not(.dsp-node-h), .dsp-chain.big .dsp-node.dark .dsp-node-h i { opacity: .45; filter: grayscale(1); transition: opacity .25s; }
+.dsp-chain.big .dsp-node.dark:hover > :not(.dsp-node-h) { opacity: .8; }
 .dsp-chain.big .dsp-node.sel { outline: 2px solid var(--text-2); outline-offset: 2px; }
 .dsp-chain.big .dsp-node.sel::after { content: ''; position: absolute; left: 50%; bottom: -13px; width: 12px; height: 12px; margin-left: -6px;
   background: var(--text-2); clip-path: polygon(50% 100%, 0 0, 100% 0); }
@@ -1945,7 +1986,7 @@ button.dsp-node:hover { border-color: rgba(var(--teal-rgb), .5); }
 .dsp-chain.big .dsp-link.on { box-shadow: 0 0 6px rgba(var(--teal-rgb), .6); }
 .dsp-chain.big .dsp-link i { display: none; }
 @keyframes dsp-lit { 0% { transform: scale(.96); box-shadow: 0 0 0 0 rgba(var(--teal-rgb), .75); } 55% { transform: scale(1.03); box-shadow: 0 0 0 12px rgba(var(--teal-rgb), 0); } 100% { transform: none; } }
-@keyframes dsp-dim { 0% { opacity: 1; filter: none; transform: scale(1.02); } 100% { opacity: .38; filter: grayscale(1); transform: none; } }
+@keyframes dsp-dim { 0% { transform: scale(1.02); } 100% { transform: none; } }
 .dsp-chain.big .dsp-node.lit-up { animation: dsp-lit .5s ease-out; }
 .dsp-chain.big .dsp-node.dim-down { animation: dsp-dim .45s ease-out; }
 .dsp-still .dsp-chain.big .dsp-node.lit-up, .dsp-still .dsp-chain.big .dsp-node.dim-down { animation: none; }
@@ -2014,7 +2055,7 @@ button.dsp-node:hover { border-color: rgba(var(--teal-rgb), .5); }
 @keyframes dsp-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 .dsp-enter .dsp-node { animation: dsp-node .4s cubic-bezier(.3, 1.3, .5, 1) both; animation-delay: calc(200ms + var(--i, 0) * 45ms); }
 .dsp-enter .dsp-link { transform-origin: 0 50%; animation: dsp-link .25s ease-out both; animation-delay: calc(180ms + var(--i, 0) * 45ms); }
-.dsp-enter .dsp-lead, .dsp-enter .dsp-status { animation: dsp-drop .45s cubic-bezier(.2, .8, .2, 1) both; }
+.dsp-enter .dsp-status { animation: dsp-drop .45s cubic-bezier(.2, .8, .2, 1) both; }
 .dsp-enter .dsp-group.dsp-in::before { transform-origin: top; animation: dsp-rail .9s cubic-bezier(.3, .7, .2, 1) both; animation-delay: calc(140ms + var(--i, 0) * 40ms); }
 .dsp-enter .dsp-group-h.dsp-in, .dsp-enter .dsp-card.dsp-in { animation: dsp-rise .6s cubic-bezier(.2, .85, .25, 1.1) both; animation-delay: calc(160ms + var(--i, 0) * 40ms); }
 .dsp-enter .dsp-in.s-on .dsp-badge { animation: dsp-pop .45s cubic-bezier(.3, 1.4, .5, 1) both; animation-delay: calc(420ms + var(--i, 0) * 40ms); }
@@ -2674,7 +2715,9 @@ mark.hit {
 #dsp:not(.full) .dsp-chain .dsp-node small { grid-column: 2; max-width: none; }
 #dsp:not(.full) .dsp-chain .dsp-node-sw { grid-column: 3; grid-row: 1 / 3; transform: scale(.8); transform-origin: right center; }
 #dsp:not(.full) .dsp-chain .dsp-node.on .dsp-node-ic { background: var(--teal); color: var(--on-accent); }
-#dsp:not(.full) .dsp-chain .dsp-node.dark { opacity: .45; filter: grayscale(1); border-style: dashed; }
+#dsp:not(.full) .dsp-chain .dsp-node.dark { border-style: dashed; }
+#dsp:not(.full) .dsp-chain .dsp-node.dark b { color: var(--text-2); }
+#dsp:not(.full) .dsp-chain .dsp-node.dark > :not(.dsp-node-h), #dsp:not(.full) .dsp-chain .dsp-node.dark .dsp-node-h i { opacity: .45; filter: grayscale(1); }
 #dsp:not(.full) .dsp-status .dsp-chain .dsp-link { flex: 0 0 8px; width: 2px; height: 8px; align-self: flex-start; margin-left: 23px; }
 #dsp:not(.full) .dsp-chain .dsp-link::after { right: auto; top: auto; bottom: -3px; left: -3px; border: 4px solid transparent; border-bottom: 0; border-top: 5px solid var(--line-2); }
 #dsp:not(.full) .dsp-chain .dsp-link.on::after { border-top-color: rgba(var(--teal-rgb), .7); border-left-color: transparent; }
@@ -2695,6 +2738,7 @@ mark.hit {
 .dsp-slot-pick.on .dsp-slot-n { color: var(--accent); font-weight: 600; }
 .dsp-slot-k { color: var(--text-3); flex: none; }
 .dsp-slot-k + .dsp-slot-n::before { content: '·'; margin-right: 6px; color: var(--text-3); font-weight: 400; }
+.dsp-slot-n:empty { display: none; }
 .dsp-slot-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .dsp-slot-dd { display: inline-flex; flex: none; opacity: .7; }
 .dsp-slot-dd .i { width: 14px; height: 14px; }

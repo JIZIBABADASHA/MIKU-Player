@@ -1234,7 +1234,9 @@ const App = {
     slider(volEl, {
       tip: x => x <= 0 ? '−∞' : (Math.round(xToDb(x) * 2) / 2).toFixed(1) + ' dB',
       start: () => { this.volDrag = true; },
-      move: x => this.setVolume(x <= 0.001 ? -80 : xToDb(x), false),
+      // below −60 dB the knob sits at the left end: a grab there drags from the real level (1 px no longer jumps to −56 dB)
+      grab: () => this.state.muted ? null : volToX(this.state.volumeDb ?? -20),
+      move: (x, v) => this.setVolume(v !== undefined ? xToVol(v) : x <= 0.001 ? -80 : xToDb(x), false),
       end: () => { this.volDrag = false; this.renderVolume(); },
     });
     // the wheel: 1 dB (Shift: 0.5); focused, the arrow keys 0.5 dB (Shift / Page: 3 dB), Home 0 dB, End silence
@@ -1317,6 +1319,9 @@ const App = {
  * −60 dB squeezed into the rest, the very left end silence (−∞). The wheel, the keys and a typed value still reach −80. */
 const VOL_KNEE = 0.12;
 function xToDb(x) { return x <= 0 ? -80 : x < VOL_KNEE ? -60 + x / VOL_KNEE * 30 : -30 + (x - VOL_KNEE) / (1 - VOL_KNEE) * 30; }
+// the same curve without the left end's stop: the low part's slope goes on below −60 dB (a drag from down there)
+function volToX(db) { return db < -30 ? (db + 60) / 30 * VOL_KNEE : dbToX(db); }
+function xToVol(v) { return v < VOL_KNEE ? Math.max(-80, -60 + v / VOL_KNEE * 30) : xToDb(v); }
 function dbToX(db) { return db <= -79.5 ? 0 : db < -30 ? Math.max(0.004, (db + 60) / 30 * VOL_KNEE) : VOL_KNEE + (db + 30) / 30 * (1 - VOL_KNEE); }
 
 function scrollTop(el) {
@@ -1355,7 +1360,9 @@ function setSlider(el, x) {
 }
 /** The bar's sliders (volume, seek): a drag moves the knob from where it is (grabbed within 10 px: no jump; a click
  * elsewhere: there first), Shift a tenth of the speed, and the hover tip shows the value under the pointer. */
-function slider(el, { start, move, end, tip }) {
+/* grab(): where the value really is on the slider's scale when its knob is grabbed, if the knob cannot show it (the
+ * volume below −60 dB sits at the left end): the drag is relative to that, and move gets it as its second argument. */
+function slider(el, { start, move, end, tip, grab }) {
   const tipEl = el.querySelector('.hover-tip');
   const at = e => { const r = el.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); };
   const showTip = x => { if (tip && tipEl) { tipEl.textContent = tip(x); tipEl.style.left = (x * 100) + '%'; } };
@@ -1366,16 +1373,22 @@ function slider(el, { start, move, end, tip }) {
     el.classList.add('drag');
     start && start();
     const r = el.getBoundingClientRect(), w = Math.max(1, r.width);
-    let x = el._x || 0, fine = e.shiftKey, bx = e.clientX, base, still = false;
+    let x = el._x || 0, fine = e.shiftKey, bx = e.clientX, base, still = false, v, real = false;
     if (Math.abs(e.clientX - (r.left + x * w)) > 10) { x = at(e); setSlider(el, x); move && move(x); }
-    else still = true;   // the knob grabbed: nothing changes until the pointer moves (a volume and its mute stay as they are)
-    base = x;
+    else {
+      still = true;   // the knob grabbed: nothing changes until the pointer moves (a volume and its mute stay as they are)
+      const g = grab ? grab() : null;
+      if (typeof g === 'number' && Math.abs(g - x) > 1e-6) { v = g; real = true; }
+    }
+    base = real ? v : x;
     showTip(x);
     const mv = ev => {
       if (still) { if (ev.clientX === bx) return; still = false; }
-      if (ev.shiftKey !== fine) { fine = ev.shiftKey; base = x; bx = ev.clientX; }
-      x = Math.max(0, Math.min(1, base + (ev.clientX - bx) / w * (fine ? 0.1 : 1)));
-      setSlider(el, x); move && move(x); showTip(x);
+      if (ev.shiftKey !== fine) { fine = ev.shiftKey; base = real ? v : x; bx = ev.clientX; }
+      v = Math.min(1, base + (ev.clientX - bx) / w * (fine ? 0.1 : 1));
+      x = Math.max(0, v);
+      if (!real) v = undefined;
+      setSlider(el, x); move && move(x, v); showTip(x);
     };
     const up = () => {
       el.releasePointerCapture(e.pointerId);
@@ -1448,14 +1461,41 @@ const menuButton = it => h('button', { 'data-key': it.key || null, onclick: () =
   html: (it.selected === false ? '<span class="i i-blank"></span>' : icon(it.icon || 'note')) + `<span>${esc(it.label)}</span>` });
 
 /** A menu of items ('-' a line); it comes in fading only (menu-pop): items that moved under the pointer as it came in lost the click. */
+/* Keyboard (12-02): opened from the keyboard, the chosen (or first) item has the focus; ↓ ↑ Home End move through the
+ * items (from the button that opened it too), Enter / Space pick, Tab closes, and Esc or a pick gives the focus back to
+ * that button (opts.refocus: the button to take it when the menu's own was drawn again). */
 function menu(items, anchor, opts = {}) {
-  const box = h('div', { class: 'menu' });
+  const box = h('div', { class: 'menu', role: 'menu' });
   for (const it of items) {
     if (it === '-') { box.append(h('hr')); continue; }
     if (!it) continue;
-    box.append(menuButton(it));
+    const b = menuButton(it);
+    if (!b.getAttribute('role')) b.setAttribute('role', 'menuitem');
+    box.append(b);
   }
-  Popover.show(box, anchor, { ...opts, cls: ((opts.cls || '') + ' menu-pop').trim() });
+  const btn = anchor instanceof Element ? anchor : null;
+  const byKeys = !!btn && document.activeElement === btn && btn.matches(':focus-visible');
+  const pop = Popover.show(box, anchor, { ...opts, cls: ((opts.cls || '') + ' menu-pop').trim() });
+  if (!pop) return box;
+  const back = () => { const to = (opts.refocus && opts.refocus()) || btn; if (to && to.isConnected) to.focus(); };
+  const key = e => {
+    if (Popover.el !== pop) { document.removeEventListener('keydown', key, true); return; }
+    const l = [...box.querySelectorAll('button:not([disabled])')], i = l.indexOf(document.activeElement);
+    const inMenu = i >= 0, here = inMenu || document.activeElement === btn || document.activeElement === document.body;
+    let to = null;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); document.removeEventListener('keydown', key, true); Popover.close(); if (here) back(); return; }
+    if (e.key === 'Tab') { document.removeEventListener('keydown', key, true); Popover.close(); if (inMenu) back(); return; }
+    if (!here || e.ctrlKey || e.metaKey || e.altKey || !l.length) return;
+    if (e.key === 'ArrowDown') to = l[(i + 1) % l.length];
+    else if (e.key === 'ArrowUp') to = l[(i <= 0 ? l.length : i) - 1];
+    else if (e.key === 'Home') to = l[0];
+    else if (e.key === 'End') to = l[l.length - 1];
+    if (to) { e.preventDefault(); e.stopPropagation(); to.focus(); }
+  };
+  document.addEventListener('keydown', key, true);
+  // a pick made with the keyboard: the focus goes back to the button once the item has run (it may draw the panel again)
+  box.addEventListener('click', e => { if (e.target.closest('button') && box.contains(document.activeElement)) setTimeout(back, 0); }, true);
+  if (byKeys) (box.querySelector('button.is-selected') || box.querySelector('button'))?.focus();
   return box;
 }
 
