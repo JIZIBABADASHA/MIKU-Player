@@ -282,3 +282,6 @@ badge-read-sakura  | windows/wwwroot/themes/common.css | \[data-theme="sakura"\]
 badge-read-low     | windows/wwwroot/themes/common.css | :not\(\.lite-signal\) #bar \.sig\.q-low:hover \{ background: #2a0407; color: #ffe1e3; \}
 badge-read-still   | windows/wwwroot/themes/common.css | \.lite-signal\[data-theme="sakura"\]:where\(\[data-mode="day"\]\) #bar \.sig\.q-low \{ color: #a80f25;
 badge-read-test    | tools/regress.sh | badge-test\.js
+dsp-scrim-glass    | windows/wwwroot/app.css | :root\[data-theme="glass"\]\.drawer-dsp\.bar-peek \.scrim \{ bottom: calc\(var\(--bar\) \+ 12px\);
+dsp-ab-held        | windows/wwwroot/dsp.js | ab\.classList\.add\('on', 'primary'\)
+pop-primary-night-hover | windows/wwwroot/themes/pop.css | \[data-mode="night"\]\) \.btn\.primary:hover \{ background: #ff4f6d; \}

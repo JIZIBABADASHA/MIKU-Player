@@ -3,6 +3,7 @@
 // background); the special badges (DSP, Hi-Res, DSD, upsampling, the low quality alarm) bring a background or a text
 // colour of their own, and the two can meet as dark on dark or pale on pale. For every theme, mode and kind of badge,
 // playing and with the lite signal badge (no animation), the text's colour against the pixels behind it.
+// The same for the DSP panel's 按住聽原音 button while it is held (TH-23; user 12-02: 「有些主題按著聽原音字會消失」).
 //   node badge-test.js [wwwroot] [chromium|webkit]
 const fs = require('fs'), path = require('path');
 const root = process.argv[2] || path.join(__dirname, '..', '..', 'wwwroot'), engine = process.argv[3] || 'chromium';
@@ -10,6 +11,7 @@ const mock = fs.readFileSync(path.join(__dirname, 'mock.js'), 'utf8');
 const pw = require('playwright');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json' };
 const MIN = 3;   // WCAG contrast of the text against the middle pixel behind it (large bold text: 3; the badges measure 4.5 and up)
+const MIN_HELD = 2.5;   // the held button is the theme's own primary button (未來 by day: white on its teal, 2.9); it was 1.0 to 1.4
 const lum = ([r, g, b]) => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
 const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
 (async () => {
@@ -32,14 +34,17 @@ const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) +
   const themes = await page.evaluate(() => { App.renderSignal = () => { }; return Theme.list.map(t => t.id); });
   const kinds = ['q-lossless', 'q-lossless dsp', 'q-bitperfect hires', 'q-bitperfect dsd', 'q-lossless upsample', 'q-low'];
   const bad = []; let n = 0;
-  const measure = async tag => {
-    const info = await page.evaluate(() => {
-      const s = document.querySelector('#b-sigtxt'), cs = getComputedStyle(s), r = s.getBoundingClientRect(), fill = cs.webkitTextFillColor;
-      s.style.visibility = 'hidden';
+  const measure = async (tag, sel = '#b-sigtxt', min = MIN) => {
+    // the text's box and colour; then the same place with the text not painted
+    const info = await page.evaluate(sel => {
+      const s = document.querySelector(sel), cs = getComputedStyle(s), rg = document.createRange(), fill = cs.webkitTextFillColor;
+      rg.selectNodeContents(s);
+      const r = rg.getBoundingClientRect();
+      s.style.webkitTextFillColor = 'transparent'; s.style.textShadow = 'none';
       return { color: fill && fill !== 'currentcolor' ? fill : cs.color, r: { x: r.x, y: r.y, width: r.width, height: r.height } };
-    });
+    }, sel);
     const b64 = (await page.screenshot({ clip: info.r })).toString('base64');
-    await page.evaluate(() => { document.querySelector('#b-sigtxt').style.visibility = ''; });
+    await page.evaluate(sel => { const s = document.querySelector(sel); s.style.webkitTextFillColor = ''; s.style.textShadow = ''; }, sel);
     const px = await helper.evaluate(async b64 => {
       const im = new Image(); im.src = 'data:image/png;base64,' + b64; await im.decode();
       const c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
@@ -52,7 +57,7 @@ const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) +
     const cs = px.map(p => ratio(a < 1 ? txt.map((v, i) => v * a + p[i] * (1 - a)) : txt, p)).sort((x, y) => x - y);
     const med = cs[cs.length >> 1];
     n++;
-    if (med < MIN) bad.push(`${tag}: text ${info.color}, contrast ${med.toFixed(2)}`);
+    if (med < min) bad.push(`${tag}: text ${info.color}, contrast ${med.toFixed(2)}`);
   };
   for (const th of themes) for (const mode of ['day', 'night']) {
     await page.evaluate(([t, m]) => Theme.set(t, m), [th, mode]); await page.waitForTimeout(350);
@@ -68,9 +73,20 @@ const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) +
     }
     await page.evaluate(() => document.documentElement.classList.remove('lite-signal'));
   }
+  const badges = n;
+  // 按住聽原音 held (the mouse down on it), in 放大 and every theme and mode
+  await page.evaluate(() => { localStorage.setItem('miku.dsp.full', '1'); Dsp.set(c => { c.enabled = true; c.eqOn = true; }, true); Drawer.toggle('dsp'); });
+  await page.waitForTimeout(900);
+  for (const th of themes) for (const mode of ['day', 'night']) {
+    await page.evaluate(([t, m]) => Theme.set(t, m), [th, mode]); await page.waitForTimeout(450);
+    const at = await page.evaluate(() => { const r = document.querySelector('#dsp .dsp-ab').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+    await page.mouse.move(at.x, at.y); await page.mouse.down(); await page.waitForTimeout(400);
+    await measure(`${th}/${mode} 按住聽原音 held`, '#dsp .dsp-ab', MIN_HELD);
+    await page.mouse.up(); await page.mouse.move(5, 5); await page.waitForTimeout(150);
+  }
   await b.close();
-  for (const x of bad) console.log('FAIL the badge cannot be read: ' + x);
-  console.log(`${n} badges measured in ${themes.length} themes, ${bad.length} below ${MIN}`);
+  for (const x of bad) console.log('FAIL the text cannot be read: ' + x);
+  console.log(`${badges} badges and ${n - badges} held buttons measured in ${themes.length} themes, ${bad.length} too faint`);
   console.log(bad.length ? 'FAIL' : 'PASS');
   process.exit(bad.length ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

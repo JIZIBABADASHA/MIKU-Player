@@ -630,8 +630,8 @@ const Dsp = {
     if (live) {
       const ab = h('button', { class: 'btn small dsp-ab', title: T('按住時暫時關掉所有效果，放開就回來') }, T('按住聽原音'));
       let held = false;
-      const down = e => { e.preventDefault(); if (held) return; held = true; ab.classList.add('on'); st.classList.add('ab'); Host.call('dsp', { ...this.cfg, compare: true }); };
-      const up = () => { if (!held) return; held = false; ab.classList.remove('on'); st.classList.remove('ab'); Host.call('dsp', this.cfg); };
+      const down = e => { e.preventDefault(); if (held) return; held = true; ab.classList.add('on', 'primary'); st.classList.add('ab'); Host.call('dsp', { ...this.cfg, compare: true }); };
+      const up = () => { if (!held) return; held = false; ab.classList.remove('on', 'primary'); st.classList.remove('ab'); Host.call('dsp', this.cfg); };
       ab.onpointerdown = e => { ab.setPointerCapture(e.pointerId); down(e); };
       ab.onpointerup = ab.onpointercancel = ab.onlostpointercapture = up;
       ab.onkeydown = e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) down(e); };

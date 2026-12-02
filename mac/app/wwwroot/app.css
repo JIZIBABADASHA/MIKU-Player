@@ -1563,6 +1563,11 @@ body.album-dragging, body.album-dragging * { user-select: none; cursor: grabbing
 .scrim.on { opacity: 1; pointer-events: auto; }
 /* with the DSP panel open the playback bar stays usable: the scrim stops above it (when the bar is shown) */
 :root.drawer-dsp:not(:has(#np.on)) .scrim, :root.drawer-dsp.bar-peek .scrim { bottom: var(--bar); }
+/* 玻璃：播放列是浮著的，下面還有 12px（themes/glass.css #app 的 padding）。暗幕要停在播放列的上緣，
+   不然它會壓住播放列最上面 12px，看起來像有一層東西蓋在播放列上（12-02：「玻璃底下還是會蓋到播放介面」） */
+:root[data-theme="glass"].drawer-dsp:not(:has(#np.on)) .scrim, :root[data-theme="glass"].drawer-dsp.bar-peek .scrim { bottom: calc(var(--bar) + 12px);
+  /* (它的底邊落在面板和播放列中間那 12px 的空隙：淡出，不留一條橫線) */
+  background: linear-gradient(to bottom, rgba(var(--shadow-rgb), calc(.35 * var(--sh))) calc(100% - 12px), rgba(var(--shadow-rgb), 0)); }
 /* …and the handle that puts the bar away over Now Playing is not offered while the panel is shown (the bar stays) */
 :root.drawer-dsp #bar-peek { opacity: 0 !important; pointer-events: none !important; }
 .drawer {
@@ -2124,6 +2129,8 @@ button.dsp-node:hover { border-color: rgba(var(--teal-rgb), .5); }
 .dsp-foot { margin: 2px 12px 4px; display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--text-3); }
 .band-head td { color: var(--text-3); font-size: 12px; }
 .dsp-ab { margin-left: auto; touch-action: none; user-select: none; }
+/* held: the theme's own primary button (dsp.js adds .primary while it is held), so its text can be read on its
+   fill in every theme (12-02: 「有些主題按著聽原音字會消失」: this rule's colour won, a theme's hover fill stayed) */
 .dsp-ab.on { background: var(--teal); color: var(--on-accent); }
 .dsp-status.ab b::before { background: var(--text-3); }
 .dsp-dim { opacity: .45; }

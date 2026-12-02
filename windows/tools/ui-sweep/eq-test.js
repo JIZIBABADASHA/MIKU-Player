@@ -601,6 +601,47 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   const bp5 = await barNow();
   check(!bp0.whole && bp1.whole && bp1.clear && bp2.whole && bp3.whole && bp3.handle === 0 && useNp.calls === 'toggle,next,seek' && useNp.open === 'dsp' && !bp4.whole && bp5.whole,
     'the DSP panel over Now Playing: the bar comes up whole and stays (the wheel, a click on its blank part, BarPeek.hide do not sink it), play / next / seek work; closed, it goes back down', JSON.stringify([bp0, bp1, bp2, bp3, useNp, bp4, bp5]));
+  // every theme: with the DSP panel open nothing lies on the bar, its top edge included. 玻璃's bar floats 12 px above
+  // the window's bottom and the scrim, which stops above the bar, ended 12 px inside it: a band across the bar's top
+  // (user 12-02 with a screenshot: 「玻璃底下還是會蓋到播放介面」「到底要我講幾次」). Over the library and over Now Playing,
+  // the side panel and 放大.
+  const lid = await page.evaluate(async () => {
+    const was = [Theme.cur, Theme.mode], wait = ms => new Promise(r => setTimeout(r, ms)), bad = [];
+    const look = tag => {
+      const bar = document.querySelector('#bar'), b = bar.getBoundingClientRect(), sc = document.querySelector('#scrim').getBoundingClientRect(), d = document.querySelector('#dsp').getBoundingClientRect();
+      const hit = [0.04, 0.3, 0.62, 0.96].map(f => document.elementFromPoint(b.left + b.width * f, b.top + 3)).every(e => e && bar.contains(e));
+      if (sc.bottom > b.top + 0.5 || d.bottom > b.top + 0.5 || !hit || b.bottom > innerHeight + 0.5) bad.push(`${tag}: scrim ${(sc.bottom - b.top).toFixed(1)} panel ${(d.bottom - b.top).toFixed(1)} hit ${hit}`);
+    };
+    for (const t of Theme.list.map(x => x.id)) {
+      await Theme.set(t, 'night'); await wait(350);
+      for (const np of [false, true]) {
+        if (Drawer.open) { Drawer.close(); await wait(300); }
+        if (np) { NowPlaying.show(); await wait(900); }
+        Drawer.toggle('dsp'); await wait(np ? 1500 : 700);
+        for (const full of [false, true]) { Dsp.setFull(full); await wait(450); look(`${t} ${np ? 'now playing' : 'library'} ${full ? '放大' : 'side'}`); }
+        Dsp.setFull(false); Drawer.close(); await wait(300);
+        if (np) { NowPlaying.hide(); await wait(900); }
+      }
+    }
+    await Theme.set(was[0], was[1]); await wait(400);
+    Drawer.toggle('dsp'); await wait(600);
+    return bad;
+  });
+  check(lid.length === 0, 'every theme: with the DSP panel open the scrim and the panel stop at the bar\'s top edge (玻璃 too, whose bar floats)', JSON.stringify(lid));
+  // 按住聽原音, held: the theme's own primary button, so its text can be read on its fill (user 12-02: 「有些主題按著聽原音字會消失」:
+  // the held colour was set, the fill stayed the theme's hover fill, white on white or dark on dark)
+  const hold = await page.evaluate(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    Dsp.set(c => { c.enabled = true; c.eqOn = true; }, true); await wait(300);
+    const ab = document.querySelector('#dsp .dsp-ab'); if (!ab) return { none: true };
+    const w0 = ab.getBoundingClientRect().width;
+    ab.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true })); await wait(120);
+    const held = ab.className, w1 = ab.getBoundingClientRect().width;
+    ab.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true })); await wait(120);
+    return { held, after: ab.className, grow: Math.abs(w1 - w0) };
+  });
+  check(!hold.none && /\bon\b/.test(hold.held) && /\bprimary\b/.test(hold.held) && !/\b(on|primary)\b/.test(hold.after) && hold.grow < 1.5,
+    '按住聽原音: held, it is the theme\'s primary button (readable on its fill) and keeps its size; released, plain again', JSON.stringify(hold));
   // 復古海報's switch: a capsule with a round knob (user 12-02: 「感覺復古海報的這個開關還是蠻醜的」「還是換掉吧」: it was a square
   // box with a round knob)
   const poster = await page.evaluate(async () => {
