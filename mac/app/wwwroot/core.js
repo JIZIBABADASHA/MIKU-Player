@@ -2261,6 +2261,8 @@ const Drawer = {
     $('#b-dsp').classList.toggle('on', id === 'dsp');
     // the DSP panel leaves the playback bar usable (12-02: 「調dsp的時候下面的播放應該也要能夠運作」)
     document.documentElement.classList.toggle('drawer-dsp', id === 'dsp');
+    // …and shown, over Now Playing too, where it is otherwise sunk (select.js BarPeek)
+    if (window.BarPeek) BarPeek.pin(id === 'dsp');
   },
   close(fromPop) {
     if (!this.open) return;
@@ -2270,6 +2272,7 @@ const Drawer = {
     if (fromPop !== true) OverlayHistory.closed(this._close);
     $('#b-queue').classList.remove('on'); $('#b-dsp').classList.remove('on');
     document.documentElement.classList.remove('drawer-dsp');
+    if (window.BarPeek) BarPeek.pin(false);
     YT.sync();
   },
 };

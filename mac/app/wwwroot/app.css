@@ -1563,6 +1563,8 @@ body.album-dragging, body.album-dragging * { user-select: none; cursor: grabbing
 .scrim.on { opacity: 1; pointer-events: auto; }
 /* with the DSP panel open the playback bar stays usable: the scrim stops above it (when the bar is shown) */
 :root.drawer-dsp:not(:has(#np.on)) .scrim, :root.drawer-dsp.bar-peek .scrim { bottom: var(--bar); }
+/* …and the handle that puts the bar away over Now Playing is not offered while the panel is shown (the bar stays) */
+:root.drawer-dsp #bar-peek { opacity: 0 !important; pointer-events: none !important; }
 .drawer {
   position: fixed; top: 10px; bottom: calc(var(--bar) + 10px); right: 10px; width: 400px; z-index: 100;
   background: var(--drawer-bg); backdrop-filter: blur(30px); border: 1px solid var(--line-2); border-radius: 18px;
@@ -2004,6 +2006,13 @@ button.dsp-node:hover { border-color: rgba(var(--teal-rgb), .5); }
 #dsp.full .dsp-group:not(.has-sel) { display: none; }
 #dsp.full .dsp-miku > .dsp-group-h, #dsp.full .dsp-miku > .dsp-group-d, #dsp.full .dsp-miku .dsp-chev { display: none; }
 #dsp.full .dsp-miku > .dsp-card:not(.stage-sel) { display: none; }
+/* (a small card holds several effects, a module's among them: the module's group shows only its cards and rows of that
+   small card, with no head of its own, in line with MIKU's) */
+#dsp.full .dsp-ext .dsp-card:not(.stage-sel), #dsp.full .dsp-ext [data-at]:not(.stage-sel) { display: none; }
+#dsp.full .dsp-ext { padding-left: 0; }
+#dsp.full .dsp-ext::before { display: none; }
+#dsp.full .dsp-stage-cols .dsp-chev { display: none; }
+#dsp.full .dsp-stage-cols .dsp-card h3 { cursor: default; }
 #dsp.full .dsp-miku { padding-left: 0; }
 #dsp.full .dsp-miku::before { display: none; }
 #dsp.full .dsp-miku > .dsp-card.stage-sel:not([data-key="eq"]) { max-width: 760px; margin-left: auto; margin-right: auto; }
@@ -2728,6 +2737,12 @@ mark.hit {
 #dsp:not(.full) .dsp-chain .dsp-node.dark { border-style: dashed; }
 #dsp:not(.full) .dsp-chain .dsp-node.dark b { color: var(--text-2); }
 #dsp:not(.full) .dsp-chain .dsp-node.dark > :not(.dsp-node-h), #dsp:not(.full) .dsp-chain .dsp-node.dark .dsp-node-h i { opacity: .45; filter: grayscale(1); }
+/* 空間 / 輸出 hold several effects: the side panel lists them on the card, a switch each (dsp.js syncNodes) */
+.dsp-node-parts { display: none; }
+#dsp:not(.full) .dsp-chain .dsp-node-parts { display: grid; grid-column: 2 / 4; gap: 6px; margin-top: 7px; }
+#dsp:not(.full) .dsp-chain .dsp-node-part { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-2); }
+#dsp:not(.full) .dsp-chain .dsp-node-part .dsp-node-sw { flex: none; transform: scale(.8); transform-origin: right center; }
+#dsp:not(.full) .dsp-chain .dsp-node.dark > .dsp-node-parts { opacity: 1; filter: none; }
 #dsp:not(.full) .dsp-status .dsp-chain .dsp-link { flex: 0 0 8px; width: 2px; height: 8px; align-self: flex-start; margin-left: 23px; }
 #dsp:not(.full) .dsp-chain .dsp-link::after { right: auto; top: auto; bottom: -3px; left: -3px; border: 4px solid transparent; border-bottom: 0; border-top: 5px solid var(--line-2); }
 #dsp:not(.full) .dsp-chain .dsp-link.on::after { border-top-color: rgba(var(--teal-rgb), .7); border-left-color: transparent; }

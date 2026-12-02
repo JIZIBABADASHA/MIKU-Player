@@ -20,6 +20,7 @@
       '分聲道 EQ · {0} 段': 'Per-channel EQ · {0} bands', '沒有找到濾波器': 'No filters found', '已匯入 {0} 段': 'Imported {0} bands',
       '虛擬喇叭': 'Virtual speakers',
       'EQ · {0} 段': 'EQ · {0} bands',
+      '進階 {0} 段': 'advanced: {0} bands',
       '每一段可以作用在兩聲道、單一聲道、中央（M）或兩側（S），各有自己的顏色和曲線。': 'Each band works on both channels, one channel, the mid (M) or the sides (S), with its own colour and curve.',
       '兩組設定，一鍵切換比較': 'Two sets: switch to compare',
       '把目前這組複製到另一組': 'Copy this set to the other one',
@@ -129,6 +130,7 @@
       '低通': '低通',
       '高通': '高通',
       '延遲 {0} ms（播放時間和歌詞已扣除）': '延迟 {0} ms（播放时间和歌词已扣除）',
+      '進階 {0} 段': '进阶 {0} 段',
       'De-Asspy 核心沒有載入。': 'De-Asspy 核心没有加载。', '目前的輸出方式（Web Audio）沒有 De-Asspy 的 WebAssembly 版本，它不會作用。': '当前的输出方式（Web Audio）没有 De-Asspy 的 WebAssembly 版本，它不会起作用。',
       'De-Asspy 總開關關著。': 'De-Asspy 总开关关着。',
       '延遲約 {0} ms': '延迟约 {0} ms',
@@ -195,6 +197,7 @@
       '分聲道 EQ · {0} 段': 'チャンネル別 EQ · {0} バンド', '沒有找到濾波器': 'フィルターが見つかりません', '已匯入 {0} 段': '{0} バンドを読み込みました',
       '虛擬喇叭': 'バーチャルスピーカー',
       'EQ · {0} 段': 'EQ · {0} バンド',
+      '進階 {0} 段': '詳細 {0} バンド',
       '每一段可以作用在兩聲道、單一聲道、中央（M）或兩側（S），各有自己的顏色和曲線。': '各バンドは両チャンネル、片チャンネル、中央（M）、サイド（S）のどれかに効き、それぞれ色と曲線を持ちます。',
       '兩組設定，一鍵切換比較': '2 つの設定を切り替えて比較',
       '把目前這組複製到另一組': 'この設定をもう一方にコピー',
@@ -334,7 +337,17 @@
       const loadHeads = async () => { try { const r = await api.rpc('heads'); heads = (r && r.heads) || []; } catch (e) { console.error('[prodsp]', e); } };
       loadHeads();
       let timer = 0;
-      const send = () => { clearTimeout(timer); timer = setTimeout(async () => { try { const r = await api.rpc('set', { settings: s }); if (r && r.status) status = r.status; } catch (e) { console.error('[prodsp]', e); } }, 60); };
+      /* MIKU's merged order (Dsp.v 4): this module has no card and no master switch of its own there; its tools sit on
+       * MIKU's small cards (EQ, 空間, 輸出), each with its switch, and the stage is on while any of them is. Settings
+       * left with the master off and tools on (an older panel) keep sounding as they did: those tools are switched off. */
+      const merged = () => typeof Dsp !== 'undefined' && Dsp.v >= 4;
+      const anyTool = () => !!(s.ir.on || (s.space && s.space.on) || s.comp.on || s.linearPhase || s.bands.some(b => b.on !== false));
+      const norm = () => {
+        if (!s || !merged() || s.on || !anyTool()) return false;
+        s.ir.on = false; if (s.space) s.space.on = false; s.comp.on = false; s.linearPhase = false; s.bands.forEach(b => { b.on = false; });
+        return true;
+      };
+      const send = () => { if (s && merged()) s.on = anyTool(); clearTimeout(timer); timer = setTimeout(async () => { try { const r = await api.rpc('set', { settings: s }); if (r && r.status) status = r.status; } catch (e) { console.error('[prodsp]', e); } }, 60); };
       // 單獨聽: a preview session (played, never saved). Letting go or leaving the window ends it and sends the confirmed
       // settings again; a redraw keeps it only while the button is still held (prodsp-eq.js), so it can never be left on.
       let pv = false;
@@ -365,7 +378,7 @@
         eqText() { return s ? filtersText(s.bands, !!s.linearPhase) : null; },
         /* 整組存檔 (MIKU's whole-chain saves): all of this stage's settings */
         saveState() { return s ? JSON.parse(JSON.stringify(s)) : null; },
-        loadState(st) { if (!s || !st || typeof st !== 'object') return; s = { ...s, ...st }; union = null; send(); },
+        loadState(st) { if (!s || !st || typeof st !== 'object') return; s = { ...s, ...st }; norm(); union = null; send(); },
         eqImport(text, cfg) {
           if (!s) return 0;
           const bands = parseFilters(text);
@@ -382,9 +395,11 @@
           // a v2 panel: each step opens its card
           const v2 = typeof Dsp !== 'undefined' && Dsp.v >= 2, v3 = v2 && Dsp.v >= 3;
           // (v3: the EQ tools live in MIKU's EQ card, so their steps open that)
-          const step = (key, text) => r.push(v2 ? { key: v3 && (key === 'lp' || key === 'bands') ? 'eq' : 'prodsp.' + key, text: 'De-Asspy：' + text } : text);
+          // (v4: the small card each step is on, and no module name in front: MIKU's order has no card called De-Asspy)
+          const v4 = v2 && Dsp.v >= 4, AT = { lp: 'eq', bands: 'eq', ir: 'space', space: 'space', comp: 'out' };
+          const step = (key, text) => r.push(v2 ? { key: v3 && (key === 'lp' || key === 'bands') ? 'eq' : 'prodsp.' + key, text: v4 ? text : 'De-Asspy：' + text, ...(v4 ? { at: AT[key] } : {}) } : text);
           if (s.linearPhase && hostEqLive()) step('lp', T('線性相位 EQ'));
-          if (n) step('bands', T`EQ · ${n} 段`);
+          if (n) step('bands', v4 ? T`進階 ${n} 段` : T`EQ · ${n} 段`);
           if (s.ir.on && s.ir.path) step('ir', T('IR 摺積'));
           if (s.space && s.space.on) step('space', T('虛擬喇叭'));
           if (s.comp.on) step('comp', T('多頻段壓縮'));
@@ -440,8 +455,10 @@
         draw(box, ui) {
           if (!(window.DeAsspyEq && DeAsspyEq.holding())) pvEnd();
           if (!s) return;
+          if (norm()) send();
           const set = (fn, redraw) => { fn(s); send(); if (redraw) ui.redraw(); };
-          const on = ui.live && s.on && ready;
+          const v4 = ui.v >= 4;
+          const on = ui.live && (v4 || s.on) && ready;
           const st = status.find(x => x && (x.error || x.latency)) || {};
           const kids = [];
           if (st.error) kids.push(h('div', { class: 'dsp-hint', style: { color: 'var(--danger, #e66)', marginTop: 0 } }, st.error));
@@ -542,9 +559,11 @@
             return;
           }
           /* a group of its own: the module's switch on its head, a card per tool, each saying whether it changes the sound */
-          box.append(ui.head('De-Asspy', lat ? T`延遲 ${lat} ms（播放時間和歌詞已扣除）` : '', masterSw));
-          kids.forEach(k => box.append(k));   // an error from the stage
-          const why = x => !ready ? (blocked === 'web' ? T('目前的輸出方式（Web Audio）沒有 De-Asspy 的 WebAssembly 版本，它不會作用。') : T('De-Asspy 核心沒有載入。')) : !s.on ? T('De-Asspy 總開關關著。') : x || '';
+          // (v4: no group head: the name is the panel's own title, where the delay is its tip; no master switch)
+          if (v4) { if (lat && ui.note) ui.note(T`延遲 ${lat} ms（播放時間和歌詞已扣除）`); }
+          else box.append(ui.head('De-Asspy', lat ? T`延遲 ${lat} ms（播放時間和歌詞已扣除）` : '', masterSw));
+          kids.forEach(k => { if (v4) k.dataset.at = 'space out'; box.append(k); });   // an error from the stage
+          const why = x => !ready ? (blocked === 'web' ? T('目前的輸出方式（Web Audio）沒有 De-Asspy 的 WebAssembly 版本，它不會作用。') : T('De-Asspy 核心沒有載入。')) : !v4 && !s.on ? T('De-Asspy 總開關關著。') : x || '';
           const eqLive = hostEqLive(), n = activeBands(), irName = s.ir.path ? s.ir.path.split(/[\\/]/).pop() : '';
           const headName = ((heads.find(x => x.id === sp.head) || {}).name) || sp.head;
           if (ui.v >= 3) {
@@ -559,12 +578,12 @@
               { key: 'prodsp.bands', summary: n ? T`${n} 段` : '', idle: why(n ? '' : T('還沒有作用中的頻段。')) }));
           }
           box.append(ui.card(on && s.ir.on && !!irName, irName ? T`IR 摺積：${irName}` : T('IR 摺積'), ui.sw(s.ir.on, v => set(x => { x.ir.on = v; if (v) x.on = true; })), ...irKids,
-            { key: 'prodsp.ir', summary: T`增益 ${db(s.ir.gain)}`, idle: why(irName ? '' : T('還沒選擇 IR 檔。')) }));
+            { key: 'prodsp.ir', at: 'space', name: T('IR 摺積'), summary: T`增益 ${db(s.ir.gain)}`, idle: why(irName ? '' : T('還沒選擇 IR 檔。')) }));
           box.append(ui.card(on && sp.on, T('虛擬喇叭'), ui.sw(sp.on, v => set(x => { x.space.on = v; if (v) x.on = true; }, true)), ...spKids,
-            { key: 'prodsp.space', summary: `${T((SPACE_PRESETS.find(x => x.angle === Math.round(sp.angle) && Math.abs(x.room - sp.room) < 0.005) || { name: '自訂' }).name)} · ${T('空間感')} ${Math.round(sp.amount * 100)}% · ${headName}`, idle: why('') }));
+            { key: 'prodsp.space', at: 'space', summary: `${T((SPACE_PRESETS.find(x => x.angle === Math.round(sp.angle) && Math.abs(x.room - sp.room) < 0.005) || { name: '自訂' }).name)} · ${T('空間感')} ${Math.round(sp.amount * 100)}% · ${headName}`, idle: why('') }));
           box.append(ui.card(on && c.on, T('多頻段壓縮'), ui.sw(c.on, v => set(x => { x.comp.on = v; if (v) x.on = true; })), ...compKids,
-            { key: 'prodsp.comp', summary: `${hz(c.lo)} / ${hz(c.hi)}`, idle: why('') }));
-          box.append(h('div', { class: 'dsp-row dsp-opt prodsp-auto' }, h('div', { class: 'dsp-opt-t' }, h('span', { class: 'dsp-opt-n' }, T('自動防削波')),
+            { key: 'prodsp.comp', at: 'out', summary: `${hz(c.lo)} / ${hz(c.hi)}`, idle: why('') }));
+          box.append(h('div', { class: 'dsp-row dsp-opt prodsp-auto', 'data-at': 'out' }, h('div', { class: 'dsp-opt-t' }, h('span', { class: 'dsp-opt-n' }, T('自動防削波')),
             h('small', { class: 'muted' }, T('De-Asspy 的處理讓聲音變大時，自動壓低以免削波。'))), ui.sw(s.autoPreamp, v => set(x => { x.autoPreamp = v; }))));
         },
       });

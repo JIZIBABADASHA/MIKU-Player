@@ -190,7 +190,7 @@ adv-dsp-recheck-keep | De-Asspy/web/prodsp.js | an edit not sent yet is not put 
 dsp-fine-curve     | windows/wwwroot/dsp.js | const N = 96, x = \[\], y = \[\];
 dsp-fine-curve-raf | windows/wwwroot/dsp.js | if \(!curveRaf\) curveRaf = requestAnimationFrame
 dsp-chain-strip    | windows/wwwroot/dsp.js | if \(dop\) this\.stages\(\); else st\.append\(this\.chainStrip\(chain, live\)\);
-dsp-chain-no       | windows/wwwroot/dsp.js | const no = !inMod && \(this\.stepNo \|\| \{\}\)\[key\];
+dsp-chain-no       | windows/wwwroot/dsp.js | r\.forEach\(\(x, i\) => \{ x\.no = i \+ 1; this\.stepNo\[x\.key\] = x\.no; \}\);
 dsp-full-cols      | windows/wwwroot/dsp.js | cards\.forEach\(\(c, i\) => cols\[i % cols\.length\]\.append\(c\)\);
 dsp-stage-sel      | windows/wwwroot/dsp.js | const go = big \? \(\) => this\.setFullSel\(x\.key\)
 dsp-stage-sw       | windows/wwwroot/dsp.js | nsw\.onclick = e => \{ e\.stopPropagation\(\); this\.flipped = \{ key: nsw\.dataset\.key, on: !on \}; t\.click\(\); \};
@@ -265,3 +265,13 @@ menu-keys-esc      | windows/wwwroot/core.js | Popover\.close\(\); if \(here\) b
 vol-low-tail       | windows/wwwroot/core.js | grab: \(\) => this\.state\.muted \? null : volToX\(this\.state\.volumeDb \?\? -20\),
 dsp-geq-notes-row  | windows/wwwroot/dsp.js | actions\(\.\.\.\(this\.geqNotes\.length \? \[h\('div', \{ class: 'geq-notes' \}
 dsp-short-values   | windows/wwwroot/app.css | #dsp\.full \.dsp-chain\.big \.dsp-node small \{ grid-column: 1 / 3; grid-row: 2; width: 0; min-width: 100%;
+dsp-merged-stages  | windows/wwwroot/dsp.js | const r = \[\{ key: 'eq', name: 'EQ' \}, \{ key: 'loud', name: T\('響度'\) \}, \{ key: 'space', name: T\('空間'\), icon: 'cf' \}, \{ key: 'out', name: T\('輸出'\), icon: 'vol' \}\];
+dsp-merged-of      | windows/wwwroot/dsp.js | const STAGE_OF = \{ preamp: 'eq', eq: 'eq', loud: 'loud', cf: 'space', ch: 'space', space: 'space', vol: 'out', lim: 'out', out: 'out' \};
+dsp-merged-parts   | windows/wwwroot/dsp.js | for \(const card of body\.querySelectorAll\(`\.dsp-card\[data-at~=\"\$\{key\}\"\]`\)\)
+dsp-title-module   | windows/wwwroot/dsp.js | if \(h2\) h2\.textContent = MikuExt\.dsp\.prodsp \? 'De-Asspy' : 'DSP';
+dsp-merged-module  | De-Asspy/web/prodsp.js | const send = \(\) => \{ if \(s && merged\(\)\) s\.on = anyTool\(\);
+dsp-merged-legacy  | De-Asspy/web/prodsp.js | if \(!s \|\| !merged\(\) \|\| s\.on \|\| !anyTool\(\)\) return false;
+dsp-bar-pinned     | windows/wwwroot/select.js | if \(!on && pinned\) return;
+dsp-bar-pin        | windows/wwwroot/core.js | if \(window\.BarPeek\) BarPeek\.pin\(id === 'dsp'\);
+dsp-bar-nohandle   | windows/wwwroot/app.css | :root\.drawer-dsp #bar-peek \{ opacity: 0 !important; pointer-events: none !important; \}
+poster-switch-pill | windows/wwwroot/themes/poster.css | :root\[data-theme=\"poster\"\] \.switch \{ border-radius: 12px;

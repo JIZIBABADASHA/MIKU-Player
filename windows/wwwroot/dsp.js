@@ -235,6 +235,8 @@ function typedPos(n, min, max, step, fmt) {
  * dragging touch just their own numbers and the curve. */
 /** MIKU's DSP settings as a new install has them (Models.cs DspConfig, main.js): a save keeps every one, so going back
  * to it also sets back what was still at its default then. */
+/* which small card a stage or a settings card belongs to (Dsp.stages) */
+const STAGE_OF = { preamp: 'eq', eq: 'eq', loud: 'loud', cf: 'space', ch: 'space', space: 'space', vol: 'out', lim: 'out', out: 'out' };
 const DSP_DEFAULTS = { enabled: false, eqOn: true, preampDb: 0, autoPreamp: true, bands: [], presetName: '', crossfeed: { on: false, fc: 700, feed: 6 },
   balance: 0, invert: false, mono: false, width: 100, swap: false, loudnessOn: false, loudness: 50, limiter: false, delayL: 0, delayR: 0 };
 
@@ -255,7 +257,7 @@ const Dsp = {
 
   /** The panel's version for modules: 2 = cards take { key, summary, idle }, active() may give { key, text }, ui.head;
    *  3 = a module may draw the EQ card's 進階 view (dspPanel eq(ui)) instead of its own EQ cards. */
-  v: 3,
+  v: 4,
   /** The cards unfolded (by key), kept between visits. */
   open: new Set((() => { try { return JSON.parse(localStorage.getItem('miku.dsp.open') || '[]'); } catch { return []; } })()),
   setOpen(key, on) {
@@ -385,30 +387,34 @@ const Dsp = {
     if (el) { el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 900); }
   },
 
-  /** The stages in the engine's order (Dsp.cs DspGraph.Process, a module's stage, the volume, the limiter): the small
-   * cards on top and the numbers on the cards. */
+  /** The small cards on top, in the engine's order (Dsp.cs DspGraph.Process, a module's stage, the volume, the limiter).
+   * What belongs together is one card (12-02: 「合併一些鏈路」, and no card called De-Asspy: 「把鏈路中的de-asspy這個名字拿掉」):
+   * EQ with its preamp; loudness; 空間: crossfeed, the channel tools and a module's spatial tools; 輸出: a module's
+   * dynamics, the volume with the clipping guard, the limiter. A click shows that card's effects, each with its switch. */
   stages() {
-    const r = [{ key: 'preamp', name: T('前級') }, { key: 'eq', name: 'EQ' }, { key: 'loud', name: T('響度') }, { key: 'cf', name: 'Crossfeed' }, { key: 'ch', name: T('聲道') }];
-    for (const id of Object.keys(MikuExt.dsp)) r.push({ key: 'mod:' + id, mod: id, name: id === 'prodsp' ? 'De-Asspy' : id, icon: 'mod' });
-    r.push({ key: 'vol', name: T('音量') }, { key: 'lim', name: T('限制器') });
+    const r = [{ key: 'eq', name: 'EQ' }, { key: 'loud', name: T('響度') }, { key: 'space', name: T('空間'), icon: 'cf' }, { key: 'out', name: T('輸出'), icon: 'vol' }];
     this.stepNo = {};
     r.forEach((x, i) => { x.no = i + 1; this.stepNo[x.key] = x.no; });
     return r;
   },
+  /** The small card of a step or of a settings card (a module says where its own go: `at`; else with the output). */
+  stageOf(key, at) { return STAGE_OF[key] || STAGE_OF[at] || (String(key || '').startsWith('mod:') ? 'space' : 'out'); },
   /** The processing order as small cards linked one to the next: every stage, its number, what it does now (lit) or
    * why not; a click opens its card. */
   chainStrip(chain, live) {
     const c = this.cfg, big = this.full, sel = big ? this.fullSel() : null;
     const strip = h('div', { class: 'dsp-chain' + (big ? ' big' : ''), role: 'list' });
-    const off = { eq: !c.eqOn, loud: !c.loudnessOn, cf: !(c.crossfeed && c.crossfeed.on), lim: !c.limiter };
     this.stages().forEach((x, i) => {
-      const mine = chain.filter(y => x.mod ? y.mod === x.mod : x.key === 'vol' ? y.vol : !y.mod && !y.vol && y.key === x.key);
-      const lack = x.key === 'vol' ? '' : this.lacks(x.mod ? 'stage' : x.key);
+      const mine = chain.filter(y => this.stageOf(y.vol ? 'vol' : y.key, y.at) === x.key);
+      // (空間 and 輸出 hold several effects: which of them the core does not play is said on their cards)
+      const one = x.key === 'eq' || x.key === 'loud', lack = one ? this.lacks(x.key) : '';
       const on = live && mine.length > 0;
-      const strip1 = t => t.replace(new RegExp('^(' + x.name + '|De-Asspy)[：:·\\s]*'), '');
+      const strip1 = t => t.replace(/^De-Asspy[：:·\s]*/, '').replace(x.key === 'eq' ? /^EQ[：:·\s]*/ : /^$/, '');
       const now = x.key === 'loud' ? `${Math.round(c.loudness ?? 50)}%` : mine.map(y => strip1(y.text)).filter(Boolean).join('、') || T('作用中');
-      const dark = !live || !!lack || !!off[x.key];   // switched off, the master off, or the core does not play it
-      const what = on ? now : !live ? T('關閉', 'off') : lack ? T('不支援') : off[x.key] ? T('關閉', 'off') : T('沒有改變');
+      // switched off (空間 / 輸出: nothing of theirs is on; a module's own switches: syncNodes), the master off, or the core does not play it
+      const offNow = { eq: !c.eqOn, loud: !c.loudnessOn, space: !mine.length && !(c.crossfeed && c.crossfeed.on), out: !mine.length && !c.limiter }[x.key];
+      const dark = !live || !!lack || !!offNow;
+      const what = on ? now : !live ? T('關閉', 'off') : lack ? T('不支援') : offNow ? T('關閉', 'off') : T('沒有改變');
       // a click: 放大 shows that stage's settings alone; the side panel goes to its card (a module: its group; the volume:
       // the clipping guard's card when it works)
       // (the side panel only switches: a click there opens 放大 on that stage, its settings; 12-01)
@@ -420,7 +426,7 @@ const Dsp = {
         h('span', { class: 'dsp-node-h' }, h('i', null, x.no), h('b', null, x.name)), h('small', null, what));
       // a double-click switches it (12-01: 「卡片點兩下可以開關」): on a card with a switch the single click waits a moment
       // to see that it is not the first of two (a key press: at once)
-      const hasSw = x.key !== 'vol' && x.key !== 'preamp' && x.key !== 'ch';
+      const hasSw = one;
       if (go) node.onclick = e => {
         clearTimeout(this.clickT);
         if (!hasSw || !e.detail) return go();
@@ -434,7 +440,7 @@ const Dsp = {
       // a small switch on the card, the same as its card's own (wired once the cards are drawn: syncNodes)
       if (hasSw) {
         const nsw = h('span', { class: 'switch dsp-node-sw', role: 'switch', title: T('開關') });
-        nsw.dataset.of = x.mod ? `.dsp-ext[data-ext="${x.mod}"] > .dsp-group-h .switch` : `.dsp-card[data-key="${x.key}"] > h3 .switch`;
+        nsw.dataset.of = `.dsp-card[data-key="${x.key}"] > h3 .switch`;
         nsw.dataset.key = x.key;
         node.append(nsw);
       }
@@ -449,29 +455,47 @@ const Dsp = {
   fullSel() {
     let k = null;
     try { k = localStorage.getItem('miku.dsp.stage'); } catch { }
+    if (k && !(this.stepNo || {})[k]) k = this.stageOf(k);   // (a stage remembered from before the cards were merged)
     return k && (this.stepNo || {})[k] ? k : 'eq';
   },
   setFullSel(key) {
-    try { localStorage.setItem('miku.dsp.stage', key); } catch { }
+    try { localStorage.setItem('miku.dsp.stage', (this.stepNo || {})[key] ? key : this.stageOf(key)); } catch { }
     this.render();
     const b = $('#dsp-body');
     if (b) b.scrollTop = 0;
   },
   /** 放大: each card's small switch shows its card's (or a module's) switch and flips it; the card lights up or dims once. */
   syncNodes(body) {
-    for (const nsw of body.querySelectorAll('.dsp-node-sw')) {
+    for (const nsw of body.querySelectorAll('.dsp-node-sw[data-of]')) {
       const t = body.querySelector(nsw.dataset.of);
       if (!t) { nsw.remove(); continue; }
       const on = t.classList.contains('on');
       nsw.classList.toggle('on', on);
       nsw.setAttribute('aria-checked', String(on));
-      // switched off (a module's switch too, which the order does not know of): dim, like the others that are off
-      const node = nsw.closest('.dsp-node');
-      if (!on && node && !node.classList.contains('on') && !node.classList.contains('dark')) {
+      nsw.onclick = e => { e.stopPropagation(); this.flipped = { key: nsw.dataset.key, on: !on }; t.click(); };
+    }
+    // 空間 and 輸出 hold several effects with a switch each (Crossfeed, 限制器, a module's tools). The side panel, which
+    // only switches (12-01: 「小視窗只能決定開關」), lists them on the card, a switch each; 放大 shows their cards.
+    for (const node of body.querySelectorAll('.dsp-chain .dsp-node')) {
+      const key = node.dataset.stage, parts = [];
+      for (const card of body.querySelectorAll(`.dsp-card[data-at~="${key}"]`)) {
+        const t = card.querySelector(':scope > h3 .switch');
+        if (t) parts.push({ name: card.dataset.name, t, on: t.classList.contains('on') });
+      }
+      if (node.querySelector('.dsp-node-sw[data-of]')) continue;
+      if (!this.full && parts.length) {
+        node.querySelector('.dsp-node-parts')?.remove();
+        node.append(h('span', { class: 'dsp-node-parts' }, ...parts.map(p => {
+          const nsw = h('span', { class: 'switch dsp-node-sw' + (p.on ? ' on' : ''), role: 'switch', 'aria-checked': String(p.on), title: p.name, 'data-part': p.name });
+          nsw.onclick = e => { e.stopPropagation(); this.flipped = { key, on: !p.on }; p.t.click(); };
+          return h('span', { class: 'dsp-node-part' }, h('span', null, p.name), nsw);
+        })));
+      }
+      // nothing of it on (a module's switches too, which the order does not know of): dim, like the others that are off
+      if (parts.length && !parts.some(p => p.on) && !node.classList.contains('on') && !node.classList.contains('dark')) {
         node.classList.replace('idle', 'dark');
         const sm = node.querySelector('small'); if (sm) sm.textContent = T('關閉', 'off');
       }
-      nsw.onclick = e => { e.stopPropagation(); this.flipped = { key: nsw.dataset.key, on: !on }; t.click(); };
     }
   },
   /** A module's group, shown (its stage has no card of MIKU's). */
@@ -482,29 +506,26 @@ const Dsp = {
   /** 放大: under the order only the picked stage's settings (MIKU's card, or a module's whole group); the small switches
    * wired to the cards' own. */
   stageView(body, sel) {
-    for (const g of body.querySelectorAll('.dsp-group')) {
-      const mod = g.dataset.ext;
-      const has = mod ? sel === 'mod:' + mod : !!g.querySelector(`:scope > .dsp-card[data-key="${this.selCard}"]`);
-      g.classList.toggle('has-sel', has);
-    }
-    const card = body.querySelector(`.dsp-miku > .dsp-card[data-key="${this.selCard}"]`);
-    if (card) card.classList.add('stage-sel');
+    // the cards of the picked small card (a module's among them, and its loose rows that say where they go)
+    for (const el of body.querySelectorAll('.dsp-card, .dsp-ext [data-at]')) el.classList.toggle('stage-sel', (el.dataset.at || '').split(' ').includes(sel));
+    for (const g of body.querySelectorAll('.dsp-group')) g.classList.toggle('has-sel', !!g.querySelector('.stage-sel'));
     this.columns(body);
     this.syncNodes(body);
   },
-  /** 放大: a module's cards in fixed columns, dealt in order (1 2 3 / 4 5 6), so a card that opens or closes moves only
-   * the ones under it, never from one column to another. Its head and loose rows stay across. */
+  /** 放大: the picked small card's cards (MIKU's, then a module's) in fixed columns, dealt in order (1 2 3 / 4 5 6), so a
+   * card that opens or closes moves only the ones under it, never from one column to another. The EQ's card stays
+   * across, above them; a module's loose rows stay under, in its group. */
   columns(body) {
     // from the window (the panel is the window less 10 px a side, its content up to 1480 px): no layout read mid-build
     const n = Math.max(1, Math.min(3, Math.floor((Math.min(window.innerWidth - 60, 1480) - 40) / 360)));
-    for (const g of body.querySelectorAll('.dsp-ext.dsp-group')) {
-      const cards = [...g.querySelectorAll(':scope > .dsp-card')].filter(c => c.dataset.key !== 'eq');
-      if (cards.length < 2) continue;
-      const cols = Array.from({ length: Math.min(n, cards.length) }, () => h('div', { class: 'dsp-col' }));
-      const box = h('div', { class: 'dsp-cols' }, ...cols);
-      cards[0].before(box);
-      cards.forEach((c, i) => cols[i % cols.length].append(c));
-    }
+    const cards = [...body.querySelectorAll('.dsp-group > .dsp-card.stage-sel')].filter(c => c.dataset.key !== 'eq');
+    if (cards.length < 2) return;
+    const cols = Array.from({ length: Math.min(n, cards.length) }, () => h('div', { class: 'dsp-col' }));
+    const box = h('div', { class: 'dsp-cols dsp-stage-cols' }, ...cols);
+    const first = cards[0].parentElement, eq = first.querySelector(':scope > .dsp-card.stage-sel[data-key="eq"]');
+    if (eq) first.after(box); else first.before(box);
+    cards.forEach((c, i) => cols[i % cols.length].append(c));
+    for (const g of body.querySelectorAll('.dsp-group')) g.classList.toggle('has-sel', !!g.querySelector('.stage-sel'));
   },
 
   /** The channel tools that change the sound now, by name. */
@@ -589,11 +610,13 @@ const Dsp = {
     setText(ml, T('總開關'));
     // (no lines of help under the head, 12-02: 「很多旁邊根本不用寫這些小字」: they are the tips of 總開關 and of the panel's title)
     ml.title = T('總開關關閉時，下面所有效果都不作用（各自的開關狀態會保留）。');
-    const h2 = $('#dsp .drawer-head h2'); if (h2) h2.title = T('拉條：拖曳不會跳位，靠近 0、中間或常用值會吸住；按住 Shift 微調，Alt 不吸附；雙擊回預設；點右邊的數值可直接輸入，− / ＋ 一次一格。');
+    const h2 = $('#dsp .drawer-head h2');
+    // (a module's name is the panel's, at its top left, not a card's in the order: 12-02 「de asspy放在最左上角」)
+    if (h2) h2.textContent = MikuExt.dsp.prodsp ? 'De-Asspy' : 'DSP';
+    if (h2) h2.title = T('拉條：拖曳不會跳位，靠近 0、中間或常用值會吸住；按住 Shift 微調，Alt 不吸附；雙擊回預設；點右邊的數值可直接輸入，− / ＋ 一次一格。');
     const chain = live ? this.chain() : [];
     if (this.full) this.stages();
     const selStage = this.full ? this.fullSel() : null;
-    this.selCard = selStage === 'vol' ? 'preamp' : selStage;
     const st = h('div', { class: 'dsp-status' + (live ? ' on' : '') });
     if (dop) st.append(h('b', null, T('DSP 不作用')), h('span', null, T('目前以 DoP 輸出原生 DSD，DSP 不會作用在這首曲目。')));
     else if (!cfg.enabled) st.append(h('b', null, T('DSP 已關閉')), h('span', null, T('聲音不經處理，原樣送出。')),
@@ -640,16 +663,18 @@ const Dsp = {
       const lack = this.lacks(inMod ? 'stage' : key);
       const state = swOn === false ? 'off' : !live ? 'paused' : lack ? 'unsup' : o.idle ? 'idle' : on ? 'on' : 'none';
       // 放大: the stage picked in the order shows open (and only it: stageView)
-      const isOpen = this.open.has(key) || (this.full && !inMod && key === this.selCard);
+      // (the preamp: with the EQ it guards, and with the output, where the clipping guard lowers the volume)
+      const at = key === 'preamp' ? 'eq out' : this.stageOf(key, o.at);
+      const isOpen = this.open.has(key) || (this.full && at.split(' ').includes(selStage));
       const badge = h('span', { class: 'dsp-badge' }, { off: T('關閉', 'off'), paused: T('總開關已關'), idle: T('沒有作用'), on: T('作用中'), none: T('沒有改變'), unsup: T('不支援') }[state]);
-      const no = !inMod && (this.stepNo || {})[key];
+      const no = null;   // (several cards to a small card now: the numbers are the small cards')
       const head = h('h3', null, no ? h('span', { class: 'dsp-no', 'aria-hidden': 'true' }, no) : null, title, badge, slotRow || null, h('span', { class: 'grow' }), h('span', { class: 'dsp-chev', 'aria-hidden': 'true' }), sw);
-      head.onclick = e => { if (!e.target.closest('.switch, button, a, select, input, label') && !(this.full && !inMod)) this.toggleOpen(key); };
+      head.onclick = e => { if (!e.target.closest('.switch, button, a, select, input, label') && !this.full) this.toggleOpen(key); };
       // turned on: unfolded, to set it
       // a card unfolded or folded just now, or switched on just now, plays it (once)
       const mv = this.moved && this.moved.key === key ? (this.moved.on ? ' unfold' : ' fold') : '';
       const el = h('section', { class: `dsp-card s-${state}` + (swOn === false || state === 'paused' || state === 'unsup' ? ' off' : '') + (isOpen ? ' open' : '') + mv + (this.lit === key ? ' lit' : ''),
-        'data-key': key }, head);
+        'data-key': key, 'data-at': at, 'data-name': o.name || (typeof title === 'string' ? title : title.textContent).split(/[：:]/)[0].trim() }, head);
       vi(el, ci++);
       // switched on: unfolded, to set it, and lit up once; switched off: folded away (capture: before the switch's own
       // handler draws the panel again)
@@ -845,7 +870,7 @@ const Dsp = {
     cfKids.push(this.slotBar('cf', () => ({ ...DSP_DEFAULTS.crossfeed, ...cf }), v => { cfg.crossfeed = { ...cfg.crossfeed, ...v }; if (v.on) cfg.enabled = true; }));
     const cfPreset = CROSSFEED_PRESETS.find(([, fc, feed]) => cf.fc === fc && cf.feed === feed);
     mikuCards.push(card(live && cf.on, 'Crossfeed', sw(!!cf.on, c => { c.crossfeed.on = !c.crossfeed.on; }), ...cfKids,
-      { key: 'cf', summary: (cfPreset ? cfPreset[0] + ' · ' : '') + `${cf.fc} Hz · −${(+cf.feed).toFixed(1)} dB` }));
+      { key: 'cf', name: 'Crossfeed', summary: (cfPreset ? cfPreset[0] + ' · ' : '') + `${cf.fc} Hz · −${(+cf.feed).toFixed(1)} dB` }));
 
     /* ── channels: balance, width, mono, swap, polarity, delay ── */
     const balTxt = v => Math.abs(v) < 0.005 ? T('置中') : (v < 0 ? T`左 ${Math.round(-v * 100)}` : T`右 ${Math.round(v * 100)}`);
@@ -877,7 +902,7 @@ const Dsp = {
     /* ── limiter ── */
     mikuCards.push(card(live && cfg.limiter, T('限制器'), sw(!!cfg.limiter, c => { c.limiter = !c.limiter; }),
       h('div', { class: 'dsp-hint', style: { marginTop: 0 } }, T('聲音快要超過最大音量時，柔和地壓下來，不會出現劈啪的爆音。平常聽不出差別。')),
-      { key: 'lim', summary: T('只在快要削波時才作用') }));
+      { key: 'lim', name: T('限制器'), summary: T('只在快要削波時才作用') }));
     const miku = group(T('MIKU 基本 DSP'), T('MIKU 內建的效果，從上到下就是處理順序。'), ...mikuCards);
     miku.classList.add('dsp-miku');
     body.append(miku);
@@ -894,11 +919,12 @@ const Dsp = {
         inMod = true;
         // slots(kind, get, apply, label?): a card's own 存檔 row (kept under mod:<id>:<kind>)
         const slots = (kind, get, apply, label) => this.slotBar(`mod:${id}:${kind}`, get, apply, label);
-        try { m.draw(box, { v: this.v, card, sw: msw, slide: mslide, head: ghead, live, slots, redraw: () => this.render() }); } catch (e) { console.error('[ext] dsp', id, e); }
+        try { m.draw(box, { v: this.v, card, sw: msw, slide: mslide, head: ghead, live, slots, redraw: () => this.render(),
+          // (Dsp.v 4) a line about the module as a whole (its delay): the tip of the panel's title, which carries its name
+          note: t => { if (h2 && t) h2.title = t + '\n' + h2.title; } }); } catch (e) { console.error('[ext] dsp', id, e); }
         inMod = false;
         // under its head: where it runs
         const hd = box.querySelector(':scope > .dsp-group-h');
-        if (hd && this.stepNo['mod:' + id]) hd.prepend(h('span', { class: 'dsp-no', 'aria-hidden': 'true' }, this.stepNo['mod:' + id]));
         if (hd) hd.after(h('div', { class: 'dsp-group-d' }, T('擴充的進階效果，在 MIKU 基本 DSP 之後、音量之前處理。')));
         body.append(box);
       }

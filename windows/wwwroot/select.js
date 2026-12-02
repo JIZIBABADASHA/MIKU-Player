@@ -170,7 +170,12 @@
     btn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15 6-6 6 6"/></svg>';
     document.body.append(btn);
     let placeT = 0;
+    // pinned: the DSP panel is shown (Drawer, core.js): the bar stays up whatever asks to put it away (the wheel, the
+    // Mac's swipe, a pull, a click on its blank part; 12-02: 「讓這個dsp介面顯示的時候下面那排永遠顯示」). held: it was sunk
+    // when the panel came, and goes back down when the panel closes.
+    let pinned = false, held = false;
     const setPeek = on => {
+      if (!on && pinned) return;
       root.classList.toggle('bar-peek', on);
       btn.title = on ? T('隱藏播放列') : T('顯示播放列');
       // bar sinking again: measure the controls once the page has slid back down
@@ -180,7 +185,9 @@
     };
     btn.onclick = () => setPeek(!root.classList.contains('bar-peek'));
     // core.js bindBar: a click on an empty part of the player bar while it floats over Now Playing sinks it again
-    window.BarPeek = { get on() { return root.classList.contains('bar-peek'); }, hide: () => setPeek(false) };
+    const raise = () => { if (pinned && np.classList.contains('on') && !root.classList.contains('bar-peek')) { held = true; setPeek(true); } };
+    window.BarPeek = { get on() { return root.classList.contains('bar-peek'); }, hide: () => setPeek(false),
+      pin(on) { pinned = !!on; if (pinned) raise(); else if (held) { held = false; if (np.classList.contains('on')) setPeek(false); } } };
     // Windows: the mouse wheel over Now Playing (not over the lyrics) raises the player bar on a turn up and sinks it
     // again on a turn down. Unlike the Mac swipe, turning further down never closes the page. One action per spin: a
     // touchpad's stream, or a fast run of notches, acts once until the wheel rests (or turns the other way).
@@ -246,14 +253,14 @@
       const isOn = np.classList.contains('on');
       if (isOn === init.wasOn) return; init.wasOn = isOn;
       clearTimeout(settleT);
-      if (isOn) settleT = setTimeout(() => { root.classList.add('np-settled'); update(); }, 1400);
+      if (isOn) { settleT = setTimeout(() => { root.classList.add('np-settled'); update(); }, 1400); raise(); }
       else {
         root.classList.remove('np-settled');
         // closing: keep the bar on top while it rises first, then the page slides down behind it
         root.classList.add('np-closing');
         clearTimeout(init.closeT); init.closeT = setTimeout(() => root.classList.remove('np-closing'), 750);
       }
-      if (!np.classList.contains('on')) { root.classList.remove('bar-peek'); btn.classList.remove('show'); btn.title = T('顯示播放列'); }
+      if (!np.classList.contains('on')) { held = false; root.classList.remove('bar-peek'); btn.classList.remove('show'); btn.title = T('顯示播放列'); }
     }).observe(np, { attributes: true, attributeFilter: ['class'] });
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();

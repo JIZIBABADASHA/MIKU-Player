@@ -49,7 +49,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
       if (m === 'ext.prodsp.get') return Promise.resolve({ settings: JSON.parse(JSON.stringify(ps)), ready: !window.__blocked, blocked: window.__blocked || null, status: [] });
       if (m === 'ext.prodsp.heads') return Promise.resolve({ heads: [] });
       if (m === 'ext.prodsp.preview') { window.__calls.push('preview:' + types(a.settings)); setTimeout(() => Dsp.render(), 20); return Promise.resolve({}); }   // like the host: the stage's change redraws the panel
-      if (m === 'ext.prodsp.set') { window.__calls.push('set:' + types(a.settings)); window.__bandsOn = a.settings.bandsOn; ps = a.settings; return Promise.resolve({ status: [] }); }
+      if (m === 'ext.prodsp.set') { window.__calls.push('set:' + types(a.settings)); window.__bandsOn = a.settings.bandsOn; ps = a.settings; window.__ps = JSON.parse(JSON.stringify(a.settings)); return Promise.resolve({ status: [] }); }
       return call(m, a);
     };
   }, mock);
@@ -208,7 +208,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
     window.__blocked = blocked;
     window.__deliver({ ev: 'state', d: { ...App.state, signal: { ...(App.state.signal || {}), mode } } });
   }, [blocked, mode]);
-  const deasspy = () => page.evaluate(() => ({ order: Dsp.chain().filter(x => /De-Asspy/.test(x.text)).length, why: /Web Audio/.test(document.querySelector('#dsp-body').textContent) }));
+  const deasspy = () => page.evaluate(() => ({ order: Dsp.chain().filter(x => x.mod === 'prodsp').length, why: /Web Audio/.test(document.querySelector('#dsp-body').textContent) }));
   await swap(null, 'WASAPI');   // the first state: what the page starts from
   await page.evaluate(() => { document.querySelector('.dsp-card[data-key="eq"] h3 .switch').click(); });   // EQ on again
   await page.waitForTimeout(300);
@@ -220,12 +220,12 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   const wOk = w0.order > 0 && !w0.why && w1.order === 0 && w1.why && w2.order > 0 && !w2.why;
   if (!wOk) bad++;
   console.log(`${wOk ? 'ok  ' : 'FAIL'} another backend (blocked=web): the order and the cards follow without a reload (${JSON.stringify([w0, w1, w2])})`);
-  // with another playback core that runs the stage (Daphne), De-Asspy's steps stay in the processing order and its small
-  // card is lit (user 12-02: 「為什麼deasspy明明開了」「還是要寫沒有改變」: the core's list has 'stage', not the module's own keys)
+  // with another playback core that runs the stage (Daphne), De-Asspy's steps stay in the processing order and their small
+  // card (空間, for the virtual speakers) is lit (user 12-02: 「為什麼deasspy明明開了」「還是要寫沒有改變」: the core's list has 'stage', not the module's own keys)
   const viaCore = await page.evaluate(async () => {
     const was = [App.settings.audioCore, App.cores];
     const m = MikuExt.dsp.prodsp, st = m.saveState(); m.loadState({ ...st, on: true, space: { ...st.space, on: true } });
-    const look = () => { Dsp.render(); const n = document.querySelector('.dsp-chain .dsp-node[data-stage="mod:prodsp"]'); return { steps: Dsp.chain().filter(x => x.mod === 'prodsp').map(x => x.text).join(), lit: !!n && n.classList.contains('on'), what: n ? n.querySelector('small').textContent : '' }; };
+    const look = () => { Dsp.render(); const n = document.querySelector('.dsp-chain .dsp-node[data-stage="space"]'); return { steps: Dsp.chain().filter(x => x.mod === 'prodsp').map(x => x.text).join(), lit: !!n && n.classList.contains('on'), what: n ? n.querySelector('small').textContent : '' }; };
     const own = look();
     App.cores = [{ id: 'daphne', name: 'Daphne', dsp: ['eq', 'preamp', 'loud', 'cf', 'ch', 'lim', 'stage'] }]; App.settings.audioCore = 'daphne';
     const other = look();
@@ -234,8 +234,44 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
     [App.settings.audioCore, App.cores] = was; m.loadState(st); Dsp.render();
     return { own, other, none };
   });
-  { const v = viaCore, ok = /虛擬喇叭/.test(v.own.steps) && v.own.lit && /虛擬喇叭/.test(v.other.steps) && v.other.lit && /虛擬喇叭/.test(v.other.what) && !v.none.steps && !v.none.lit;
+  { const v = viaCore, ok = /虛擬喇叭/.test(v.own.steps) && v.own.lit && /虛擬喇叭/.test(v.other.steps) && v.other.lit && /虛擬喇叭/.test(v.other.what) && !v.none.steps && !/虛擬喇叭/.test(v.none.what);
     if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} De-Asspy's steps in the order with MIKU's core and with one that runs the stage (not with one that does not): ${JSON.stringify(v)}`); }
+  // MIKU's merged order (Dsp.v 4; user 12-02: 「把鏈路中的de-asspy這個名字拿掉」「合併一些鏈路」「de asspy放在最左上角」): no
+  // small card and no group called De-Asspy; its name is the panel's title; its tools are on 空間 (virtual speakers,
+  // IR) and 輸出 (the compressor), each with its switch; the side panel lists those switches
+  const merged = await page.evaluate(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const shown = () => [...document.querySelectorAll('#dsp .dsp-card')].filter(c => c.offsetParent).map(c => c.dataset.key).sort().join();
+    const names = () => [...document.querySelectorAll('#dsp .dsp-chain .dsp-node b')].map(b => b.textContent).join();
+    const out = { title: document.querySelector('#dsp .drawer-head h2').textContent, names: names(), head: !!document.querySelector('#dsp .dsp-ext > .dsp-group-h'),
+      inOrder: Dsp.chain().some(x => /De-Asspy/.test(x.text)) };
+    Dsp.setFullSel('space'); await wait(200); out.space = shown();
+    Dsp.setFullSel('out'); await wait(200); out.out = shown(); out.auto = !!document.querySelector('#dsp .prodsp-auto')?.offsetParent;
+    Dsp.setFull(false); await wait(700);
+    out.parts = [...document.querySelectorAll('#dsp .dsp-chain .dsp-node')].map(n => n.dataset.stage + ':' + [...n.querySelectorAll('.dsp-node-part')].map(p => p.textContent).join('+')).join(' ');
+    Dsp.setFull(true, 'eq'); await wait(700);
+    return out;
+  });
+  { const m = merged, ok = m.title === 'De-Asspy' && m.names === 'EQ,響度,空間,輸出' && !m.head && !m.inOrder && m.space === 'cf,ch,prodsp.ir,prodsp.space' && m.out === 'lim,preamp,prodsp.comp' && m.auto
+      && m.parts === 'eq: loud: space:Crossfeed+IR 摺積+虛擬喇叭 out:限制器+多頻段壓縮';
+    if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} the merged order: De-Asspy is the panel's title, no card of that name; its tools on 空間 and 輸出, their switches in the side panel: ${JSON.stringify(m)}`); }
+  // …no master switch of its own there: the stage is on while any tool is. Settings left with the old master off and
+  // tools on keep sounding as they did (the tools are switched off); a tool switched on turns the stage on, off: off
+  const master = await page.evaluate(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const m = MikuExt.dsp.prodsp, st = m.saveState();
+    m.loadState({ ...st, on: false, linearPhase: false, bands: [], space: { ...st.space, on: true }, comp: { ...st.comp, on: true } });
+    Dsp.setFullSel('space'); await wait(300);
+    const sw = () => document.querySelector('#dsp .dsp-card[data-key="prodsp.space"] > h3 .switch');
+    const now = () => ({ on: window.__ps.on, space: window.__ps.space.on, comp: window.__ps.comp.on, sw: sw().classList.contains('on'), steps: Dsp.chain().filter(x => x.mod === 'prodsp').map(x => x.text).join() });
+    const legacy = now();
+    sw().click(); await wait(300); const on = now();
+    sw().click(); await wait(300); const off = now();
+    m.loadState(st); Dsp.setFullSel('eq'); await wait(300);
+    return { legacy, on, off };
+  });
+  { const m = master, ok = !m.legacy.on && !m.legacy.space && !m.legacy.comp && !m.legacy.sw && !m.legacy.steps && m.on.on && m.on.space && m.on.sw && /虛擬喇叭/.test(m.on.steps) && !m.off.on && !m.off.space && !m.off.steps;
+    if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} no master switch in the merged order: old master-off settings stay silent; a tool's switch turns the stage on and off: ${JSON.stringify(m)}`); }
   if (errs.length) { bad++; console.log('FAIL page errors:\n  ' + [...new Set(errs)].join('\n  ')); }
   await b.close();
   console.log(bad ? `FAIL ${bad}` : 'PASS');
