@@ -18,6 +18,9 @@ check-center    | windows/tools/ui-sweep/check.js   | center
 check-hit       | windows/tools/ui-sweep/check.js   | \bhit\b
 media-keys-M    | mac/app/main/main.js              | bindMediaKeys\(\);
 media-keys-M2   | mac/app/main/main.js              | globalShortcut: mediaKeyShield
+now-playing-M   | mac/app/main/main.js              | nowPlaying\.start\(\);
+now-playing-M2  | mac/build/make_pkg.py             | MIKU Now Playing\.app
+now-playing-M3  | mac/native/build.sh               | nowplaying\.mm
 media-keys-W    | windows/Host/MainForm.cs          | StartMediaHook\(hookVks\)
 media-keys-W2   | windows/Host/MainForm.cs          | HardwareMediaKeyHandling
 np-fit-settled  | windows/wwwroot/fit.js            | const settled = els =>

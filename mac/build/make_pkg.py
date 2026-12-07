@@ -58,6 +58,19 @@ def build_app(arch, a, version, work):
     native = os.path.join(a.native_dir, f'miku-audio-{arch}')
     if not os.path.isfile(native): sys.exit(f'missing native Core Audio engine: {native}; run mac/native/build.sh on a Mac')
     shutil.copyfile(native, os.path.join(bindir, 'miku-audio')); os.chmod(os.path.join(bindir, 'miku-audio'), 0o755)
+    # MIKU in macOS's Now Playing (mac/native/nowplaying.mm): a small background app of its own, so Control Center shows
+    # it by MIKU's name and icon (a plain tool shows as its file name)
+    np_bin = os.path.join(a.native_dir, f'miku-nowplaying-{arch}')
+    if not os.path.isfile(np_bin): sys.exit(f'missing Now Playing helper: {np_bin}; run mac/native/build.sh on a Mac')
+    np_app = os.path.join(app, 'Contents', 'Frameworks', 'MIKU Now Playing.app')
+    os.makedirs(os.path.join(np_app, 'Contents', 'MacOS')); os.makedirs(os.path.join(np_app, 'Contents', 'Resources'))
+    shutil.copyfile(np_bin, os.path.join(np_app, 'Contents', 'MacOS', 'MIKU')); os.chmod(os.path.join(np_app, 'Contents', 'MacOS', 'MIKU'), 0o755)
+    shutil.copyfile(os.path.join(HERE, 'MIKU.icns'), os.path.join(np_app, 'Contents', 'Resources', 'MIKU.icns'))
+    with open(os.path.join(np_app, 'Contents', 'Info.plist'), 'wb') as f:
+        plistlib.dump({'CFBundleExecutable': 'MIKU', 'CFBundleIdentifier': BUNDLE_ID + '.nowplaying', 'CFBundleName': 'MIKU',
+                       'CFBundleDisplayName': 'MIKU', 'CFBundlePackageType': 'APPL', 'CFBundleIconFile': 'MIKU.icns',
+                       'CFBundleShortVersionString': version, 'CFBundleVersion': version, 'LSMinimumSystemVersion': '12.0',
+                       'LSUIElement': True}, f)
     # extension modules packed for this architecture (--ext-dir/<arch>/<id>/: extension.js, web/, bin/), e.g. Daphne Mac
     ext_bins = []
     ext_src = os.path.join(a.ext_dir, arch) if a.ext_dir else None
@@ -89,10 +102,12 @@ def build_app(arch, a, version, work):
     if a.rcodesign:
         for tool in [os.path.join(bindir, t) for t in os.listdir(bindir)] + ext_bins:
             sh(a.rcodesign, 'sign', tool, stdout=subprocess.DEVNULL)
+        sh(a.rcodesign, 'sign', np_app, stdout=subprocess.DEVNULL)
         sh(a.rcodesign, 'sign', app, stdout=subprocess.DEVNULL)
     elif shutil.which('codesign'):
         for tool in [os.path.join(bindir, t) for t in os.listdir(bindir)] + ext_bins:
             sh('codesign', '--force', '--sign', '-', tool)
+        sh('codesign', '--force', '--sign', '-', np_app)
         sh('codesign', '--force', '--deep', '--sign', '-', app)
     return app
 

@@ -9,7 +9,12 @@ build() {   # <arch> <out> [sdk]
   xcrun ${3:+--sdk "$3"} clang++ -std=c++17 -O2 -Wall -Wextra -Werror -fobjc-arc -pthread \
     -arch "$1" -mmacosx-version-min=12.0 \
     -framework Foundation -framework CoreAudio \
-    audio.mm -o "$2"
+    audio.mm -o "$2" &&
+  # MIKU in macOS's Now Playing (nowplaying.mm), a separate small helper so the audio engine loads no AppKit
+  xcrun ${3:+--sdk "$3"} clang++ -std=c++17 -O2 -Wall -Wextra -Werror -fobjc-arc \
+    -arch "$1" -mmacosx-version-min=12.0 \
+    -framework Foundation -framework AppKit -framework MediaPlayer \
+    nowplaying.mm -o "$(dirname "$2")/miku-nowplaying-${2##*miku-audio-}"
 }
 DEV="$(xcode-select -p 2>/dev/null || true)"
 SDKS=()

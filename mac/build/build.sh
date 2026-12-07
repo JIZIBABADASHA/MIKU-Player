@@ -21,8 +21,8 @@ tar xzf "$FP" -C "$DL"
 EXTRA=(--fpcalc "$DL/chromaprint-fpcalc-1.5.1-macos-universal/fpcalc")
 if [ "$(uname)" = "Darwin" ]; then
   bash ../native/build.sh
-elif [ ! -f native/miku-audio-arm64 ] || [ ! -f native/miku-audio-x64 ]; then
-  echo "原生 Core Audio 元件需要在 Mac 編譯；請先提供 build/native/miku-audio-{arm64,x64}。" >&2
+elif [ ! -f native/miku-audio-arm64 ] || [ ! -f native/miku-audio-x64 ] || [ ! -f native/miku-nowplaying-arm64 ] || [ ! -f native/miku-nowplaying-x64 ]; then
+  echo "原生 Core Audio 元件需要在 Mac 編譯；請先提供 build/native/miku-{audio,nowplaying}-{arm64,x64}。" >&2
   exit 1
 fi
 if [ "$(uname)" != "Darwin" ]; then

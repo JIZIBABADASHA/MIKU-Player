@@ -328,14 +328,47 @@ function bindMediaKeys() {
 engine.on('media', m => onMediaKey(m));
 function onMediaKey(m) {
   if (liveActive()) {
-    if (m.action === 'nexttrack') ytClick('.next-button'); else if (m.action === 'previoustrack') ytClick('.previous-button'); else ytClick('.play-pause-button');
+    if (m.action === 'nexttrack') ytClick('.next-button'); else if (m.action === 'previoustrack') ytClick('.previous-button');
+    else if (m.action === 'seekto') return;
+    else if ((m.action === 'play' && ytPlaying) || (m.action === 'pause' && !ytPlaying)) return;
+    else ytClick('.play-pause-button');
     return;
   }
-  if (m.action === 'play' || m.action === 'pause') player.toggle();
+  // Now Playing's play / pause (a headset's buttons, the panel) say which they want: only a change of state toggles
+  if ((m.action === 'play' && engine.isPlaying && m.from === 'np') || (m.action === 'pause' && !engine.isPlaying && m.from === 'np')) return;
+  if (m.action === 'play' || m.action === 'pause' || m.action === 'toggle') player.toggle();
   else if (m.action === 'nexttrack') player.next();
   else if (m.action === 'previoustrack') player.previous();
   else if (m.action === 'stop') engine.pause();
   else if (m.action === 'seekto') player.seek(m.pos);
+}
+// MIKU in macOS's Now Playing (now-playing.js): the ⏯ ⏭ ⏮ keys, a Bluetooth headset's buttons and Control Center reach
+// MIKU from any app without the accessibility permission the keys above need
+const { NowPlaying } = require('./now-playing');
+const nowPlaying = new NowPlaying(m => onMediaKey({ ...m, from: 'np' }));
+function nowPlayingState() {
+  if (liveActive()) {
+    const parts = (ytMeta.by || '').split('•').map(s => s.trim()).filter(Boolean);
+    return { key: 'yt-live:' + (ytMeta.title || ''), title: ytMeta.title || 'YouTube Music', artist: parts[0] || '', album: parts[1] || '',
+      duration: ytMeta.d || 0, pos: ytMeta.t || 0, playing: !!ytPlaying };
+  }
+  const t = engine.track || player.current;
+  if (!t) return null;
+  const pos = engine.isLoaded ? engine.position : (engine.track == null ? (S.resumePosition || 0) : engine.position);
+  return { key: t.id, title: t.title || path.basename(t.path || ''), artist: t.artist || '', album: t.album || '', duration: t.duration || 0, pos: pos || 0, playing: engine.isPlaying };
+}
+let npArtAsked = null;
+function updateNowPlaying() {
+  const s = nowPlayingState();
+  nowPlaying.update(s);
+  if (!s) return;
+  if (s.key.startsWith('yt-live')) { nowPlaying.setArt(s.key, null); return; }
+  if (nowPlaying.artFor === s.key || npArtAsked === s.key || !nowPlaying.proc) return;
+  const key = npArtAsked = s.key;   // asked once per track, even when there is no cover
+  mediaAsync('/art/t/' + encodeURIComponent(key), new URLSearchParams('s=600')).then(r => {
+    const cur = nowPlayingState();
+    if (cur && cur.key === key) nowPlaying.setArt(key, r && r.data);
+  }).catch(() => { }).finally(() => { if (npArtAsked === key) npArtAsked = null; });
 }
 engine.on('devicechange', () => { post('devicesChanged', {}); checkOutputTargetSoon(); });
 // The device the cores play to may have become (or stopped being) the built-in speakers: exclusive mode is then
@@ -568,7 +601,7 @@ const pending = new Set();
 function postSoon(what) {
   if (pending.has(what)) return;
   pending.add(what);
-  setTimeout(() => { pending.delete(what); if (what === 'state') post('state', state()); else if (what === 'queue') post('queue', queueDto()); }, 30);
+  setTimeout(() => { pending.delete(what); if (what === 'state') { post('state', state()); updateNowPlaying(); } else if (what === 'queue') post('queue', queueDto()); }, 30);
 }
 let nativeVisible = null;
 function syncWindowVisibility() {
@@ -582,6 +615,7 @@ function syncWindowVisibility() {
 function stateTick() {
   // Some macOS window configurations omit hide/show events; reuse this tick to reconcile native visibility.
   syncWindowVisibility();
+  updateNowPlaying();
   const visible = ready && uiVisible && win && !win.isDestroyed() && win.isVisible() && !win.isMinimized();
   const connected = remote && remote.hasClients;
   if (visible || connected) post('state', state(), true);
@@ -1769,6 +1803,7 @@ app.on('before-quit', e => {
   updater.stop();
   try { volumeAttempt.stop(); sharePrompt.close(); } catch { }
   try { liveRelay && liveRelay.kill(); } catch { }
+  nowPlaying.stop();
   Promise.allSettled([lib.saveQueue, engine.dispose()]).finally(() => { exts.stopAll(); app.quit(); });
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
@@ -1782,6 +1817,7 @@ app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(['media', 'speaker-selection', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen'].includes(perm)));
   registerProtocols();
   bindMediaKeys();
+  nowPlaying.start();
   // granted in 系統設定 > 輔助使用 while MIKU runs: pick the keys up when the window comes back to the front
   app.on('browser-window-focus', bindMediaKeys);
   buildMenu();
