@@ -321,9 +321,11 @@ public sealed partial class RemoteServer : IDisposable
         string rel = Uri.UnescapeDataString(req.Path).TrimStart('/');
         if (rel == "") rel = "index.html";
         string file;
-        if (rel == "icon.png") file = Path.Combine(AppPaths.AppDir, "wwwroot", "icon.png");
+        // the desktop's search helpers (romaji, kanji readings, character forms) are shared with the phone
+        bool shared = rel is "icon.png" or "search-ja.js" or "search-dict.js" or "search-rank.js";
+        if (shared) file = Path.Combine(AppPaths.AppDir, "wwwroot", rel);
         else file = Path.GetFullPath(Path.Combine(_root, rel.Replace('/', Path.DirectorySeparatorChar)));
-        if (!file.StartsWith(Path.GetFullPath(_root), StringComparison.OrdinalIgnoreCase) && rel != "icon.png") { await Send(s, req, 403, "text/plain", Utf8("forbidden"), keep); return; }
+        if (!file.StartsWith(Path.GetFullPath(_root), StringComparison.OrdinalIgnoreCase) && !shared) { await Send(s, req, 403, "text/plain", Utf8("forbidden"), keep); return; }
         if (!File.Exists(file)) { await Send(s, req, 404, "text/plain", Utf8("not found"), keep); return; }
         string type = Path.GetExtension(file).ToLowerInvariant() switch
         {
@@ -335,7 +337,8 @@ public sealed partial class RemoteServer : IDisposable
             ".svg" => "image/svg+xml",
             _ => "application/octet-stream",
         };
-        await Send(s, req, 200, type, await File.ReadAllBytesAsync(file), keep, "Cache-Control: no-cache\r\n");
+        // the reading dictionary is large: the phone keeps it (the page asks for it with a version in the address)
+        await Send(s, req, 200, type, await File.ReadAllBytesAsync(file), keep, rel == "search-dict.js" ? "Cache-Control: max-age=2592000\r\n" : "Cache-Control: no-cache\r\n");
     }
 
     async Task RunEvents(NetworkStream s, CancellationToken ct)

@@ -1424,7 +1424,7 @@ async function handleRpc(m, a) {
 const RemoteAllowed = new Set(['state', 'queue', 'play', 'toggle', 'next', 'prev', 'seek', 'volume', 'shuffle', 'repeat',
   'queue.add', 'queue.remove', 'queue.move', 'queue.jump', 'queue.clear', 'track', 'lyrics', 'lyricsLive',
   // the phone's 播放清單 and 最近聆聽 are the desktop's own
-  'playlists.put', 'recent.add',
+  'playlists.put', 'recent.add', 'search.add', 'search.remove', 'search.clear',
   // another MIKU showing this Mac's library (遠端音樂庫): an album's cover is changed here
   'art.info', 'art.setUrl', 'art.setData', 'art.clear', 'art.confirm', 'art.reject', 'art.retry']);
 function remoteInfo() {
@@ -1436,7 +1436,7 @@ function remoteInfo() {
 async function remoteRpc(m, a) {
   switch (m) {
     case 'hello':
-      return { app: 'MIKU', version: app.getVersion(), state: state(), queue: queueDto(), favorites: S.favorites, playlists: S.playlists || [], recent: S.recent || [], revision: lib.revision, yt: !!yt, device: engine.deviceName() };
+      return { app: 'MIKU', version: app.getVersion(), state: state(), queue: queueDto(), favorites: S.favorites, playlists: S.playlists || [], recent: S.recent || [], searchHistory: S.searchHistory || [], revision: lib.revision, yt: !!yt, device: engine.deviceName() };
     case 'fav': setFav(a.id, a.on === true); saveSoon(); post('favs', S.favorites); return null;
     case 'yt.toggle': case 'yt.next': case 'yt.prev':
       if (!yt) throw new Error('YouTube Music 還沒開啟，請先在 Mac 上的 MIKU 打開一次 YouTube Music。');

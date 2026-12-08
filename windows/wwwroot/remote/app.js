@@ -29,30 +29,75 @@ const norm = s => String(s || '').normalize('NFKC').toLowerCase().replace(/[\s\p
 /** A search's words: each one must be found ("ryo supercell", "初音 39"). */
 const terms = q => String(q || '').split(/\s+/).map(norm).filter(Boolean);
 const hit = (s, ts) => ts.every(k => s.includes(k));
-/** What matches, best first: a field that is the word scores over one that starts with it, over one that holds it;
- *  fields: an item's [normalized text, weight] pairs (a song's title counts more than its artist or album). */
-function rank(items, q, fields, limit) {
-  const out = [];
-  for (let i = 0; i < items.length; i++) {
-    const it = items[i];
-    if (!hit(it.s, q)) continue;
-    const fs = fields(it);
-    let sc = 0;
-    for (const k of q) { let b = 0; for (const [f, w] of fs) { const v = (f === k ? 4 : f.startsWith(k) ? 3 : f.includes(k) ? 1 : 0) * w; if (v > b) b = v; } sc += b; }
-    out.push([sc, i, it]);
-  }
-  out.sort((a, b) => b[0] - a[0] || a[1] - b[1]);
-  return out.slice(0, limit).map(x => x[2]);
-}
-const trackFields = t => t._f || (t._f = [[norm(t.title), 3], [norm(t.artist), 2], [norm(t.album?.title), 1]]);
-const albumFields = a => a._f || (a._f = [[norm(a.title), 3], [norm(a.artist), 1]]);
-const artistFields = a => (a.keys || [a.s]).map(k => [k, 1]);
-/** The phone's own recent searches (kept when a result was tapped, as the desktop's SearchHist does). */
+/** Names in lower case (NFKC) as the desktop's core.js norm() makes them: what the shared search (search-rank.js) reads. */
+const dnorm = s => String(s || '').normalize('NFKC').toLowerCase();
+/** Recent searches: the desktop's own list (設定 keeps it), so both show the same ones. */
 const SearchHist = {
-  get() { try { const l = JSON.parse(store('searchHist') || '[]'); return Array.isArray(l) ? l : []; } catch { return []; } },
-  add(q) { q = String(q || '').trim(); if (!q) return; store('searchHist', JSON.stringify([q, ...this.get().filter(x => x !== q)].slice(0, 10))); },
-  clear() { store('searchHist', '[]'); },
+  get() { return App.searchHistory; },
+  add(q) {
+    q = String(q || '').trim(); if (!q) return;
+    App.searchHistory = [q, ...App.searchHistory.filter(x => x.toLowerCase() !== q.toLowerCase())].slice(0, 20);
+    Api.rpc('search.add', { q }).catch(() => { });
+  },
+  remove(q) { App.searchHistory = App.searchHistory.filter(x => x !== q); Api.rpc('search.remove', { q }).catch(() => { }); },
+  clear() { App.searchHistory = []; Api.rpc('search.clear').catch(() => { }); },
 };
+/** The desktop's search code (search-dict.js, search-ja.js, search-rank.js), loaded from MIKU the first time the search
+ *  page opens: the same matching (romaji, kanji readings, 繁 / 简 / 日 forms), ranking and marks as on the computer. */
+const SearchLib = {
+  p: null, ok: false,
+  load() {
+    return this.p ||= new Promise(res => {
+      // (the reading dictionary is kept by the phone for a month: its ?v= follows the desktop's index.html)
+      const files = ['/search-dict.js?v=1', '/search-ja.js?v=3', '/search-rank.js?v=1'];
+      const next = i => {
+        if (i === files.length) { this.ok = typeof searchMatches === 'function' && !!window.SearchJa; if (this.ok) this.warm(); return res(this.ok); }
+        const sc = document.createElement('script');
+        sc.src = files[i]; sc.onload = () => next(i + 1); sc.onerror = () => res(false);
+        document.head.append(sc);
+      };
+      next(0);
+    });
+  },
+  /** Romaji keys made in idle time, so the first romaji search doesn't wait (views.js searchWarm). */
+  warm() {
+    const names = [];
+    for (const t of Lib.tracks) names.push(t.title, t.artist, t.album && t.album.title);
+    let i = 0;
+    const idle = window.requestIdleCallback || (f => setTimeout(() => f({ timeRemaining: () => 8 }), 50));
+    const step = d => { while (i < names.length && d.timeRemaining() > 2) { const n = names[i++]; if (n && SearchJa.hasJa(n)) SearchJa.key(n); } if (i < names.length) idle(step); };
+    idle(step);
+  },
+  /** Album artists, and the artists only found on songs (views.js searchArtists). */
+  artists() {
+    if (this._a?.t === Lib.tracks) return this._a.list;
+    const extra = new Map();
+    for (const t of Lib.tracks) for (const name of splitNames(t.artist)) {
+      if (!name || name === 'Various Artists' || name === '未知演出者' || Lib.artistMap.has(name)) continue;
+      let ar = extra.get(name);
+      if (!ar) extra.set(name, ar = { name, albums: [], s: dnorm(name) });
+      if (t.album && !ar.albums.includes(t.album)) ar.albums.push(t.album);
+    }
+    const list = Lib.artists.concat([...extra.values()]);
+    this._a = { t: Lib.tracks, list };
+    return list;
+  },
+};
+/** "A ; B", "A、B" (not inside brackets) → each name, as core.js splitNames. */
+function splitNames(s) {
+  const out = [];
+  for (const x of String(s || '').split(';')) {
+    let depth = 0, from = 0;
+    for (let i = 0; i < x.length; i++) {
+      const c = x[i];
+      if ('(（[【「『'.includes(c)) depth++;
+      else if (')）]】」』'.includes(c)) depth = Math.max(0, depth - 1);
+      else if (!depth && (c === '、' || c === '，')) { out.push(x.slice(from, i).trim()); from = i + 1; }
+    }
+    out.push(x.slice(from).trim());
+  }
+  return [...new Set(out.filter(Boolean))];
+}
 const creditNames = s => {
   const out = new Set();
   for (const part of String(s || '').split(';')) {
@@ -181,10 +226,10 @@ const Lib = {
     }
     const artistMap = new Map();
     for (const al of albums) {
-      al.s = norm(al.title + ' ' + al.artist);
+      al.s = dnorm(al.title + ' ' + al.artist); al.f = norm(al.title + ' ' + al.artist);
       if (al.artist && al.artist !== 'Various Artists' && al.artist !== '未知演出者') {
         let ar = artistMap.get(al.artist);
-        if (!ar) artistMap.set(al.artist, ar = { name: al.artist, albums: [], s: norm(al.artist) });
+        if (!ar) artistMap.set(al.artist, ar = { name: al.artist, albums: [], s: dnorm(al.artist), f: norm(al.artist) });
         ar.albums.push(al);
       }
     }
@@ -201,7 +246,7 @@ const Lib = {
         artistMap.set(name, ar);
       }
     }
-    for (const t of tracks) t.s = norm(t.title + ' ' + t.artist + ' ' + (t.album ? t.album.title : ''));
+    for (const t of tracks) { t.s = dnorm(t.title + ' ' + t.artist + ' ' + (t.album ? t.album.title : '')); t.f = norm(t.title + ' ' + t.artist + ' ' + (t.album ? t.album.title : '')); }
     // 高解析度 as the desktop counts it (core.js qualityClass): DSD, or more than 16 bit / 48 kHz
     for (const al of albums) { const f = al.tracks[0]; al.hi = !!f && (f.codec === 'DSF' || f.codec === 'DFF' || f.bits > 16 || f.rate > 48000); }
     Object.assign(this, { albums, tracks, albumById, trackById, artistMap, sorted: {}, artists: [...new Set(artistMap.values())].sort((a, b) => collator.compare(a.name, b.name)) });
@@ -827,7 +872,7 @@ const Views = {
       grid.textContent = '';
       lz?.stop();
       const q = terms(v.q);
-      const list = q.length ? Lib.albumsBy(v.sort).filter(a => hit(a.s, q)) : Lib.albumsBy(v.sort);
+      const list = q.length ? Lib.albumsBy(v.sort).filter(a => hit(a.f, q)) : Lib.albumsBy(v.sort);
       if (!list.length) grid.append(h('div', { class: 'empty', style: { gridColumn: '1/-1' } }, q.length ? '找不到符合的專輯' : '沒有專輯'));
       lz = lazyList(grid, list, albumCard, 36);
     };
@@ -842,7 +887,7 @@ const Views = {
       list.textContent = '';
       lz?.stop();
       const q = terms(v.q);
-      const items = q.length ? Lib.artists.filter(a => hit(a.s, q)) : Lib.artists;
+      const items = q.length ? Lib.artists.filter(a => hit(a.f, q)) : Lib.artists;
       if (!items.length) list.append(h('div', { class: 'empty' }, '找不到符合的演出者'));
       lz = lazyList(list, items, ar => h('div', { class: 'row', role: 'button', onclick: () => Nav.push({ v: 'artist', name: ar.name }) },
         art('r', ar.name, 44, ar.name, 'sm round'), h('div', { class: 't' }, h('b', null, ar.name), h('small', null, `${ar.albums.length} 張專輯`))), 60);
@@ -859,7 +904,7 @@ const Views = {
       list.textContent = '';
       lz?.stop();
       const q = terms(v.q);
-      const items = q.length ? Lib.tracksBy(v.sort).filter(t => hit(t.s, q)) : Lib.tracksBy(v.sort);
+      const items = q.length ? Lib.tracksBy(v.sort).filter(t => hit(t.f, q)) : Lib.tracksBy(v.sort);
       if (!items.length) list.append(h('div', { class: 'empty' }, '找不到符合的曲目'));
       // tapping a song plays it and the following songs of this list (up to 500)
       lz = lazyList(list, items, (t, i) => trackRow(t, { onTap: () => play(items.slice(i, i + 500).map(x => x.id), 0) }), 60);
@@ -926,52 +971,48 @@ const Views = {
     v.title = '搜尋';
     const out = h('div');
     let bar, lastQ = null;
-    // tapping a result means this search was useful: keep it in the recent searches
+    // tapping a result means this search was useful: keep it in the recent searches (as the desktop does)
     out.addEventListener('click', e => { if (v.q && e.target.closest('.row:not(.hist), .card')) SearchHist.add(v.q); }, true);
     const draw = () => {
       out.textContent = '';
-      const q = terms(v.q);
-      const key = q.join(' ');
-      if (key !== lastQ && lastQ !== null) el.scrollTop = 0;
-      lastQ = key;
-      if (!q.length) {
+      const q = String(v.q || '').trim();
+      if (q !== lastQ && lastQ !== null) el.scrollTop = 0;
+      lastQ = q;
+      if (!q) {
         const hist = SearchHist.get();
-        if (!hist.length) { out.append(h('div', { class: 'empty' }, '輸入曲名、專輯或演出者，可用空白分開多個字')); return; }
+        if (!hist.length) { out.append(h('div', { class: 'empty' }, '輸入曲名、專輯或演出者，也可以打羅馬拼音（yoru ni kakeru）')); return; }
         out.append(h('div', { class: 'sec' }, h('h2', null, '最近搜尋'), h('button', { onclick: () => { SearchHist.clear(); draw(); } }, '清除')));
         hist.forEach(s => out.append(h('div', { class: 'row hist', role: 'button', onclick: () => bar.set(s) },
-          h('span', { class: 'hico', html: ico('search') }), h('div', { class: 't' }, h('b', null, s)))));
+          h('span', { class: 'hico', html: ico('search') }), h('div', { class: 't' }, h('b', null, s)),
+          h('button', { class: 'ib', 'aria-label': '移除', html: ico('x'), onclick: e => { e.stopPropagation(); SearchHist.remove(s); draw(); } }))));
         return;
       }
-      const ars = rank(Lib.artists, q, artistFields, 6);
-      const als = rank(Lib.albums, q, albumFields, 24);
-      const pls = App.playlists.filter(p => hit(norm(p.name), q)).slice(0, 6);
-      const trs = rank(Lib.tracks, q, trackFields, 100);
-      if (!ars.length && !als.length && !pls.length && !trs.length) { out.append(h('div', { class: 'empty' }, '沒有找到結果')); return; }
-      // songs first (what a search is most often for), unless the words are an artist's whole name;
-      // artists and albums are one short row each, so the songs stay on the first screen
-      const exactArtist = ars.length && artistFields(ars[0]).some(([f]) => f === q.join(''));
-      const artistRow = () => { if (ars.length) { out.append(h('div', { class: 'sec' }, h('h2', null, '演出者'))); out.append(h('div', { class: 'hscroll' }, ars.map(artistCard))); } };
-      if (exactArtist) artistRow();
-      if (trs.length) {
-        out.append(h('div', { class: 'sec' }, h('h2', null, '曲目'), trs.length > 4 ? h('small', { class: 'cnt' }, trs.length >= 100 ? '前 100 首' : `${trs.length} 首`) : null));
-        const ids = trs.map(t => t.id);
-        const list = h('div');
-        out.append(list);
-        const first = trs.slice(0, 5);
-        first.forEach((t, i) => list.append(trackRow(t, { onTap: () => play(ids, i) })));
-        if (trs.length > 5) {
-          const more = h('button', { class: 'showall', onclick: () => { more.remove(); trs.slice(5).forEach((t, k) => list.append(trackRow(t, { onTap: () => play(ids, k + 5) }))); App.markPlaying(); } }, `顯示全部 ${trs.length} 首`);
-          out.append(more);
-        }
+      if (!SearchLib.ok) {
+        out.append(h('div', { class: 'empty' }, '準備搜尋中…'));
+        SearchLib.load().then(ok => { if (ok && v.q && el.isConnected) draw(); else if (!ok) { out.textContent = ''; out.append(h('div', { class: 'empty' }, '無法載入搜尋，請更新電腦上的 MIKU')); } });
+        return;
       }
-      if (!exactArtist) artistRow();
+      // the desktop's search, word for word (views.js Views.search)
+      const terms = SearchJa.vfold(dnorm(q)).split(/\s+/).filter(Boolean);
+      const typed = q.normalize('NFKC').split(/\s+/).filter(Boolean);
+      const ars = searchMatches(SearchLib.artists(), terms, 10, SEARCH_FIELDS.artist, typed);
+      const als = searchMatches(Lib.albums, terms, 18, SEARCH_FIELDS.album, typed);
+      const trs = searchMatches(Lib.tracks, terms, 80, SEARCH_FIELDS.track, typed);
+      if (!ars.length && !als.length && !trs.length) { out.append(h('div', { class: 'empty' }, '沒有符合的結果')); return; }
+      if (ars.length) { out.append(h('div', { class: 'sec' }, h('h2', null, '演出者'))); out.append(h('div', { class: 'hscroll' }, ars.map(artistCard))); }
       if (als.length) { out.append(h('div', { class: 'sec' }, h('h2', null, '專輯'))); out.append(h('div', { class: 'hscroll' }, als.map(albumCard))); }
-      if (pls.length) { out.append(h('div', { class: 'sec' }, h('h2', null, '播放清單'))); pls.forEach(p => out.append(playlistRow(p))); }
+      if (trs.length) {
+        out.append(h('div', { class: 'sec' }, h('h2', null, '曲目'), h('small', { class: 'cnt' }, `${trs.length} 首`)));
+        const ids = trs.map(t => t.id);
+        trs.forEach((t, i) => out.append(trackRow(t, { onTap: () => play(ids, i) })));
+      }
+      searchHighlight(out, terms, '.card b, .card small, .row .t b, .row .t small');
       App.markPlaying();
     };
     bar = filterBar(v, '搜尋曲名、專輯、演出者', null, draw);
     bar.classList.add('stick');
     el.append(bar, out);
+    SearchLib.load();
     draw();
     const inp = bar.querySelector('input');
     if (!v.q) setTimeout(() => { if (document.activeElement !== inp) inp.focus({ preventScroll: true }); }, 60);
@@ -1568,7 +1609,7 @@ Local.init();
 /* ═════════════════════════════ app ═════════════════════════════ */
 const App = {
   state: {}, queue: { ids: [], index: -1 }, favs: new Set(), hello: null, posBase: 0, posAt: 0, online: true, booted: false,
-  playlists: [], recent: [], recentDirty: false, lastPlayed: null, raf: 0, slow: 0,
+  playlists: [], recent: [], searchHistory: [], recentDirty: false, lastPlayed: null, raf: 0, slow: 0,
 
   pos() {
     const s = this.state;
@@ -1586,6 +1627,7 @@ const App = {
     this.favs = new Set(hello.favorites || []);
     this.playlists = Array.isArray(hello.playlists) ? hello.playlists : [];
     this.recent = Array.isArray(hello.recent) ? hello.recent.slice() : [];
+    this.searchHistory = Array.isArray(hello.searchHistory) ? hello.searchHistory.slice() : [];
     this.queue = hello.queue;
     this.setState(hello.state);
     $('#app').hidden = false;
@@ -1612,6 +1654,7 @@ const App = {
       const rc = Array.isArray(hello.recent) ? hello.recent : this.recent;
       const rcChanged = rc[0] !== this.recent[0];
       this.playlists = pls; this.recent = rc.slice();
+      if (Array.isArray(hello.searchHistory)) this.searchHistory = hello.searchHistory.slice();
       if (Out.phone) { this.queue = Local.queueDto(); this.setState(Local.state()); }
       else { this.queue = hello.queue; this.setState(hello.state); }
       this.setOnline(true);

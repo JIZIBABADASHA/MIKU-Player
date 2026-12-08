@@ -183,11 +183,14 @@ class RemoteServer {
     // static files
     let rel = decodeURIComponent(p).replace(/^\/+/, '');
     if (!rel) rel = 'index.html';
-    const file = rel === 'icon.png' ? path.join(AppPaths.AppDir, 'wwwroot', 'icon.png') : path.resolve(this.root, rel);
-    if (rel !== 'icon.png' && !file.startsWith(path.resolve(this.root) + path.sep)) return this.send(req, res, 403, 'text/plain', 'forbidden');
+    // the desktop's search helpers (romaji, kanji readings, character forms) are shared with the phone
+    const shared = rel === 'icon.png' || rel === 'search-ja.js' || rel === 'search-dict.js' || rel === 'search-rank.js';
+    const file = shared ? path.join(AppPaths.AppDir, 'wwwroot', rel) : path.resolve(this.root, rel);
+    if (!shared && !file.startsWith(path.resolve(this.root) + path.sep)) return this.send(req, res, 403, 'text/plain', 'forbidden');
     let data;
     try { data = await fs.promises.readFile(file); } catch { return this.send(req, res, 404, 'text/plain', 'not found'); }
-    this.send(req, res, 200, Types[path.extname(file).toLowerCase()] || 'application/octet-stream', data, { 'Cache-Control': 'no-cache' });
+    // the reading dictionary is large: the phone keeps it (the page asks for it with a version in the address)
+    this.send(req, res, 200, Types[path.extname(file).toLowerCase()] || 'application/octet-stream', data, { 'Cache-Control': rel === 'search-dict.js' ? 'max-age=2592000' : 'no-cache' });
   }
 }
 

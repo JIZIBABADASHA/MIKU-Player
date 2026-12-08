@@ -291,7 +291,8 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
 /* the search page's box stays under the header while the results scroll */
 .bar.stick { position: sticky; top: 0; z-index: 5; background: var(--bg); padding-bottom: 10px; }
 .sec .cnt { color: var(--sub); font-size: 13px; }
-.showall { display: block; margin: 4px 16px 0; padding: 12px 0; width: calc(100% - 32px); border-radius: 10px; background: var(--surface2); color: var(--teal); font-size: 14px; font-weight: 600; }
 .row.hist { min-height: 48px; }
 .row.hist .hico { width: 44px; display: grid; place-items: center; color: var(--sub); flex: none; }
 .row.hist .hico .i { width: 18px; height: 18px; }
+/* what a search found, marked in the names (as the desktop's search does) */
+mark.hit { background: none; color: inherit; font-weight: 700; text-decoration: underline; text-decoration-color: var(--teal); text-decoration-thickness: 2px; text-underline-offset: 3px; }

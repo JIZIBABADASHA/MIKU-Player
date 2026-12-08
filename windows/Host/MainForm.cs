@@ -1120,7 +1120,7 @@ public sealed class MainForm : Form
         "state", "queue", "play", "toggle", "next", "prev", "seek", "volume", "shuffle", "repeat",
         "queue.add", "queue.remove", "queue.move", "queue.jump", "queue.clear", "track", "lyrics", "lyricsLive",
         // the phone's 播放清單 and 最近聆聽 are the desktop's own
-        "playlists.put", "recent.add",
+        "playlists.put", "recent.add", "search.add", "search.remove", "search.clear",
         // another MIKU showing this one's library (遠端音樂庫): an album's cover is changed here
         "art.info", "art.setUrl", "art.setData", "art.clear", "art.confirm", "art.reject", "art.retry",
     };
@@ -1171,7 +1171,7 @@ public sealed class MainForm : Form
                 {
                     app = "MIKU", version = Application.ProductVersion,
                     state = State(), queue = QueueDto(), favorites = _s.Favorites,
-                    playlists = _s.Playlists, recent = _s.Recent,
+                    playlists = _s.Playlists, recent = _s.Recent, searchHistory = _s.SearchHistory,
                     revision = _lib.Revision, yt = _yt?.CoreWebView2 != null,
                     device = _engine.Caps?.Name,
                 };
