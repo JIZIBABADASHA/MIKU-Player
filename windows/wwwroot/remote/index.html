@@ -15,7 +15,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <script>/* the desktop's theme, as last seen: drawn from the first frame (app.js follows MIKU's changes) */
 try { var t = JSON.parse(localStorage.getItem('miku.theme') || 'null'); if (t && t.id) { document.documentElement.dataset.theme = t.id; document.documentElement.dataset.mode = t.mode; } } catch (e) { }</script>
-<link rel="stylesheet" href="app.css?v=7">
+<link rel="stylesheet" href="app.css?v=8">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -35,6 +35,8 @@ try { var t = JSON.parse(localStorage.getItem('miku.theme') || 'null'); if (t &&
   <symbol id="i-repeat" viewBox="0 0 24 24"><path d="m17 1 4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="m7 23-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></symbol>
   <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.5s-8-4.7-8-10.6A4.4 4.4 0 0 1 12 7a4.4 4.4 0 0 1 8 2.9c0 5.9-8 10.6-8 10.6z"/></symbol>
+  <symbol id="i-heartf" viewBox="0 0 24 24"><path fill="currentColor" stroke="currentColor" d="M12 19.6s-7.6-4.5-7.6-10.1A4.2 4.2 0 0 1 12 7.1a4.2 4.2 0 0 1 7.6 2.4c0 5.6-7.6 10.1-7.6 10.1z"/></symbol>
+  <symbol id="i-trans" viewBox="0 0 24 24"><path d="M4 5h8M8 3v2M6 5c0 4 2.5 7 6 8M10 5c-.5 3.5-3 6.5-6 8"/><path d="m13 21 4-9 4 9M14.5 18h5"/></symbol>
   <symbol id="i-vol" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></symbol>
   <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="m17 9 5 6M22 9l-5 6"/></symbol>
   <symbol id="i-lyrics" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></symbol>
@@ -106,6 +108,7 @@ try { var t = JSON.parse(localStorage.getItem('miku.theme') || 'null'); if (t &&
   </div>
   <div class="npfoot">
     <button class="pill" id="npLyricsBtn"><svg class="i"><use href="#i-lyrics"/></svg>歌詞</button>
+    <button class="pill" id="npTransBtn" hidden aria-pressed="true"><svg class="i"><use href="#i-trans"/></svg>翻譯</button>
     <button class="pill" id="npQueueBtn"><svg class="i"><use href="#i-queue"/></svg>佇列</button>
   </div>
 </section>
@@ -129,6 +132,6 @@ try { var t = JSON.parse(localStorage.getItem('miku.theme') || 'null'); if (t &&
 </section>
 
 <div id="toasts"></div>
-<script src="app.js?v=10"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>

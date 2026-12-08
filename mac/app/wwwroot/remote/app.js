@@ -1099,7 +1099,7 @@ function dragSort(grip, row, list) {
 
 /* ═════════════════════════════ now playing ═════════════════════════════ */
 const NP = {
-  isOpen: false, handScroll: 0, lyricsOn: false, lyrics: null, lyricsFor: null, dragging: false, volDragging: false, artKey: null,
+  isOpen: false, handScroll: 0, showTrans: store('npTrans') !== '0', lyricsOn: false, lyrics: null, lyricsFor: null, dragging: false, volDragging: false, artKey: null,
   open() { this.isOpen = true; $('#np').classList.add('open'); $('#np').setAttribute('aria-hidden', 'false'); this.update(true); clearTimeout(App.slow); App.slow = 0; App.kick(); },
   close() { this.isOpen = false; $('#np').classList.remove('open'); $('#np').setAttribute('aria-hidden', 'true'); },
   cur() {
@@ -1178,6 +1178,7 @@ const NP = {
     this.lyricsOn = !this.lyricsOn;
     $('#npLyricsBtn').classList.toggle('on', this.lyricsOn);
     $('#npLyrics').hidden = !this.lyricsOn;
+    this.syncTrans();
     $('#npCover').style.visibility = this.lyricsOn ? 'hidden' : '';
     if (this.lyricsOn) this.loadLyrics();
   },
@@ -1202,6 +1203,33 @@ const NP = {
       box.append(p);
     });
     if (!r.synced) box.querySelectorAll('p').forEach(p => p.classList.add('on'));
+    this.syncTrans();
+  },
+  /** 翻譯 on / off, as the desktop's button (shown only when the lyrics have a translation). */
+  syncTrans() {
+    const has = this.lyricsOn && !!this.lyrics?.lines?.some(l => l.trans);
+    const b = $('#npTransBtn');
+    b.hidden = !has;
+    b.classList.toggle('on', this.showTrans);
+    b.setAttribute('aria-pressed', String(this.showTrans));
+    $('#npLyrics').classList.toggle('notr', !this.showTrans);
+  },
+  /** Double tap on the cover: in or out of the favourites, with the desktop's heart (pops, or breaks in two). */
+  heartPop(on) {
+    const cover = $('#npCover');
+    cover.querySelector('.np-heart')?.remove();
+    const heart = ico('heartf');
+    const el = h('div', { class: 'np-heart' + (on ? '' : ' off'), html: on ? heart : `<i class="l">${heart}</i><i class="r">${heart}</i>` });
+    cover.append(el);
+    setTimeout(() => el.remove(), 1600);
+    if (!on || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    cover.animate([{ scale: 1 }, { scale: .96, offset: .3 }, { scale: 1.03, offset: .7 }, { scale: 1 }], { duration: 350, easing: 'ease-out' });
+    // one soft ring from the cover's edge (transform and opacity only: light on a weak phone)
+    const ring = h('div', { class: 'np-ring' });
+    const r = cover.getBoundingClientRect();
+    Object.assign(ring.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+    $('#np').append(ring);
+    ring.animate([{ transform: 'scale(1)', opacity: .7 }, { transform: 'scale(2.6)', opacity: 0 }], { duration: 1100, easing: 'cubic-bezier(.2, .7, .3, 1)' }).finished.then(() => ring.remove(), () => ring.remove());
   },
   hiliteLyrics(pos) {
     const r = this.lyrics;
@@ -1227,6 +1255,25 @@ $('#npRepeat').onclick = () => call('repeat', { mode: { off: 'all', all: 'one', 
 $('#npFav').onclick = () => { const c = NP.cur(); if (c && !c.live) App.setFav(c.id, !App.favs.has(c.id)); };
 $('#npMore').onclick = () => { const c = NP.cur(); if (c?.t) Menu.track(c.t, Out.phone ? [{ label: '手機播放音質：' + Out.qualityLabel(), icon: 'speaker', run: () => Out.pickQuality() }] : []); };
 $('#npLyricsBtn').onclick = () => NP.toggleLyrics();
+$('#npTransBtn').onclick = () => { NP.showTrans = !NP.showTrans; store('npTrans', NP.showTrans ? '1' : '0'); NP.syncTrans(); };
+// a double tap on the cover (two taps within 320 ms, close together) toggles the favourite
+{
+  let last = 0, lx = 0, ly = 0;
+  $('#np .npbody').addEventListener('click', e => {
+    if (!e.target.closest('#npCover') || NP.lyricsOn) return;
+    const now = performance.now();
+    if (now - last < 320 && Math.abs(e.clientX - lx) < 40 && Math.abs(e.clientY - ly) < 40) {
+      last = 0;
+      const c = NP.cur();
+      if (!c || c.live) return;
+      const on = !App.favs.has(c.id);
+      App.setFav(c.id, on);
+      NP.heartPop(on);
+      return;
+    }
+    last = now; lx = e.clientX; ly = e.clientY;
+  });
+}
 $('#npLyrics').addEventListener('touchmove', () => { NP.handScroll = performance.now() + 4000; }, { passive: true });
 $('#npQueueBtn').onclick = () => { NP.close(); Nav.go('queue'); };
 {
