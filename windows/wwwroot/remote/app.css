@@ -72,7 +72,7 @@ input { font: inherit; color: inherit; }
 #mini b { font-size: 14.5px; font-weight: 600; }
 #mini small { color: var(--sub); font-size: 12.5px; }
 .mprog { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgba(255, 255, 255, .08); }
-.mprog i { display: block; height: 100%; width: 0; background: var(--teal); }
+.mprog i { display: block; height: 100%; width: 100%; background: var(--teal); transform: scaleX(0); transform-origin: 0 0; }
 
 /* ── artwork ── */
 .art { position: relative; background: linear-gradient(135deg, #252a35, #181b22); border-radius: 8px; overflow: hidden; flex: none; display: grid; place-items: center; }
@@ -103,6 +103,17 @@ select.sort { flex: none; max-width: 40%; height: 38px; border-radius: 10px; bor
 .hscroll { display: flex; gap: 12px; overflow-x: auto; padding: 10px 16px 6px; scroll-snap-type: x mandatory; scroll-padding: 0 16px; scrollbar-width: none; }
 .hscroll::-webkit-scrollbar { display: none; }
 .hscroll .card { width: 136px; flex: none; scroll-snap-align: start; }
+.hscroll .card.artist { width: 104px; text-align: center; }
+.card.artist .art { border-radius: 50%; }
+/* a playlist's picture: its first cover, or four in a square (as on the desktop) */
+.art.plart::before { content: none; }
+.art.plart.four { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; place-items: stretch; }
+.art.plart > .art { aspect-ratio: auto; box-shadow: none; border-radius: 0; }
+.art.plart.four > .art { width: auto; height: auto; }
+.art.plart > .art:only-child { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 0; }
+.art.plart > .i { width: 40%; height: 40%; color: var(--sub); }
+.art.plart .art::before { font-size: 11px; }
+.hero .art.plart { width: min(68vw, 300px); }
 .row { display: flex; align-items: center; gap: 12px; padding: 8px 4px 8px 16px; min-height: 60px; width: 100%; text-align: left; position: relative; }
 .row:active { background: rgba(255, 255, 255, .05); }
 .row .t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -137,10 +148,17 @@ select.sort { flex: none; max-width: 40%; height: 38px; border-radius: 10px; bor
 .btn.pri { background: var(--teal); color: #04201d; }
 .btn:active { filter: brightness(1.15); }
 .btn .i { width: 20px; height: 20px; }
+.btn[disabled] { opacity: .4; pointer-events: none; }
 
 /* ── home ── */
 /* where the music plays: the computer or this phone */
-.homeOut { padding: 12px 16px 0; }
+.homeOut, .segWrap { padding: 12px 16px 0; }
+/* 我的最愛 · 播放清單 · 最近聆聽: the desktop sidebar's entries that have no tab */
+.chips { display: flex; gap: 8px; padding: 12px 16px 0; overflow-x: auto; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chip { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 18px; background: var(--surface); font-size: 14px; color: var(--text); }
+.chip .i { width: 18px; height: 18px; color: var(--teal); }
+.chip:active { background: var(--surface2); }
 .seg { display: flex; padding: 3px; border-radius: 14px; background: var(--surface); }
 .seg button { flex: 1; height: 40px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-size: 14.5px; color: var(--sub); }
 .seg button .i { width: 19px; height: 19px; }
@@ -235,6 +253,12 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
 .sheetbox button:active { background: rgba(255, 255, 255, .06); }
 .sheetbox button.cancel { justify-content: center; color: var(--sub); border-top: 1px solid var(--line); }
 .sheetbox button.danger { color: #ff8a9a; }
+.sheetbox button small { margin-left: 6px; font-size: 13px; }
+.sheetbox .ask { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.sheetbox .ask b { font-size: 16px; }
+.sheetbox .ask .filter { flex: none; height: 44px; padding-left: 12px; background-image: none; }
+.sheetbox .ask .acts { padding: 0; }
+.sheetbox .ask .btn { width: auto; padding: 0; justify-content: center; }
 @keyframes up { from { transform: translateY(40px); opacity: 0; } }
 @keyframes fade { from { opacity: 0; } }
 

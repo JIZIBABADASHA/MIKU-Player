@@ -24,7 +24,11 @@ const fmtTime = s => {
   return (hh ? hh + ':' + String(m).padStart(2, '0') : m) + ':' + String(sec).padStart(2, '0');
 };
 const fmtLong = s => { const m = Math.round(s / 60); return m >= 60 ? `${Math.floor(m / 60)} 小時 ${m % 60} 分鐘` : `${m} 分鐘`; };
-const norm = s => String(s || '').normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
+// katakana folds to hiragana, so ミク finds みく (as the desktop's search does)
+const norm = s => String(s || '').normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '').replace(/[\u30a1-\u30f6]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
+/** A search's words: each one must be found ("ryo supercell", "初音 39"). */
+const terms = q => String(q || '').split(/\s+/).map(norm).filter(Boolean);
+const hit = (s, ts) => ts.every(k => s.includes(k));
 const creditNames = s => {
   const out = new Set();
   for (const part of String(s || '').split(';')) {
@@ -174,6 +178,8 @@ const Lib = {
       }
     }
     for (const t of tracks) t.s = norm(t.title + ' ' + t.artist + ' ' + (t.album ? t.album.title : ''));
+    // 高解析度 as the desktop counts it (core.js qualityClass): DSD, or more than 16 bit / 48 kHz
+    for (const al of albums) { const f = al.tracks[0]; al.hi = !!f && (f.codec === 'DSF' || f.codec === 'DFF' || f.bits > 16 || f.rate > 48000); }
     Object.assign(this, { albums, tracks, albumById, trackById, artistMap, sorted: {}, artists: [...new Set(artistMap.values())].sort((a, b) => collator.compare(a.name, b.name)) });
   },
   albumsBy(sort) {
@@ -289,6 +295,22 @@ const Menu = {
     $('#sheet').hidden = false;
   },
   close() { $('#sheet').hidden = true; },
+  /** A name box in the sheet (for a playlist); resolves to the name, or null when cancelled. */
+  ask(title, value = '') {
+    return new Promise(res => {
+      const box = $('#sheet .sheetbox');
+      box.textContent = '';
+      const inp = h('input', { class: 'filter askin', type: 'text', value, maxlength: '80', placeholder: '播放清單名稱', enterkeyhint: 'done', autocomplete: 'off', spellcheck: 'false' });
+      const ok = () => { const v = inp.value.trim(); if (!v) { inp.focus(); return; } done(v); };
+      const done = v => { $('#sheet .sheetbg').onclick = () => this.close(); this.close(); res(v); };
+      inp.addEventListener('keydown', e => { if (e.key === 'Enter') ok(); });
+      box.append(h('div', { class: 'ask' }, h('b', null, title), inp,
+        h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: () => done(null) }, '取消'), h('button', { class: 'btn pri', onclick: ok }, '確定'))));
+      $('#sheet .sheetbg').onclick = () => done(null);
+      $('#sheet').hidden = false;
+      setTimeout(() => { inp.focus(); inp.select(); }, 60);
+    });
+  },
   head(artEl, title, sub) { return h('div', { class: 'sh' }, artEl, h('div', { class: 't' }, h('b', null, title), h('small', null, sub || ''))); },
   track(t, extra = []) {
     const fav = App.favs.has(t.id);
@@ -298,6 +320,7 @@ const Menu = {
       { label: '加入播放佇列', icon: 'queue', run: async () => { await call('queue.add', { ids: [t.id], next: false }); toast('已加入佇列'); } },
       t.album && { label: '前往專輯', icon: 'album', run: () => { NP.close(); Nav.push({ v: 'album', id: t.albumId }); } },
       t.artist && { label: '前往演出者', icon: 'artist', run: () => { NP.close(); Nav.push({ v: 'artist', name: Lib.artistMap.has(t.album?.artist) ? t.album.artist : t.artist }); } },
+      { label: '加入播放清單…', icon: 'list', run: () => PL.pick([t.id]) },
       { label: fav ? '從我的最愛移除' : '加入我的最愛', icon: 'heart', run: () => App.setFav(t.id, !fav) },
     ]);
   },
@@ -308,11 +331,91 @@ const Menu = {
       { label: '隨機播放', icon: 'shuffle', run: () => play(ids, -1, true) },
       { label: '下一首播放', icon: 'next-up', run: async () => { await call('queue.add', { ids, next: true }); toast('已排在下一首'); } },
       { label: '加入播放佇列', icon: 'queue', run: async () => { await call('queue.add', { ids, next: false }); toast(`已加入 ${ids.length} 首`); } },
+      { label: '加入播放清單…', icon: 'list', run: () => PL.pick(ids) },
       al.artist && Lib.artistMap.has(al.artist) && { label: '前往演出者', icon: 'artist', run: () => Nav.push({ v: 'artist', name: al.artist }) },
     ]);
   },
 };
 $('#sheet .sheetbg').onclick = () => Menu.close();
+
+/* ═════════════════════════════ 播放清單 (the desktop's own playlists) ═════════════════════════════ */
+/** The same list the desktop keeps (playlists.js): every change sends all of them back (playlists.put) and MIKU tells
+ *  every page and phone ('playlists'). Songs of another computer's library (id with "~") are left out, as there. */
+const PL = {
+  get(id) { return App.playlists.find(p => p.id === id) || null; },
+  tracksOf(pl) { return (pl?.tracks || []).map(id => Lib.trackById.get(id)).filter(Boolean); },
+  async save() {
+    await call('playlists.put', { list: App.playlists });
+    Nav.rebuildAll(['playlists', 'playlist', 'home']);
+  },
+  async create(name, ids = []) {
+    const now = Date.now();
+    const pl = { id: 'pl' + now.toString(36) + Math.random().toString(36).slice(2, 6), name, tracks: [...new Set(ids)], created: now, updated: now };
+    App.playlists.push(pl);
+    await this.save();
+    return pl;
+  },
+  async add(pl, ids) {
+    const have = new Set(pl.tracks);
+    const fresh = [...new Set(ids)].filter(id => !have.has(id));
+    if (!fresh.length) { toast(`已經在「${pl.name}」裡了`); return; }
+    pl.tracks.push(...fresh); pl.updated = Date.now();
+    await this.save();
+    const skipped = ids.length - fresh.length;
+    toast(skipped > 0 ? `已加入 ${fresh.length} 首到「${pl.name}」（${skipped} 首已經在裡面）` : `已加入 ${fresh.length} 首到「${pl.name}」`);
+  },
+  /** 加入播放清單…: one of the playlists, or a new one with these songs. */
+  pick(ids) {
+    ids = ids.filter(id => !String(id).includes('~'));
+    if (!ids.length) { toast('遠端音樂庫的歌曲不能加入播放清單'); return; }
+    Menu.open(Menu.head(h('div', { class: 'art sm', html: ico('list') }), '加入播放清單', `${ids.length} 首`), [
+      { label: '新增播放清單…', icon: 'plus', run: async () => { const name = await Menu.ask('新增播放清單'); if (name) { const pl = await this.create(name, ids); toast(`已建立「${pl.name}」（${pl.tracks.length} 首）`); } } },
+      ...App.playlists.map(pl => ({ label: esc(pl.name) + ` <small class="muted">${this.tracksOf(pl).length} 首</small>`, icon: 'list', run: () => this.add(pl, ids) })),
+    ]);
+  },
+  menu(pl) {
+    const tracks = this.tracksOf(pl), ids = tracks.map(t => t.id);
+    Menu.open(Menu.head(this.mosaic(pl, 44, 'sm'), pl.name, `${tracks.length} 首`), [
+      tracks.length && { label: '播放', icon: 'play', run: () => play(ids, 0, false) },
+      tracks.length && { label: '隨機播放', icon: 'shuffle', run: () => play(ids, -1, true) },
+      tracks.length && { label: '加入播放佇列', icon: 'queue', run: async () => { await call('queue.add', { ids, next: false }); toast(`已加入 ${ids.length} 首`); } },
+      { label: '重新命名…', icon: 'list', run: async () => { const name = await Menu.ask('重新命名', pl.name); if (name && name !== pl.name) { pl.name = name; pl.updated = Date.now(); await this.save(); } } },
+      { label: '刪除播放清單', icon: 'trash', danger: true, run: () => Menu.open(Menu.head(this.mosaic(pl, 44, 'sm'), `刪除「${pl.name}」？`, '歌曲本身不會被刪除'), [
+        { label: '刪除', icon: 'trash', danger: true, run: async () => {
+          App.playlists = App.playlists.filter(p => p !== pl);
+          if (Nav.top.v === 'playlist' && Nav.top.id === pl.id) Nav.back();
+          await this.save();
+        } },
+      ]) },
+    ]);
+  },
+  /** Up to four covers of its first albums (as on the desktop). */
+  mosaic(pl, size, cls = '') {
+    const seen = new Set(), arts = [];
+    for (const t of this.tracksOf(pl)) {
+      const key = t.album?.loose ? 't' + t.id : 'a' + t.albumId;
+      if (seen.has(key)) continue;
+      seen.add(key); arts.push(t);
+      if (arts.length === 4) break;
+    }
+    const box = h('div', { class: 'art plart ' + cls });
+    if (!arts.length) { box.innerHTML = ico('list'); return box; }
+    const four = arts.length === 4;
+    for (const t of four ? arts : arts.slice(0, 1)) box.append(trackArt(t, four ? size / 2 : size));
+    box.classList.toggle('four', four);
+    return box;
+  },
+};
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function playlistRow(pl) {
+  const tracks = PL.tracksOf(pl);
+  const row = h('div', { class: 'row', role: 'button', onclick: () => Nav.push({ v: 'playlist', id: pl.id }) },
+    PL.mosaic(pl, 44, 'sm'),
+    h('div', { class: 't' }, h('b', null, pl.name), h('small', null, `${tracks.length} 首` + (tracks.length ? ' · ' + fmtLong(tracks.reduce((n, t) => n + (t.dur || 0), 0)) : ''))),
+    h('button', { class: 'ib', 'aria-label': '更多', html: ico('more'), onclick: e => { e.stopPropagation(); PL.menu(pl); } }));
+  onLong(row, () => PL.menu(pl));
+  return row;
+}
 
 /* ═════════════════════════════ navigation ═════════════════════════════ */
 const TabTitles = { home: 'MIKU', albums: '專輯', artists: '演出者', tracks: '曲目', queue: '播放佇列' };
@@ -382,6 +485,7 @@ const Nav = {
     }
     this.tab = tab;
     if (!this.top.el) this.build(this.top);
+    else if (tab === 'home' && App.recentDirty && this.top.v === 'home') this.rebuild(this.top);
     this.show();
   },
   /** how: 'slide' (iOS push) or 'fade' (used when an album cover flies into the new page). */
@@ -589,32 +693,86 @@ function filterBar(v, placeholder, sorts, onChange) {
   return bar;
 }
 
+/** The albums of the songs last played, newest first (an album once). */
+const recentAlbums = () => [...new Set(App.recent.map(id => Lib.trackById.get(id)?.album).filter(Boolean))];
+function artistCard(ar) {
+  return h('button', { class: 'card artist', onclick: () => Nav.push({ v: 'artist', name: ar.name }) },
+    art('r', ar.name, 112, ar.name, 'round'), h('b', null, ar.name), h('small', null, `${ar.albums.length} 張專輯`));
+}
+
 const Views = {
   home(el) {
     el.append(h('div', { class: 'homeOut' }), h('div', { class: 'homeNow' }), h('div', { class: 'homeYt' }));
     App.updateHome();
-    const recent = Lib.albumsBy('added').slice(0, 24);
-    if (recent.length) {
-      el.append(h('div', { class: 'sec' }, h('h2', null, '最近加入'), h('button', { onclick: () => { Nav.stacks.albums.forEach(e => Nav.destroy(e)); Nav.stacks.albums = [{ v: 'albums', sort: 'added' }]; Nav.go('albums'); } }, '全部')));
-      el.append(h('div', { class: 'hscroll' }, recent.map(albumCard)));
-    }
-    const favs = Lib.tracks.filter(t => App.favs.has(t.id));
-    if (favs.length) {
-      el.append(h('div', { class: 'sec' }, h('h2', null, '我的最愛'), h('button', { onclick: () => Nav.push({ v: 'favs' }) }, '全部')));
-      const list = h('div');
-      favs.slice(0, 6).forEach((t, i) => list.append(trackRow(t, { onTap: () => play(favs.map(x => x.id), i) })));
-      el.append(list);
-    }
-    if (!App.randomPick) {
-      const a = Lib.albums.slice();
-      for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
-      App.randomPick = a.slice(0, 18);
-    }
-    if (App.randomPick.length) {
-      el.append(h('div', { class: 'sec' }, h('h2', null, '隨機推薦'), h('button', { onclick: () => { App.randomPick = null; Nav.rebuild(Nav.top); } }, '換一批')));
-      el.append(h('div', { class: 'hscroll' }, App.randomPick.map(albumCard)));
-    }
-    if (!Lib.albums.length) el.append(h('div', { class: 'empty' }, 'MIKU 的曲庫是空的，請先在電腦上加入音樂資料夾。'));
+    App.recentDirty = false;
+    if (!Lib.albums.length) { el.append(h('div', { class: 'empty' }, 'MIKU 的曲庫是空的，請先在電腦上加入音樂資料夾。')); return; }
+    // the desktop's sidebar entries that have no tab here
+    el.append(h('div', { class: 'chips' },
+      h('button', { class: 'chip', html: ico('heart') + '我的最愛', onclick: () => Nav.push({ v: 'favs' }) }),
+      h('button', { class: 'chip', html: ico('list') + '播放清單', onclick: () => Nav.push({ v: 'playlists' }) }),
+      h('button', { class: 'chip', html: ico('repeat') + '最近聆聽', onclick: () => Nav.push({ v: 'recent' }) })));
+    // the same rails as the desktop's home (views.js Views.home)
+    const rail = (title, items, link, card = albumCard) => {
+      if (!items.length) return;
+      el.append(h('div', { class: 'sec' }, h('h2', null, title), link ? h('button', { onclick: link[1] }, link[0]) : null));
+      el.append(h('div', { class: 'hscroll' }, items.map(card)));
+    };
+    if (!App.shuffleSeed || App.shuffleSeed.length !== Lib.albums.length) App.shuffleSeed = shuffleArr(Lib.albums.slice());
+    const seed = App.shuffleSeed;
+    rail('最近聆聽', recentAlbums().slice(0, 24), ['全部', () => Nav.push({ v: 'recent' })]);
+    rail('最近加入', Lib.albumsBy('added').slice(0, 24), ['全部', () => { Nav.stacks.albums.forEach(e => Nav.destroy(e)); Nav.stacks.albums = [{ v: 'albums', sort: 'added' }]; Nav.go('albums'); }]);
+    rail('我的最愛', [...new Set([...App.favs].map(id => Lib.trackById.get(id)?.album).filter(Boolean))].slice(0, 24), ['全部', () => Nav.push({ v: 'favs' })]);
+    rail('高解析度', seed.filter(a => a.hi).slice(0, 24));
+    rail('隨機探索', seed.filter(a => !a.hi).slice(0, 24), ['換一批', () => { App.shuffleSeed = null; Nav.rebuild(Nav.top); }]);
+    if (!App.artistPick) App.artistPick = shuffleArr(Lib.artists.filter(a => a.albums.length > 1)).slice(0, 20);
+    rail('演出者', App.artistPick, ['全部', () => Nav.go('artists')], artistCard);
+  },
+
+  recent(el, v) {
+    v.title = '最近聆聽';
+    const list = App.recent.map(id => Lib.trackById.get(id)).filter(Boolean);
+    if (!list.length) { el.append(h('div', { class: 'empty' }, '播放過的曲目會出現在這裡。')); return; }
+    // 以曲目: every song played, newest first; 以專輯: the albums they come from (as on the desktop)
+    v.by ??= store('recentBy') || 'track';
+    const ids = list.map(t => t.id);
+    const segEl = h('div', { class: 'seg' }, ...[['track', '以曲目'], ['album', '以專輯']].map(([k, l]) =>
+      h('button', { class: v.by === k ? 'on' : '', onclick: () => { v.by = k; store('recentBy', k); Nav.rebuild(v); } }, l)));
+    el.append(h('div', { class: 'segWrap' }, segEl), h('div', { class: 'acts' },
+      h('button', { class: 'btn pri', html: ico('play', true) + '播放', onclick: () => play(ids, 0, false) }),
+      h('button', { class: 'btn', html: ico('shuffle') + '隨機', onclick: () => play(ids, -1, true) })));
+    if (v.by === 'album') { const grid = h('div', { class: 'grid' }); el.append(grid); lazyList(grid, recentAlbums(), albumCard, 36); return; }
+    const box = h('div');
+    el.append(box);
+    lazyList(box, list, (t, i) => trackRow(t, { onTap: () => play(ids, i) }));
+  },
+
+  playlists(el, v) {
+    v.title = '播放清單';
+    el.append(h('div', { class: 'acts' }, h('button', { class: 'btn', html: ico('plus') + '新增播放清單', onclick: async () => {
+      const name = await Menu.ask('新增播放清單');
+      if (name) { const pl = await PL.create(name); Nav.push({ v: 'playlist', id: pl.id }); }
+    } })));
+    if (!App.playlists.length) { el.append(h('div', { class: 'empty' }, '還沒有播放清單。可以在曲目或專輯的「⋯」選「加入播放清單…」。')); return; }
+    App.playlists.forEach(pl => el.append(playlistRow(pl)));
+  },
+
+  playlist(el, v) {
+    const pl = PL.get(v.id);
+    if (!pl) { v.title = '播放清單'; el.append(h('div', { class: 'empty' }, '找不到這個播放清單')); return; }
+    v.title = pl.name;
+    const tracks = PL.tracksOf(pl), ids = tracks.map(t => t.id);
+    el.append(h('div', { class: 'hero' }, PL.mosaic(pl, 300), h('h2', null, pl.name),
+      h('div', { class: 'meta' }, [`${tracks.length} 首`, tracks.length ? fmtLong(tracks.reduce((n, t) => n + (t.dur || 0), 0)) : null].filter(Boolean).join(' · '))));
+    el.append(h('div', { class: 'acts' },
+      h('button', { class: 'btn pri', html: ico('play', true) + '播放', disabled: !ids.length, onclick: () => play(ids, 0, false) }),
+      h('button', { class: 'btn', html: ico('shuffle') + '隨機', disabled: !ids.length, onclick: () => play(ids, -1, true) }),
+      h('button', { class: 'ib', html: ico('more'), onclick: () => PL.menu(pl) })));
+    if (!tracks.length) { el.append(h('div', { class: 'empty' }, '這個播放清單還是空的')); return; }
+    const box = h('div');
+    el.append(box);
+    lazyList(box, tracks, (t, i) => trackRow(t, { onTap: () => play(ids, i), menu: [
+      { label: '從播放清單移除', icon: 'trash', danger: true, run: async () => { const k = pl.tracks.indexOf(t.id); if (k < 0) return; pl.tracks.splice(k, 1); pl.updated = Date.now(); await PL.save(); } },
+    ] }));
   },
 
   albums(el, v) {
@@ -624,9 +782,9 @@ const Views = {
     const draw = () => {
       grid.textContent = '';
       lz?.stop();
-      const q = norm(v.q);
-      const list = q ? Lib.albumsBy(v.sort).filter(a => a.s.includes(q)) : Lib.albumsBy(v.sort);
-      if (!list.length) grid.append(h('div', { class: 'empty', style: { gridColumn: '1/-1' } }, q ? '找不到符合的專輯' : '沒有專輯'));
+      const q = terms(v.q);
+      const list = q.length ? Lib.albumsBy(v.sort).filter(a => hit(a.s, q)) : Lib.albumsBy(v.sort);
+      if (!list.length) grid.append(h('div', { class: 'empty', style: { gridColumn: '1/-1' } }, q.length ? '找不到符合的專輯' : '沒有專輯'));
       lz = lazyList(grid, list, albumCard, 36);
     };
     el.append(filterBar(v, `搜尋 ${Lib.albums.length} 張專輯`, [['added', '最近加入'], ['title', '名稱'], ['artist', '演出者'], ['year', '年份']], draw), grid);
@@ -639,8 +797,8 @@ const Views = {
     const draw = () => {
       list.textContent = '';
       lz?.stop();
-      const q = norm(v.q);
-      const items = q ? Lib.artists.filter(a => a.s.includes(q)) : Lib.artists;
+      const q = terms(v.q);
+      const items = q.length ? Lib.artists.filter(a => hit(a.s, q)) : Lib.artists;
       if (!items.length) list.append(h('div', { class: 'empty' }, '找不到符合的演出者'));
       lz = lazyList(list, items, ar => h('div', { class: 'row', role: 'button', onclick: () => Nav.push({ v: 'artist', name: ar.name }) },
         art('r', ar.name, 44, ar.name, 'sm round'), h('div', { class: 't' }, h('b', null, ar.name), h('small', null, `${ar.albums.length} 張專輯`))), 60);
@@ -656,8 +814,8 @@ const Views = {
     const draw = () => {
       list.textContent = '';
       lz?.stop();
-      const q = norm(v.q);
-      const items = q ? Lib.tracksBy(v.sort).filter(t => t.s.includes(q)) : Lib.tracksBy(v.sort);
+      const q = terms(v.q);
+      const items = q.length ? Lib.tracksBy(v.sort).filter(t => hit(t.s, q)) : Lib.tracksBy(v.sort);
       if (!items.length) list.append(h('div', { class: 'empty' }, '找不到符合的曲目'));
       // tapping a song plays it and the following songs of this list (up to 500)
       lz = lazyList(list, items, (t, i) => trackRow(t, { onTap: () => play(items.slice(i, i + 500).map(x => x.id), 0) }), 60);
@@ -725,18 +883,20 @@ const Views = {
     const out = h('div');
     const draw = () => {
       out.textContent = '';
-      const q = norm(v.q);
-      if (!q) { out.append(h('div', { class: 'empty' }, '輸入曲名、專輯或演出者')); return; }
-      const ars = Lib.artists.filter(a => a.s.includes(q)).slice(0, 6);
-      const als = Lib.albums.filter(a => a.s.includes(q)).slice(0, 24);
-      const trs = Lib.tracks.filter(t => t.s.includes(q)).slice(0, 100);
-      if (!ars.length && !als.length && !trs.length) { out.append(h('div', { class: 'empty' }, '沒有找到結果')); return; }
+      const q = terms(v.q);
+      if (!q.length) { out.append(h('div', { class: 'empty' }, '輸入曲名、專輯或演出者，可用空白分開多個字')); return; }
+      const ars = Lib.artists.filter(a => hit(a.s, q)).slice(0, 6);
+      const als = Lib.albums.filter(a => hit(a.s, q)).slice(0, 24);
+      const pls = App.playlists.filter(p => hit(norm(p.name), q)).slice(0, 6);
+      const trs = Lib.tracks.filter(t => hit(t.s, q)).slice(0, 100);
+      if (!ars.length && !als.length && !pls.length && !trs.length) { out.append(h('div', { class: 'empty' }, '沒有找到結果')); return; }
       if (ars.length) {
         out.append(h('div', { class: 'sec' }, h('h2', null, '演出者')));
         ars.forEach(ar => out.append(h('div', { class: 'row', role: 'button', onclick: () => Nav.push({ v: 'artist', name: ar.name }) },
           art('r', ar.name, 44, ar.name, 'sm round'), h('div', { class: 't' }, h('b', null, ar.name), h('small', null, `${ar.albums.length} 張專輯`)))));
       }
       if (als.length) { out.append(h('div', { class: 'sec' }, h('h2', null, '專輯'))); out.append(h('div', { class: 'hscroll' }, als.map(albumCard))); }
+      if (pls.length) { out.append(h('div', { class: 'sec' }, h('h2', null, '播放清單'))); pls.forEach(p => out.append(playlistRow(p))); }
       if (trs.length) {
         out.append(h('div', { class: 'sec' }, h('h2', null, '曲目')));
         const ids = trs.map(t => t.id);
@@ -831,8 +991,8 @@ function dragSort(grip, row, list) {
 
 /* ═════════════════════════════ now playing ═════════════════════════════ */
 const NP = {
-  isOpen: false, lyricsOn: false, lyrics: null, lyricsFor: null, dragging: false, volDragging: false, artKey: null,
-  open() { this.isOpen = true; $('#np').classList.add('open'); $('#np').setAttribute('aria-hidden', 'false'); this.update(true); },
+  isOpen: false, handScroll: 0, lyricsOn: false, lyrics: null, lyricsFor: null, dragging: false, volDragging: false, artKey: null,
+  open() { this.isOpen = true; $('#np').classList.add('open'); $('#np').setAttribute('aria-hidden', 'false'); this.update(true); clearTimeout(App.slow); App.slow = 0; App.kick(); },
   close() { this.isOpen = false; $('#np').classList.remove('open'); $('#np').setAttribute('aria-hidden', 'true'); },
   cur() {
     const s = App.state;
@@ -945,12 +1105,13 @@ const NP = {
     const box = $('#npLyrics');
     box.querySelectorAll('p.on').forEach(p => p.classList.remove('on'));
     const p = box.querySelector(`p[data-i="${i}"]`);
-    if (p) { p.classList.add('on'); box.scrollTo({ top: p.offsetTop - box.clientHeight * 0.4, behavior: 'smooth' }); }
+    // a few seconds after the listener scrolled the lyrics by hand, they follow the song again (as on the desktop)
+    if (p) { p.classList.add('on'); if (performance.now() > this.handScroll) box.scrollTo({ top: p.offsetTop - box.clientHeight * 0.4, behavior: 'smooth' }); }
   },
 };
 
 $('#npClose').onclick = () => NP.close();
-$('#npToggle').onclick = () => { App.state.playing = !App.state.playing; App.posBase = App.pos(); App.posAt = performance.now(); NP.update(); App.updateMini(); call('toggle'); };
+$('#npToggle').onclick = () => { App.state.playing = !App.state.playing; App.posBase = App.pos(); App.posAt = performance.now(); NP.update(); App.updateMini(); App.kick(); call('toggle'); };
 $('#npNext').onclick = () => call('next');
 $('#npPrev').onclick = () => call('prev');
 $('#npShuffle').onclick = () => call('shuffle', { on: !App.state.shuffle });
@@ -958,6 +1119,7 @@ $('#npRepeat').onclick = () => call('repeat', { mode: { off: 'all', all: 'one', 
 $('#npFav').onclick = () => { const c = NP.cur(); if (c && !c.live) App.setFav(c.id, !App.favs.has(c.id)); };
 $('#npMore').onclick = () => { const c = NP.cur(); if (c?.t) Menu.track(c.t, Out.phone ? [{ label: '手機播放音質：' + Out.qualityLabel(), icon: 'speaker', run: () => Out.pickQuality() }] : []); };
 $('#npLyricsBtn').onclick = () => NP.toggleLyrics();
+$('#npLyrics').addEventListener('touchmove', () => { NP.handScroll = performance.now() + 4000; }, { passive: true });
 $('#npQueueBtn').onclick = () => { NP.close(); Nav.go('queue'); };
 {
   const sk = $('#seek');
@@ -970,6 +1132,7 @@ $('#npQueueBtn').onclick = () => { NP.close(); Nav.go('queue'); };
     const pos = sk.value / 10;
     App.posBase = pos; App.posAt = performance.now();
     call('seek', { pos });
+    App.kick();
     setTimeout(() => NP.dragging = false, 400);
   });
   const vol = $('#vol');
@@ -1338,6 +1501,7 @@ Local.init();
 /* ═════════════════════════════ app ═════════════════════════════ */
 const App = {
   state: {}, queue: { ids: [], index: -1 }, favs: new Set(), hello: null, posBase: 0, posAt: 0, online: true, booted: false,
+  playlists: [], recent: [], recentDirty: false, lastPlayed: null, raf: 0, slow: 0,
 
   pos() {
     const s = this.state;
@@ -1353,18 +1517,21 @@ const App = {
     catch (e) { if (!e.unpaired) { this.setOnline(false); setTimeout(() => this.boot(), 3000); } return; }
     this.hello = hello;
     this.favs = new Set(hello.favorites || []);
+    this.playlists = Array.isArray(hello.playlists) ? hello.playlists : [];
+    this.recent = Array.isArray(hello.recent) ? hello.recent.slice() : [];
     this.queue = hello.queue;
     this.setState(hello.state);
     $('#app').hidden = false;
     $('#view').innerHTML = '<div class="page"><div class="empty">讀取曲庫中…</div></div>';
     try { await Lib.load(hello.revision); } catch (e) { if (!e.unpaired) toast('讀取曲庫失敗：' + e.message, true); }
     if (Out.phone) { this.queue = Local.queueDto(); this.state = {}; this.setState(Local.state()); }
+    else this.updateMini();   // the song playing now is known once the library is
     this.booted = true;
     this.setOnline(true);
     Events.start();
     $('#view').textContent = '';
     Nav.start();
-    requestAnimationFrame(t => this.frame(t));
+    this.kick();
   },
 
   async reconnect() {
@@ -1373,11 +1540,16 @@ const App = {
       const hello = await Api.rpc('hello');
       this.hello = hello;
       this.favs = new Set(hello.favorites || []);
+      const pls = Array.isArray(hello.playlists) ? hello.playlists : [];
+      const plChanged = JSON.stringify(pls) !== JSON.stringify(this.playlists);
+      const rc = Array.isArray(hello.recent) ? hello.recent : this.recent;
+      const rcChanged = rc[0] !== this.recent[0];
+      this.playlists = pls; this.recent = rc.slice();
       if (Out.phone) { this.queue = Local.queueDto(); this.setState(Local.state()); }
       else { this.queue = hello.queue; this.setState(hello.state); }
       this.setOnline(true);
       if (hello.revision !== Lib.rev) { await Lib.load(hello.revision); Nav.rebuildAll(['home', 'albums', 'artists', 'tracks', 'queue']); }
-      else Nav.rebuildAll(['queue']);
+      else Nav.rebuildAll(['queue', ...(plChanged ? ['playlists', 'playlist'] : []), ...(plChanged || rcChanged ? ['home', 'recent'] : [])]);
       if (!Events.es) Events.start();
     } catch (e) { if (!e.unpaired) setTimeout(() => this.reconnect(), 3000); }
   },
@@ -1396,6 +1568,12 @@ const App = {
     }
     else if (ev === 'error') toast(d.message, true);
     else if (ev === 'favs') { this.favs = new Set(d || []); NP.update(); }
+    else if (ev === 'playlists') {
+      const l = Array.isArray(d) ? d : [];
+      if (JSON.stringify(l) === JSON.stringify(this.playlists)) return;   // this phone's own change, already drawn
+      this.playlists = l;
+      Nav.rebuildAll(['playlists', 'playlist', 'home']);
+    }
     else if (ev === 'library') this.libraryChanged();
   },
 
@@ -1416,18 +1594,36 @@ const App = {
     const drift = Math.abs(this.pos() - (s.pos || 0));
     if (prev.trackId !== s.trackId || prev.playing !== s.playing || drift > 0.6 || !this.posAt) { this.posBase = s.pos || 0; this.posAt = performance.now(); }
     if (prev.trackId !== s.trackId || prev.playing !== s.playing) this.markPlaying();
+    if (s.playing && s.trackId && s.trackId !== this.lastPlayed && s.trackId !== 'yt-live' && Lib.trackById.has(s.trackId)) { this.lastPlayed = s.trackId; this.played(s.trackId); }
     this.updateMini();
+    this.kick();
     NP.update();
     if (prev.trackId !== s.trackId || prev.playing !== s.playing || (s.live && prev.live?.title !== s.live.title)) this.updateHome();
   },
 
+  /** 最近聆聽, kept here as MIKU keeps it; the phone's own player tells MIKU (the computer counts its own). */
+  played(id) {
+    this.recent = [id, ...this.recent.filter(x => x !== id)].slice(0, 200);
+    this.recentDirty = true;
+    if (Out.phone && !String(id).includes('~')) Api.rpc('recent.add', { id }).catch(() => { });
+  },
+
+  /** The progress bars move only while something plays: every frame with Now Playing open, 4× a second for the mini
+   *  player's thin line, and not at all while paused (light on weak phones and on the battery). */
+  kick() {
+    if (this.raf || this.slow) return;
+    this.raf = requestAnimationFrame(() => this.frame());
+  },
   frame() {
+    this.raf = 0; this.slow = 0;
     const s = this.state;
     const p = this.pos();
-    const pct = s.dur > 0 ? Math.min(100, p / s.dur * 100) : 0;
-    $('#mini .mprog i').style.width = pct + '%';
+    const f = s.dur > 0 ? Math.min(1, p / s.dur) : 0;
+    $('#mini .mprog i').style.transform = `scaleX(${f})`;
     NP.tick(p, s.dur || 0);
-    requestAnimationFrame(t => this.frame(t));
+    if (!s.playing || document.hidden) return;
+    if (NP.isOpen) this.raf = requestAnimationFrame(() => this.frame());
+    else this.slow = setTimeout(() => this.frame(), 250);
   },
 
   updateMini() {
@@ -1508,9 +1704,9 @@ const App = {
 };
 
 $('#mini').onclick = e => { if (!e.target.closest('button')) NP.open(); };
-$('#miniToggle').onclick = () => { App.state.playing = !App.state.playing; App.posBase = App.pos(); App.posAt = performance.now(); App.updateMini(); call('toggle'); };
+$('#miniToggle').onclick = () => { App.state.playing = !App.state.playing; App.posBase = App.pos(); App.posAt = performance.now(); App.updateMini(); App.kick(); call('toggle'); };
 $('#miniNext').onclick = () => call('next');
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') App.reconnect(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { App.reconnect(); App.kick(); } });
 window.addEventListener('pageshow', e => { if (e.persisted) App.reconnect(); });
 
 /* ═════════════════════════════ pairing ═════════════════════════════ */
