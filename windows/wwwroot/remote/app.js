@@ -1628,6 +1628,7 @@ const App = {
     this.playlists = Array.isArray(hello.playlists) ? hello.playlists : [];
     this.recent = Array.isArray(hello.recent) ? hello.recent.slice() : [];
     this.searchHistory = Array.isArray(hello.searchHistory) ? hello.searchHistory.slice() : [];
+    if (hello.theme) this.applyTheme(hello.theme);
     this.queue = hello.queue;
     this.setState(hello.state);
     $('#app').hidden = false;
@@ -1655,6 +1656,7 @@ const App = {
       const rcChanged = rc[0] !== this.recent[0];
       this.playlists = pls; this.recent = rc.slice();
       if (Array.isArray(hello.searchHistory)) this.searchHistory = hello.searchHistory.slice();
+      if (hello.theme) this.applyTheme(hello.theme);
       if (Out.phone) { this.queue = Local.queueDto(); this.setState(Local.state()); }
       else { this.queue = hello.queue; this.setState(hello.state); }
       this.setOnline(true);
@@ -1662,6 +1664,20 @@ const App = {
       else Nav.rebuildAll(['queue', ...(plChanged ? ['playlists', 'playlist'] : []), ...(plChanged || rcChanged ? ['home', 'recent'] : [])]);
       if (!Events.es) Events.start();
     } catch (e) { if (!e.unpaired) setTimeout(() => this.reconnect(), 3000); }
+  },
+
+  /** Dresses the page in the desktop's theme and day / night (as themes.js Theme.resolve reads a saved one). */
+  applyTheme(t) {
+    const Native = { miku: 'day', wood: 'night', glass: 'night', flat: 'day', flat2: 'day', neon: 'night', washi: 'day', vinyl: 'day', sakura: 'day', terminal: 'night', pop: 'day', poster: 'day', luka: 'night', gold: 'day' };
+    let id = t && t.id, mode = t && t.mode;
+    if (id === 'night') { id = 'miku'; mode ||= 'night'; }
+    if (!Native[id]) id = 'miku';
+    if (mode !== 'day' && mode !== 'night') mode = Native[id];
+    const root = document.documentElement;
+    if (root.dataset.theme !== id || root.dataset.mode !== mode) { root.dataset.theme = id; root.dataset.mode = mode; }
+    store('theme', JSON.stringify({ id, mode }));
+    const bg = getComputedStyle(root).getPropertyValue('--bg').trim();
+    if (bg) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg);
   },
 
   setOnline(on) {
@@ -1685,6 +1701,7 @@ const App = {
       Nav.rebuildAll(['playlists', 'playlist', 'home']);
     }
     else if (ev === 'library') this.libraryChanged();
+    else if (ev === 'theme') this.applyTheme(d);
   },
 
   libraryChanged: debounce(async function () {

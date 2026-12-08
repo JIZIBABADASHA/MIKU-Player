@@ -13,7 +13,9 @@
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="icon" href="icon.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="app.css?v=6">
+<script>/* the desktop's theme, as last seen: drawn from the first frame (app.js follows MIKU's changes) */
+try { var t = JSON.parse(localStorage.getItem('miku.theme') || 'null'); if (t && t.id) { document.documentElement.dataset.theme = t.id; document.documentElement.dataset.mode = t.mode; } } catch (e) { }</script>
+<link rel="stylesheet" href="app.css?v=7">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -127,6 +129,6 @@
 </section>
 
 <div id="toasts"></div>
-<script src="app.js?v=9"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>

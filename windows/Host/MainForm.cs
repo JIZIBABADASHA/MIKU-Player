@@ -1113,7 +1113,7 @@ public sealed class MainForm : Form
 
     RemoteServer _remote;
     int _remoteTick;
-    static readonly HashSet<string> RemoteEvents = new() { "state", "queue", "error", "library", "favs", "playlists" };
+    static readonly HashSet<string> RemoteEvents = new() { "state", "queue", "error", "library", "favs", "playlists", "theme" };
     // desktop RPCs a paired phone may call (nothing that opens dialogs, touches files or changes output settings)
     static readonly HashSet<string> RemoteAllowed = new()
     {
@@ -1135,6 +1135,9 @@ public sealed class MainForm : Form
         if (_s.RemoteEnabled) _remote.Start(Math.Clamp(_s.RemotePort, 1024, 65535));
         Post("remoteChanged", RemoteInfo());
     }
+
+    /// <summary>The desktop's theme and day / night, which the phone remote follows.</summary>
+    object RemoteTheme() => new { id = _s.Ui.GetValueOrDefault("theme"), mode = _s.Ui.GetValueOrDefault("themeMode") };
 
     object RemoteInfo() => new
     {
@@ -1171,7 +1174,7 @@ public sealed class MainForm : Form
                 {
                     app = "MIKU", version = Application.ProductVersion,
                     state = State(), queue = QueueDto(), favorites = _s.Favorites,
-                    playlists = _s.Playlists, recent = _s.Recent, searchHistory = _s.SearchHistory,
+                    playlists = _s.Playlists, recent = _s.Recent, searchHistory = _s.SearchHistory, theme = RemoteTheme(),
                     revision = _lib.Revision, yt = _yt?.CoreWebView2 != null,
                     device = _engine.Caps?.Name,
                 };
@@ -2344,6 +2347,7 @@ public sealed class MainForm : Form
             case "ui":
                 _s.Ui[S(a, "key")] = S(a, "value");
                 SaveSoon();
+                if (S(a, "key") is "theme" or "themeMode") Post("theme", RemoteTheme());   // the phone remote dresses the same
                 return null;
         }
         throw new InvalidOperationException("Unknown method " + m);

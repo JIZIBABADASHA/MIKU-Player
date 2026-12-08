@@ -579,7 +579,7 @@ function loadExtensions() {
 }
 
 // ───────────── messaging ─────────────
-const RemoteEvents = new Set(['state', 'queue', 'error', 'library', 'favs', 'playlists']);
+const RemoteEvents = new Set(['state', 'queue', 'error', 'library', 'favs', 'playlists', 'theme']);
 let lastTick = null, lastTickAt = 0;   // the last periodic state sent to the page
 function post(ev, d, tick = false) {
   if (remote && RemoteEvents.has(ev) && remote.hasClients && (!tick || Date.now() - remoteTickAt >= 600)) {
@@ -1415,7 +1415,10 @@ async function handleRpc(m, a) {
         if (fs.existsSync(p)) { await shell.openPath(p); break; }
       return null;
     }
-    case 'ui': S.ui[a.key] = a.value; saveSoon(); if (a.key === 'lang') buildMenu(); return null;
+    case 'ui':
+      S.ui[a.key] = a.value; saveSoon(); if (a.key === 'lang') buildMenu();
+      if (a.key === 'theme' || a.key === 'themeMode') post('theme', remoteTheme());   // the phone remote dresses the same
+      return null;
   }
   throw new Error('Unknown method ' + m);
 }
@@ -1427,6 +1430,8 @@ const RemoteAllowed = new Set(['state', 'queue', 'play', 'toggle', 'next', 'prev
   'playlists.put', 'recent.add', 'search.add', 'search.remove', 'search.clear',
   // another MIKU showing this Mac's library (遠端音樂庫): an album's cover is changed here
   'art.info', 'art.setUrl', 'art.setData', 'art.clear', 'art.confirm', 'art.reject', 'art.retry']);
+/** The desktop's theme and day / night, which the phone remote follows. */
+function remoteTheme() { return { id: (S.ui && S.ui.theme) || null, mode: (S.ui && S.ui.themeMode) || null }; }
 function remoteInfo() {
   return {
     enabled: S.remoteEnabled, port: S.remotePort, running: !!(remote && remote.running), error: remote ? remote.lastError : null,
@@ -1436,7 +1441,7 @@ function remoteInfo() {
 async function remoteRpc(m, a) {
   switch (m) {
     case 'hello':
-      return { app: 'MIKU', version: app.getVersion(), state: state(), queue: queueDto(), favorites: S.favorites, playlists: S.playlists || [], recent: S.recent || [], searchHistory: S.searchHistory || [], revision: lib.revision, yt: !!yt, device: engine.deviceName() };
+      return { app: 'MIKU', version: app.getVersion(), state: state(), queue: queueDto(), favorites: S.favorites, playlists: S.playlists || [], recent: S.recent || [], searchHistory: S.searchHistory || [], theme: remoteTheme(), revision: lib.revision, yt: !!yt, device: engine.deviceName() };
     case 'fav': setFav(a.id, a.on === true); saveSoon(); post('favs', S.favorites); return null;
     case 'yt.toggle': case 'yt.next': case 'yt.prev':
       if (!yt) throw new Error('YouTube Music 還沒開啟，請先在 Mac 上的 MIKU 打開一次 YouTube Music。');
