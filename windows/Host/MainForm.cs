@@ -463,6 +463,8 @@ public sealed class MainForm : Form
             foreach (var t in _remoteLib.GetAlbum(id)?.Tracks ?? new List<Track>()) Post("art", new { kind = "track", id = t.Id });
         };
         _art = new ArtworkService(_lib, _s);
+        // a remote album's picture as it is there, when its cover is cut here (on a worker thread: may wait on the network)
+        _art.RemoteSource = id => _remoteLib.Art("/art/a/" + Uri.EscapeDataString(id), 2000, raw: true).GetAwaiter().GetResult();
         ArtworkService.DropOldThumbs();
         _lyrics = new LyricsService(_s);
         _fp = new FingerprintService(_s);
@@ -1056,7 +1058,12 @@ public sealed class MainForm : Form
         }
         else if (path.StartsWith("/art/a/cd-")) data = _cd.CoverImage(size);
         // covers of the other computer's library come from there (kept on disk)
-        else if (!own && path.StartsWith("/art/a/") && RemoteAlbum(Uri.UnescapeDataString(path[7..]))) data = await _remoteLib.Art(path, size, raw);
+        else if (!own && path.StartsWith("/art/a/") && RemoteAlbum(Uri.UnescapeDataString(path[7..])))
+        {
+            string id = Uri.UnescapeDataString(path[7..]);
+            // a cover picked or cut on this computer only (設定 → 遠端音樂庫 → 封面與裁切 off)
+            data = !SyncArt && _art.HasLocalRemoteArt(id) ? await _art.AlbumAsync(id, size, raw) : await _remoteLib.Art(path, size, raw);
+        }
         else if (!own && path.StartsWith("/art/t/") && RemoteTrack(Uri.UnescapeDataString(path[7..]))) data = await _remoteLib.Art(path, size, raw);
         else if (!own && path.StartsWith("/art/r/") && _remoteLib.Active) data = await _remoteLib.Art(path, size) ?? await _art.ArtistAsync(Uri.UnescapeDataString(path[7..]), size);
         else if (path.StartsWith("/art/a/")) data = await _art.AlbumAsync(Uri.UnescapeDataString(path[7..]), size, raw);
@@ -1125,6 +1132,22 @@ public sealed class MainForm : Form
         // another MIKU showing this one's library (遠端音樂庫): an album's cover is changed here
         "art.info", "art.setUrl", "art.setData", "art.clear", "art.confirm", "art.reject", "art.retry", "art.frame",
     };
+
+    /// <summary>設定 → 遠端音樂庫: edits of the other computer's albums go back to it (ui prefs, on unless turned off).</summary>
+    bool SyncArt => !_s.Ui.TryGetValue("rlSyncArt", out var v) || v != "0";
+    bool SyncFav => !_s.Ui.TryGetValue("rlSyncFav", out var v) || v != "0";
+
+    /// <summary>art.info of a remote album while its cover is kept here: that computer's answer, with what was picked here.</summary>
+    async Task<object> LocalRemoteArtInfo(string id, JsonElement a)
+    {
+        bool ov = _art.SourceOf(id) == "override";
+        JsonElement host = default;
+        try { host = await _remoteLib.AlbumRpc("art.info", id, a); } catch { if (!ov) throw; }
+        string Str(string k) => host.ValueKind == JsonValueKind.Object && host.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        bool confirmed = host.ValueKind == JsonValueKind.Object && host.TryGetProperty("confirmed", out var c) && c.ValueKind == JsonValueKind.True;
+        string dims = ov && B(a, "dims") ? await Task.Run(() => _art.SourceDims(id)) : Str("dims");
+        return new { source = ov ? "override" : Str("source") ?? "none", confirmed = ov || confirmed, dims, frame = _art.Frame(id) };
+    }
 
     void StartRemote()
     {
@@ -1780,7 +1803,18 @@ public sealed class MainForm : Form
         if (m.StartsWith("ext.", StringComparison.Ordinal)) return m == "ext.list" ? _ext.List() : await _ext.Rpc(m, a);
         // a remote album's cover: shown and changed on the computer it is on
         if ((m is "art.info" or "art.setUrl" or "art.setData" or "art.clear" or "art.confirm" or "art.reject" or "art.retry" or "art.frame") && RemoteAlbum(S(a, "id")))
-            return await _remoteLib.AlbumRpc(m, S(a, "id"), a);
+        {
+            // 設定 → 遠端音樂庫 → 封面與裁切 off: a cover picked or cut here stays on this computer (handled below)
+            if (!SyncArt && m is "art.setUrl" or "art.setData" or "art.clear" or "art.frame") { }
+            else if (!SyncArt && m == "art.info") return await LocalRemoteArtInfo(S(a, "id"), a);
+            else return await _remoteLib.AlbumRpc(m, S(a, "id"), a);
+        }
+        if (m == "fav" && SyncFav && RemoteTrack(S(a, "id")))
+        {
+            // 設定 → 遠端音樂庫 → 我的最愛: also on the computer the song is on
+            string fid = S(a, "id");
+            _ = _remoteLib.AlbumRpc("fav", fid, a).ContinueWith(t => Log.Info("remote fav: " + t.Exception?.InnerException?.Message), TaskContinuationOptions.OnlyOnFaulted);
+        }
         switch (m)
         {
             case "ready":

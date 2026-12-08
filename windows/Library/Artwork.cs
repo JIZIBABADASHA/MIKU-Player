@@ -111,8 +111,8 @@ public sealed class ArtworkService
     IEnumerable<string> AlbumFiles(string albumId)
     {
         var a = _lib.GetAlbum(albumId);
-        if (a == null) yield break;
         yield return OverridePath(albumId);
+        if (a == null) yield break;   // (a remote album's cover made here: only a picture picked here counts)
         foreach (var t in a.Tracks.Where(t => t.HasPic).Take(3)) yield return t.Path;
         yield return a.ArtPath;
         yield return Path.Combine(AppPaths.OnlineArt, "a_" + albumId + ".jpg");
@@ -162,11 +162,25 @@ public sealed class ArtworkService
         catch (Exception ex) { Log.Error("Thumbs", ex); }
     }
 
+    /// <summary>
+    /// The picture of an album of the other computer's library (遠端音樂庫), as it is there (raw), for a cover picked or
+    /// cut on this computer only (設定 → 遠端音樂庫: 封面與裁切 not synced back). Set by the host; may block (network).
+    /// </summary>
+    public Func<string, byte[]> RemoteSource { get; set; }
+
+    /// <summary>A remote album whose cover is made here: a picture or a cut picked on this computer only.</summary>
+    public bool HasLocalRemoteArt(string albumId) => albumId != null && albumId.Contains('~') && (File.Exists(OverridePath(albumId)) || Frame(albumId) != null);
+
     byte[] AlbumSource(string albumId)
     {
         var a = _lib.GetAlbum(albumId);
-        if (a == null) return null;
         string ov = OverridePath(albumId);
+        if (a == null)
+        {
+            if (albumId == null || !albumId.Contains('~')) return null;
+            if (File.Exists(ov)) { try { return File.ReadAllBytes(ov); } catch { } }
+            return RemoteSource?.Invoke(albumId);
+        }
         if (File.Exists(ov)) { try { return File.ReadAllBytes(ov); } catch { } }
         // the picture in the files first: it is what gets updated when the tags are edited, while an old cover.jpg
         // next to them often stays behind
@@ -512,8 +526,8 @@ public sealed class ArtworkService
     public string SourceOf(string albumId)
     {
         var a = _lib.GetAlbum(albumId);
-        if (a == null) return "none";
         if (File.Exists(OverridePath(albumId))) return "override";
+        if (a == null) return "none";
         if (a.Tracks.Any(t => t.HasPic)) return "embedded";
         if (a.ArtPath != null) return "folder";
         if (File.Exists(Path.Combine(AppPaths.OnlineArt, "a_" + albumId + ".jpg"))) return "online";

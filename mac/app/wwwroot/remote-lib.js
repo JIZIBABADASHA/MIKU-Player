@@ -163,6 +163,11 @@ const RemoteLib = {
       sw(i.active, v => this.setActive(v))));
     box.append(field(T('播放音質'), T('原始檔音質最好，省流量適合手機網路。'),
       select([['orig', T('原始檔')], ['320', T('省流量 · 320 kbps')], ['192', T('更省 · 192 kbps')]], i.quality, async v => this.update(await Host.call('remoteLib.set', { quality: v })))));
+    // edits of that computer's albums made here: kept there too (on), or only on this computer (off)
+    const syncSw = (key, then) => sw(uiPref(key, '1') !== '0', v => { setUiPref(key, v ? '1' : '0'); then && then(); });
+    box.append(field(T('封面與裁切同步回那台電腦'), T('在這台更換封面、選正方形／全圖時，也存到歌曲所在的電腦。關閉時只在這台顯示。'),
+      syncSw('rlSyncArt', refreshRemoteArt)));
+    box.append(field(T('我的最愛同步回那台電腦'), T('在這台加入或移除最愛時，歌曲所在的電腦也跟著改。'), syncSw('rlSyncFav')));
     const noCache = +i.cacheGB === 0;
     box.append(field(T('暫存空間'), noCache ? T('聽完不留在這台電腦。')
         : T`聽過的歌先存著，再聽更快。目前使用 ${gb(i.cacheBytes)}。`,
@@ -251,3 +256,14 @@ document.addEventListener('DOMContentLoaded', () => {
   const go = () => (typeof App !== 'undefined' && App.settings ? RemoteLib.init() : setTimeout(go, 200));
   go();
 }, { once: true });
+
+/** 封面與裁切同步 switched: the remote albums' covers may now come from elsewhere (there / made here), so ask again. */
+function refreshRemoteArt() {
+  ArtVer.rl = (ArtVer.rl || 0) + 1;
+  document.querySelectorAll('[data-art^="a:"]').forEach(box => {
+    const id = box.dataset.art.slice(2);
+    if (isRemoteId(id)) fillArt(box, 'a', id, +box.dataset.size, box.dataset.label, { swap: true });
+  });
+  const t = App.track();
+  if (t && isRemoteId(t.albumId)) App.refreshNowArt('a', t.albumId);
+}

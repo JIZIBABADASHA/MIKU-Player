@@ -154,7 +154,8 @@ const ART_BOOT = Date.now().toString(36);
 function artUrl(kind, id, size, raw) {
   const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
   const s = Math.round(size * dpr);
-  const v = ArtVer[kind + id] || 0;
+  // (ArtVer.rl: 設定 → 遠端音樂庫 → 封面與裁切 switched, remote-lib.js refreshRemoteArt)
+  const v = (ArtVer[kind + id] || 0) + (ArtVer.rl && isRemoteId(id) ? 'r' + ArtVer.rl : '');
   return `${MEDIA}/art/${kind}/${encodeURIComponent(id)}?s=${s}&r=${ART_RULES}&v=${ART_BOOT}.${v}${raw ? '&raw=1' : ''}`;
 }
 /** Fills `box` with a placeholder and lazily fades the real image in on top. */

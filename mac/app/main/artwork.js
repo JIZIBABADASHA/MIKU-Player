@@ -162,6 +162,7 @@ function validImage(buf) {
   try { const img = nativeImage.createFromBuffer(buf); return !img.isEmpty() || /^RIFF....WEBP/s.test(buf.slice(0, 12).toString('latin1')); } catch { return false; }
 }
 
+const isRemote = id => typeof id === 'string' && id.includes('~');
 const exists = f => { try { fs.accessSync(f); return true; } catch { return false; } };
 const recentlyMissed = f => { try { return Date.now() - fs.statSync(f).mtimeMs < 5 * 864e5; } catch { return false; } };
 const cleanArtist = s => firstArtist(s).replace(/^[【\[(]+|[】\])]+$/g, '').trim();
@@ -246,6 +247,8 @@ class ArtworkService extends EventEmitter {
     const frame = raw ? null : this.frame(albumId);
     return this.cached('a_' + albumId + frameTag(frame), size, () => this.albumSource(albumId), () => this.albumFiles(albumId), frame);
   }
+  /** A remote album whose cover is made here: a picture or a cut picked on this computer only. */
+  hasLocalRemoteArt(albumId) { return isRemote(albumId) && (exists(this.overridePath(albumId)) || !!this.frame(albumId)); }
   /** The framing picked for an album's cover (settings artFrame), or null. */
   frame(albumId) {
     const f = this.s.artFrame && this.s.artFrame[albumId];
@@ -277,7 +280,7 @@ class ArtworkService extends EventEmitter {
    */
   albumFiles(albumId) {
     const a = this.lib.getAlbum(albumId);
-    if (!a) return [];
+    if (!a) return [this.overridePath(albumId)];   // (a remote album's cover made here)
     const files = [this.overridePath(albumId), ...a.tracks.filter(t => t.hasPic).slice(0, 3).map(t => t.path), a.artPath, this.online('a_' + albumId)];
     if (a.loose && a.tracks.length) files.push(this.online('t_' + a.tracks[0].id));
     return files;
@@ -297,8 +300,14 @@ class ArtworkService extends EventEmitter {
 
   async albumSource(albumId) {
     const a = this.lib.getAlbum(albumId);
-    if (!a) return null;
     const ov = this.overridePath(albumId);
+    if (!a) {
+      // an album of the other computer's library whose cover is made here (設定 → 遠端音樂庫: 封面與裁切 kept here):
+      // the picture picked here, else the one there (raw)
+      if (!isRemote(albumId)) return null;
+      { const image = await readIfPresent(ov); if (image) return image; }
+      return this.remoteSource ? this.remoteSource(albumId) : null;
+    }
     { const image = await readIfPresent(ov); if (image) return image; }
     // the picture in the files first: it is what the tag editor updates, while an old cover.jpg often stays behind
     for (const t of a.tracks.filter(t => t.hasPic).slice(0, 3)) { const b = await ff.picture(t.path); if (b && b.length > 100) return b; }
@@ -448,8 +457,8 @@ class ArtworkService extends EventEmitter {
   // ───────────── manual choice ─────────────
   sourceOf(id) {
     const a = this.lib.getAlbum(id);
-    if (!a) return 'none';
     if (exists(this.overridePath(id))) return 'override';
+    if (!a) return 'none';
     if (a.tracks.some(t => t.hasPic)) return 'embedded';
     if (a.artPath) return 'folder';
     if (exists(this.online('a_' + id))) return 'online';

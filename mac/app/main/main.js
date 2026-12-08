@@ -98,6 +98,8 @@ const cd = new CdService(S, resize);
 player.cd = cd;
 // 遠端音樂庫 (remote-library.js): the library of MIKU on the Windows PC, listed here and played by this Mac's engine
 const remoteLib = new RemoteLibrary(S);
+// a remote album's picture as it is there, when its cover is cut on this Mac (artwork.js albumSource)
+art.remoteSource = id => remoteLib.art('/art/a/' + encodeURIComponent(id), 2000, true);
 player.remote = remoteLib;
 // a module's playback core (Daphne) reads files only: songs of the other computer are copied here before they play
 remoteLib.canStream = () => engine.coreId === 'miku' && engine.wantedCore === 'miku';
@@ -981,6 +983,9 @@ async function mediaAsync(p, query, own = false) {
   if (p === '/library.json') { data = remoteLib.active && !own ? remoteLib.json() : lib.exportJson(); type = 'application/json; charset=utf-8'; cache = 'no-store'; }
   else if (p.startsWith('/art/a/cd-')) data = cd.coverImage(size);
   // covers of the Windows PC's library come from there (kept on disk)
+  // (a cover picked or cut on this Mac only: 設定 → 遠端音樂庫 → 封面與裁切 off)
+  else if (!own && p.startsWith('/art/a/') && !syncArt() && art.hasLocalRemoteArt(decodeURIComponent(p.slice(7))) && remoteLib.getAlbum(decodeURIComponent(p.slice(7))))
+    data = await art.albumAsync(decodeURIComponent(p.slice(7)), size, raw);
   else if (!own && (p.startsWith('/art/a/') && remoteLib.getAlbum(decodeURIComponent(p.slice(7))) && !lib.albums.has(decodeURIComponent(p.slice(7))))
     || (!own && p.startsWith('/art/t/') && remoteLib.getTrack(decodeURIComponent(p.slice(7))) && !lib.byId.has(decodeURIComponent(p.slice(7))))) data = await remoteLib.art(p, size, raw);
   else if (!own && p.startsWith('/art/r/') && remoteLib.active) data = await remoteLib.art(p, size) || await art.artistAsync(decodeURIComponent(p.slice(7)), size);
@@ -1044,11 +1049,32 @@ async function applySettings(patch) {
 const L = (a, n) => Array.isArray(a[n]) ? a[n].filter(x => typeof x === 'string') : [];
 const N = (a, n, d = 0) => typeof a[n] === 'number' ? a[n] : d;
 
+/** 設定 → 遠端音樂庫: edits of the other computer's albums go back to it (ui prefs, on unless turned off). */
+const syncArt = () => !S.ui || S.ui.rlSyncArt !== '0';
+const syncFav = () => !S.ui || S.ui.rlSyncFav !== '0';
+/** art.info of a remote album while its cover is kept here: that computer's answer, with what was picked here. */
+async function localRemoteArtInfo(id, a) {
+  const ov = art.sourceOf(id) === 'override';
+  let host = null;
+  try { host = await remoteLib.albumRpc('art.info', id, a); } catch (e) { if (!ov) throw e; }
+  return {
+    source: ov ? 'override' : (host && host.source) || 'none', confirmed: ov || !!(host && host.confirmed),
+    dims: ov && a.dims === true ? await art.sourceDims(id) : host && host.dims || null, frame: art.frame(id),
+  };
+}
+
 async function handleRpc(m, a) {
   if (m.startsWith('ext.')) return m === 'ext.list' ? exts.list() : exts.rpc(m, a);
   // a remote album's cover: shown and changed on the computer it is on
-  if (['art.info', 'art.setUrl', 'art.setData', 'art.clear', 'art.confirm', 'art.reject', 'art.retry', 'art.frame'].includes(m) && a && a.id && remoteLib.getAlbum(a.id) && !lib.albums.has(a.id))
-    return remoteLib.albumRpc(m, a.id, a);
+  if (['art.info', 'art.setUrl', 'art.setData', 'art.clear', 'art.confirm', 'art.reject', 'art.retry', 'art.frame'].includes(m) && a && a.id && remoteLib.getAlbum(a.id) && !lib.albums.has(a.id)) {
+    // 設定 → 遠端音樂庫 → 封面與裁切 off: a cover picked or cut here stays on this computer (handled below)
+    if (!syncArt() && ['art.setUrl', 'art.setData', 'art.clear', 'art.frame'].includes(m)) { }
+    else if (!syncArt() && m === 'art.info') return localRemoteArtInfo(a.id, a);
+    else return remoteLib.albumRpc(m, a.id, a);
+  }
+  // 設定 → 遠端音樂庫 → 我的最愛: also on the computer the song is on
+  if (m === 'fav' && a && a.id && syncFav() && remoteLib.getTrack(a.id) && !lib.byId.has(a.id))
+    remoteLib.albumRpc('fav', a.id, a).catch(e => Log.info('remote fav: ' + e.message));
   switch (m) {
     // A short sound from the page (the logo's secret) while the DAC is held in exclusive mode: nothing else in the
     // system can sound on it then, so the engine mixes it into its own output. 48 kHz mono 16-bit, base64.
