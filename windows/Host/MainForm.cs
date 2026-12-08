@@ -1056,8 +1056,8 @@ public sealed class MainForm : Form
         }
         else if (path.StartsWith("/art/a/cd-")) data = _cd.CoverImage(size);
         // covers of the other computer's library come from there (kept on disk)
-        else if (!own && path.StartsWith("/art/a/") && RemoteAlbum(Uri.UnescapeDataString(path[7..]))) data = await _remoteLib.Art(path, size);
-        else if (!own && path.StartsWith("/art/t/") && RemoteTrack(Uri.UnescapeDataString(path[7..]))) data = await _remoteLib.Art(path, size);
+        else if (!own && path.StartsWith("/art/a/") && RemoteAlbum(Uri.UnescapeDataString(path[7..]))) data = await _remoteLib.Art(path, size, raw);
+        else if (!own && path.StartsWith("/art/t/") && RemoteTrack(Uri.UnescapeDataString(path[7..]))) data = await _remoteLib.Art(path, size, raw);
         else if (!own && path.StartsWith("/art/r/") && _remoteLib.Active) data = await _remoteLib.Art(path, size) ?? await _art.ArtistAsync(Uri.UnescapeDataString(path[7..]), size);
         else if (path.StartsWith("/art/a/")) data = await _art.AlbumAsync(Uri.UnescapeDataString(path[7..]), size, raw);
         else if (path.StartsWith("/art/t/")) data = await _art.TrackAsync(Uri.UnescapeDataString(path[7..]), size, raw);
@@ -1123,7 +1123,7 @@ public sealed class MainForm : Form
         // the phone's 播放清單 and 最近聆聽 are the desktop's own
         "playlists.put", "recent.add", "search.add", "search.remove", "search.clear",
         // another MIKU showing this one's library (遠端音樂庫): an album's cover is changed here
-        "art.info", "art.setUrl", "art.setData", "art.clear", "art.confirm", "art.reject", "art.retry",
+        "art.info", "art.setUrl", "art.setData", "art.clear", "art.confirm", "art.reject", "art.retry", "art.frame",
     };
 
     void StartRemote()
@@ -1779,7 +1779,7 @@ public sealed class MainForm : Form
     {
         if (m.StartsWith("ext.", StringComparison.Ordinal)) return m == "ext.list" ? _ext.List() : await _ext.Rpc(m, a);
         // a remote album's cover: shown and changed on the computer it is on
-        if ((m is "art.info" or "art.setUrl" or "art.setData" or "art.clear" or "art.confirm" or "art.reject" or "art.retry") && RemoteAlbum(S(a, "id")))
+        if ((m is "art.info" or "art.setUrl" or "art.setData" or "art.clear" or "art.confirm" or "art.reject" or "art.retry" or "art.frame") && RemoteAlbum(S(a, "id")))
             return await _remoteLib.AlbumRpc(m, S(a, "id"), a);
         switch (m)
         {

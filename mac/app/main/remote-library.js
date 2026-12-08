@@ -49,6 +49,14 @@ class RemoteLibrary extends EventEmitter {
     this.offlineQueue = []; this.offlineBusy = false; this.offlineDone = 0; this.offlineTotal = 0;
     this.playingId = null;
     try { fs.mkdirSync(OfflineDir, { recursive: true }); fs.mkdirSync(ArtDir, { recursive: true }); } catch { }
+    // covers kept under older picture rules (artwork.js Rules 4: wide covers were blurry) are fetched again
+    try {
+      const mark = path.join(ArtDir, '.rules');
+      if (!fs.existsSync(mark) || fs.readFileSync(mark, 'utf8').trim() !== '4') {
+        for (const n of fs.readdirSync(ArtDir)) if (n.endsWith('.jpg')) try { fs.unlinkSync(path.join(ArtDir, n)); } catch { }
+        fs.writeFileSync(mark, '4');
+      }
+    } catch { }
     this.files = Json.load(IndexFile, {}) || {};
     for (const [id, f] of Object.entries(this.files)) if (!f || !f.file || !fs.existsSync(f.file)) delete this.files[id];
     for (const r of this.cfg.remotes) {
@@ -318,15 +326,19 @@ class RemoteLibrary extends EventEmitter {
     if (!res.ok) throw new Error(`「${this.label(r)}」回應錯誤（${res.status}）`);
     const j = await res.json();
     if (typeof j.e === 'string') throw new Error(/^遙控不支援/.test(j.e) ? `「${this.label(r)}」的 MIKU 版本太舊，請先更新那台的 MIKU` : j.e);
-    if (['art.setUrl', 'art.setData', 'art.clear', 'art.reject', 'art.retry'].includes(m)) {
+    if (['art.setUrl', 'art.setData', 'art.clear', 'art.reject', 'art.retry', 'art.frame'].includes(m)) {
       this.artVer = this.artVer || new Map();
       this.artVer.set(keyOf(r.url), (this.artVer.get(keyOf(r.url)) || 0) + 1);   // its covers are asked for again
+      // and this album's kept copies go, so a restart (which forgets artVer) doesn't bring the old picture back
+      const mine = hash(r.url + '/art/a/' + encodeURIComponent(split(id)[1])) + '_';
+      try { for (const n of fs.readdirSync(ArtDir)) if (n.startsWith(mine)) fs.unlinkSync(path.join(ArtDir, n)); } catch { }
       this.emit('art', id);
     }
     return j.r === undefined ? null : j.r;
   }
 
-  async art(p, size) {
+  /** raw: the picture whole, without the framing picked for the album there (the cover view). */
+  async art(p, size, raw = false) {
     const kind = p.slice(0, 7), rest = decodeURIComponent(p.slice(7));
     let list;
     if (kind === '/art/r/') list = this.cfg.remotes.filter(r => !this.cfg.only || keyOf(r.url) === this.cfg.only).map(r => [r, p]);
@@ -334,12 +346,12 @@ class RemoteLibrary extends EventEmitter {
     this.missing = this.missing || new Map();
     for (const [r, there] of list) {
       const ver = (this.artVer && this.artVer.get(keyOf(r.url))) || 0;   // a cover changed there: asked for again
-      const file = path.join(ArtDir, hash(r.url + there + '@' + size + (ver ? '#' + ver : '')) + '.jpg');
+      const file = path.join(ArtDir, `${hash(r.url + there)}_${size}${raw ? 'r' : ''}${ver ? '_' + ver : ''}.jpg`);
       try { return await fsp.readFile(file); } catch { }
       const miss = this.missing.get(file);
       if (miss && Date.now() - miss < 10 * 60000) continue;
       try {
-        const res = await this.req(r, '/media' + there + '?s=' + size + (ver ? '&v=' + ver : ''), {}, 20000);
+        const res = await this.req(r, '/media' + there + '?s=' + size + (ver ? '&v=' + ver : '') + (raw ? '&raw=1' : ''), {}, 20000);
         if (!res.ok) { this.missing.set(file, Date.now()); continue; }
         const buf = Buffer.from(await res.arrayBuffer());
         fsp.writeFile(file, buf).catch(() => { });

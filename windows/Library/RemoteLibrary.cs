@@ -110,6 +110,17 @@ public sealed class RemoteLibrary : IDisposable
         c.Url = null; c.Token = null;
         Instance = this;
         try { Directory.CreateDirectory(OfflineDir); Directory.CreateDirectory(ArtDir); } catch { }
+        // covers kept under older picture rules (ArtworkService.Rules 4: wide covers were blurry) are fetched again
+        try
+        {
+            string mark = Path.Combine(ArtDir, ".rules");
+            if (!File.Exists(mark) || File.ReadAllText(mark).Trim() != "4")
+            {
+                foreach (var f in Directory.GetFiles(ArtDir, "*.jpg")) { try { File.Delete(f); } catch { } }
+                File.WriteAllText(mark, "4");
+            }
+        }
+        catch { }
         _files = Miku.Json.Load<Dictionary<string, FileEntry>>(IndexFile);
         foreach (var id in _files.Keys.ToList())
             if (_files[id]?.File == null || !File.Exists(_files[id].File)) _files.Remove(id);
@@ -455,9 +466,12 @@ public sealed class RemoteLibrary : IDisposable
         var root = doc.RootElement;
         if (root.TryGetProperty("e", out var e) && e.ValueKind == JsonValueKind.String)
             throw new InvalidOperationException(e.GetString().StartsWith("遙控不支援") ? $"「{Label(r)}」的 MIKU 版本太舊，請先更新那台的 MIKU" : e.GetString());
-        if (m is "art.setUrl" or "art.setData" or "art.clear" or "art.reject" or "art.retry")
+        if (m is "art.setUrl" or "art.setData" or "art.clear" or "art.reject" or "art.retry" or "art.frame")
         {
             lock (_lock) _artVer[KeyOf(r.Url)] = (_artVer.TryGetValue(KeyOf(r.Url), out var v) ? v : 0) + 1;
+            // and this album's kept copies go, so a restart (which forgets _artVer) doesn't bring the old picture back
+            string mine = Miku.Text.Hash(r.Url + "/art/a/" + Uri.EscapeDataString(Split(id).id)) + "_";
+            try { foreach (var f in Directory.EnumerateFiles(ArtDir, mine + "*.jpg").ToList()) File.Delete(f); } catch { }
             ArtChanged?.Invoke(id);
         }
         return root.TryGetProperty("r", out var rv) ? rv.Clone() : default;
@@ -467,7 +481,8 @@ public sealed class RemoteLibrary : IDisposable
     public event Action<string> ArtChanged;
 
     /// <summary>A cover (/art/a/&lt;key~id&gt;, /art/t/&lt;key~id&gt;, /art/r/&lt;name&gt;), cached on disk; null when none or out of reach.</summary>
-    public async Task<byte[]> Art(string p, int size)
+    /// <param name="raw">the picture whole, without the framing picked for the album there (the cover view)</param>
+    public async Task<byte[]> Art(string p, int size, bool raw = false)
     {
         string kind = p[..7], rest = Uri.UnescapeDataString(p[7..]);
         var list = new List<(RemoteEntry r, string there)>();
@@ -476,12 +491,12 @@ public sealed class RemoteLibrary : IDisposable
         foreach (var (r, there) in list)
         {
             int ver; lock (_lock) _artVer.TryGetValue(KeyOf(r.Url), out ver);   // a cover changed there: asked for again
-            string file = Path.Combine(ArtDir, Miku.Text.Hash(r.Url + there + "@" + size + (ver > 0 ? "#" + ver : "")) + ".jpg");
+            string file = Path.Combine(ArtDir, $"{Miku.Text.Hash(r.Url + there)}_{size}{(raw ? "r" : "")}{(ver > 0 ? "_" + ver : "")}.jpg");
             try { if (File.Exists(file)) return await File.ReadAllBytesAsync(file); } catch { }
             lock (_lock) if (_artMiss.TryGetValue(file, out var miss) && DateTime.UtcNow - miss < TimeSpan.FromMinutes(10)) continue;
             try
             {
-                using var res = await Req(r, "/media" + there + "?s=" + size + (ver > 0 ? "&v=" + ver : ""), ms: 20000);
+                using var res = await Req(r, "/media" + there + "?s=" + size + (ver > 0 ? "&v=" + ver : "") + (raw ? "&raw=1" : ""), ms: 20000);
                 if (!res.IsSuccessStatusCode) { lock (_lock) _artMiss[file] = DateTime.UtcNow; continue; }
                 var buf = await res.Content.ReadAsByteArrayAsync();
                 try { Directory.CreateDirectory(ArtDir); await File.WriteAllBytesAsync(file, buf); } catch { }

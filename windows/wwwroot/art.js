@@ -230,7 +230,8 @@ const CoverView = {
         if (i.dims) dims.textContent = ' · ' + i.dims;
         const wh = /^(\d+)×(\d+)$/.exec(i.dims || '');
         // a picture that isn't square: 正方形 (a cut the user can move) or 全圖
-        if (wh && +wh[1] !== +wh[2] && kind === 'a' && !isRemoteId(al.id)) this.framing(al, img, +wh[1], +wh[2], i.frame || null);
+        // (an album of the other computer's library too: the choice is kept there, art.frame goes to it)
+        if (wh && +wh[1] !== +wh[2] && kind === 'a') this.framing(al, img, +wh[1], +wh[2], i.frame || null);
         // a picture that isn't in the music files yet: offer to embed it
         if (['override', 'online', 'folder'].includes(i.source) && !isRemoteId(al.id)) { embed.style.display = ''; embed.title = T('把這張封面嵌入專輯的每個音樂檔，其他播放器也看得到'); }
       }).catch(() => { });

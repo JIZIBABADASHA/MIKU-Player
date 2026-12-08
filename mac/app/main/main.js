@@ -982,7 +982,7 @@ async function mediaAsync(p, query, own = false) {
   else if (p.startsWith('/art/a/cd-')) data = cd.coverImage(size);
   // covers of the Windows PC's library come from there (kept on disk)
   else if (!own && (p.startsWith('/art/a/') && remoteLib.getAlbum(decodeURIComponent(p.slice(7))) && !lib.albums.has(decodeURIComponent(p.slice(7))))
-    || (!own && p.startsWith('/art/t/') && remoteLib.getTrack(decodeURIComponent(p.slice(7))) && !lib.byId.has(decodeURIComponent(p.slice(7))))) data = await remoteLib.art(p, size);
+    || (!own && p.startsWith('/art/t/') && remoteLib.getTrack(decodeURIComponent(p.slice(7))) && !lib.byId.has(decodeURIComponent(p.slice(7))))) data = await remoteLib.art(p, size, raw);
   else if (!own && p.startsWith('/art/r/') && remoteLib.active) data = await remoteLib.art(p, size) || await art.artistAsync(decodeURIComponent(p.slice(7)), size);
   else if (p.startsWith('/art/a/')) data = await art.albumAsync(decodeURIComponent(p.slice(7)), size, raw);
   else if (p.startsWith('/art/t/')) data = await art.trackAsync(decodeURIComponent(p.slice(7)), size, raw);
@@ -1047,7 +1047,7 @@ const N = (a, n, d = 0) => typeof a[n] === 'number' ? a[n] : d;
 async function handleRpc(m, a) {
   if (m.startsWith('ext.')) return m === 'ext.list' ? exts.list() : exts.rpc(m, a);
   // a remote album's cover: shown and changed on the computer it is on
-  if (['art.info', 'art.setUrl', 'art.setData', 'art.clear', 'art.confirm', 'art.reject', 'art.retry'].includes(m) && a && a.id && remoteLib.getAlbum(a.id) && !lib.albums.has(a.id))
+  if (['art.info', 'art.setUrl', 'art.setData', 'art.clear', 'art.confirm', 'art.reject', 'art.retry', 'art.frame'].includes(m) && a && a.id && remoteLib.getAlbum(a.id) && !lib.albums.has(a.id))
     return remoteLib.albumRpc(m, a.id, a);
   switch (m) {
     // A short sound from the page (the logo's secret) while the DAC is held in exclusive mode: nothing else in the
@@ -1430,7 +1430,7 @@ const RemoteAllowed = new Set(['state', 'queue', 'play', 'toggle', 'next', 'prev
   // the phone's 播放清單 and 最近聆聽 are the desktop's own
   'playlists.put', 'recent.add', 'search.add', 'search.remove', 'search.clear',
   // another MIKU showing this Mac's library (遠端音樂庫): an album's cover is changed here
-  'art.info', 'art.setUrl', 'art.setData', 'art.clear', 'art.confirm', 'art.reject', 'art.retry']);
+  'art.info', 'art.setUrl', 'art.setData', 'art.clear', 'art.confirm', 'art.reject', 'art.retry', 'art.frame']);
 function remoteInfo() {
   return {
     enabled: S.remoteEnabled, port: S.remotePort, running: !!(remote && remote.running), error: remote ? remote.lastError : null,
