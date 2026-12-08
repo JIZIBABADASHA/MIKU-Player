@@ -2322,7 +2322,16 @@ a.link:hover { text-decoration: underline; }
 /* cover view (CoverView) */
 .cv-scrim { position: fixed; inset: 0; z-index: 270; background: rgba(var(--shadow-rgb), calc(.72 * var(--sh))); backdrop-filter: blur(10px); display: grid; place-items: center; animation: fadeIn .2s; }
 .cv-box { display: flex; flex-direction: column; align-items: center; gap: 14px; max-width: calc(100vw - 32px); }
-.cv-frame { display: grid; place-items: center; }
+.cv-frame { display: grid; place-items: center; position: relative; }
+/* 正方形 / 全圖 (art.js CoverView.framing): the square cut over the picture, the rest dimmed */
+.cv-crop-area { position: absolute; overflow: hidden; border-radius: 12px; pointer-events: none; }
+.cv-crop-area[hidden] { display: none; }
+.cv-crop { position: absolute; box-sizing: border-box; border: 2px solid #fff; border-radius: 4px; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .5); cursor: grab; pointer-events: auto; touch-action: none; }
+.cv-crop.drag { cursor: grabbing; }
+.cv-fit { display: inline-flex; gap: 2px; margin-top: 10px; padding: 2px; border-radius: 999px; background: rgba(255, 255, 255, .12); text-shadow: none; }
+.cv-fit button { font: 600 12.5px var(--font); color: #fff; background: transparent; border: 0; border-radius: 999px; padding: 5px 14px; cursor: pointer; }
+.cv-fit button:hover { background: rgba(255, 255, 255, .14); }
+.cv-fit button.on { background: rgba(255, 255, 255, .92); color: #111; }
 .cv-img { display: block; width: min(80vh, calc(100vw - 48px), 1000px); height: min(80vh, calc(100vw - 48px), 1000px); max-height: calc(100vh - 150px); max-width: calc(100vh - 150px); object-fit: contain; border-radius: 12px; box-shadow: 0 30px 80px rgba(0, 0, 0, .55); background: rgba(255, 255, 255, .04); opacity: 0; transition: opacity .2s; animation: popIn .28s var(--ease-out); }
 .cv-img.ok { opacity: 1; }
 .cv-info { text-align: center; color: #fff; text-shadow: 0 1px 8px rgba(0, 0, 0, .5); max-width: 100%; }

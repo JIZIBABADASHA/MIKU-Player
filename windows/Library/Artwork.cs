@@ -54,15 +54,51 @@ public sealed class ArtworkService
 
     // ───────────────────────────── album / track art ─────────────────────────────
 
-    public Task<byte[]> AlbumAsync(string albumId, int size) => Cached("a_" + albumId, size, () => AlbumSource(albumId), () => AlbumFiles(albumId));
+    /// <param name="raw">the picture as it is, without the framing picked for it (the cover view shows it whole)</param>
+    public Task<byte[]> AlbumAsync(string albumId, int size, bool raw = false)
+    {
+        string frame = raw ? null : Frame(albumId);
+        return Cached("a_" + albumId + FrameTag(frame), size, () => AlbumSource(albumId), () => AlbumFiles(albumId), frame);
+    }
 
-    public Task<byte[]> TrackAsync(string trackId, int size)
+    /// <summary>The framing picked for an album's cover (<see cref="Settings.ArtFrame"/>), or null.</summary>
+    public string Frame(string albumId)
+    {
+        if (albumId == null) return null;
+        lock (_s.ArtFrame) return _s.ArtFrame.TryGetValue(albumId, out var f) && ParseFrame(f, out _, out _) ? f : null;
+    }
+
+    /// <summary>Sets (or with null clears) an album's framing; the covers are made again.</summary>
+    public void SetFrame(string albumId, string frame, bool notify = true)
+    {
+        if (albumId == null) return;
+        if (frame != null && !ParseFrame(frame, out _, out _)) frame = null;
+        lock (_s.ArtFrame)
+        {
+            _s.ArtFrame.TryGetValue(albumId, out var was);
+            if (was == frame) return;
+            if (frame == null) _s.ArtFrame.Remove(albumId); else _s.ArtFrame[albumId] = frame;
+        }
+        ForgetThumbs("a_" + albumId);
+        if (notify) Updated?.Invoke("album", albumId);
+    }
+
+    static bool ParseFrame(string f, out bool full, out double pos)
+    {
+        full = f == "full"; pos = .5;
+        if (full) return true;
+        return f != null && f.StartsWith("c:") && double.TryParse(f[2..], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out pos) && pos >= 0 && pos <= 1;
+    }
+
+    static string FrameTag(string frame) => !ParseFrame(frame, out bool full, out double pos) ? "" : full ? "_ff" : "_c" + (int)Math.Round(pos * 1000);
+
+    public Task<byte[]> TrackAsync(string trackId, int size, bool raw = false)
     {
         var t = _lib.GetTrack(trackId);
         if (t == null) return Task.FromResult<byte[]>(null);
         var album = _lib.GetAlbum(t.AlbumId);
         // Loose tracks (no album tag) each have their own picture, unless the user picked one for the folder.
-        if (album != null && (!album.Loose || File.Exists(OverridePath(album.Id)))) return AlbumAsync(album.Id, size);
+        if (album != null && (!album.Loose || File.Exists(OverridePath(album.Id)))) return AlbumAsync(album.Id, size, raw);
         return Cached("t_" + trackId, size, () => TrackSource(t), () => TrackFiles(t));
     }
 
@@ -108,8 +144,10 @@ public sealed class ArtworkService
     /// (<see cref="DropOldThumbs"/>) and the UI's picture URLs carry it (core.js ART_RULES).
     /// 2: the embedded picture wins over a picture file in the folder.
     /// 3: thumbnail names carry a stamp of their source files, so a cover changed behind the app's back is made again.
+    /// 4: a non-square picture is made with its short side at the asked size (it is cut square where it is shown; fitting
+    ///    the long side made a 1280×720 cover 512×288 and blurry), and the framing picked in the cover view.
     /// </summary>
-    public const int Rules = 3;
+    public const int Rules = 4;
 
     /// <summary>Delete the cached thumbnails once after <see cref="Rules"/> changed: they are made again when needed.</summary>
     public static void DropOldThumbs()
@@ -164,7 +202,7 @@ public sealed class ArtworkService
 
     static readonly int[] ThumbSizes = { 64, 128, 256, 384, 512, 768, 1024, 1600, 2400 };
 
-    async Task<byte[]> Cached(string key, int size, Func<byte[]> source, Func<IEnumerable<string>> files = null)
+    async Task<byte[]> Cached(string key, int size, Func<byte[]> source, Func<IEnumerable<string>> files = null, string frame = null)
     {
         size = Math.Clamp(size <= 0 ? 600 : size, 32, 2400);
         // snap to a few sizes so the cache stays small
@@ -183,7 +221,7 @@ public sealed class ArtworkService
                 // Keep source images behind the gate too: queued requests must not retain full-size covers.
                 byte[] src = source();
                 if (src == null) return null;
-                var bytes = Resize(src, size);
+                var bytes = Resize(src, size, frame, shortSide: true);
                 if (bytes != null) { try { await File.WriteAllBytesAsync(thumb, bytes); } catch { } }
                 return bytes;
             }
@@ -207,7 +245,14 @@ public sealed class ArtworkService
 
     static readonly ImageCodecInfo Jpeg = ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);
 
-    public static byte[] Resize(byte[] src, int size)
+    /// <summary>
+    /// The picture at most <paramref name="size"/> on its long side, or with <paramref name="shortSide"/> on its short side
+    /// (thumbnails: the UI cuts covers square, and fitting the long side made a wide cover blurry); then the long side is
+    /// held to 3× the size so a panorama stays small.
+    /// With a framing (<see cref="Settings.ArtFrame"/>) the result is square: the cut the user placed, or the whole
+    /// picture on a blurred, dimmed copy of itself ("full").
+    /// </summary>
+    public static byte[] Resize(byte[] src, int size, string frame = null, bool shortSide = false)
     {
         try
         {
@@ -215,25 +260,50 @@ public sealed class ArtworkService
             using var img = Image.FromStream(ms, false, false);
             int w = img.Width, h = img.Height;
             if (w <= 0 || h <= 0) return null;
-            double scale = Math.Min(1.0, (double)size / Math.Max(w, h));
-            int nw = Math.Max(1, (int)Math.Round(w * scale)), nh = Math.Max(1, (int)Math.Round(h * scale));
-            using var bmp = new Bitmap(nw, nh, PixelFormat.Format24bppRgb);
-            using (var g = Graphics.FromImage(bmp))
+            bool framed = ParseFrame(frame, out bool full, out double pos) && w != h;
+            Bitmap bmp;
+            if (!framed)
             {
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                g.CompositingQuality = CompositingQuality.HighQuality;
-                g.SmoothingMode = SmoothingMode.HighQuality;
-                using var attrs = new ImageAttributes();
-                attrs.SetWrapMode(WrapMode.TileFlipXY);
-                g.Clear(Color.Black);
-                g.DrawImage(img, new Rectangle(0, 0, nw, nh), 0, 0, w, h, GraphicsUnit.Pixel, attrs);
+                double scale = shortSide ? Math.Min(1.0, Math.Min((double)size / Math.Min(w, h), 3.0 * size / Math.Max(w, h)))
+                                         : Math.Min(1.0, (double)size / Math.Max(w, h));
+                int nw = Math.Max(1, (int)Math.Round(w * scale)), nh = Math.Max(1, (int)Math.Round(h * scale));
+                bmp = new Bitmap(nw, nh, PixelFormat.Format24bppRgb);
+                using var g = HighQuality(bmp);
+                Draw(g, img, new Rectangle(0, 0, nw, nh), new Rectangle(0, 0, w, h));
             }
-            using var outMs = new MemoryStream();
-            using var p = new EncoderParameters(1);
-            p.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, size >= 1024 ? 94L : 90L);
-            bmp.Save(outMs, Jpeg, p);
-            return outMs.ToArray();
+            else if (!full)
+            {
+                int side = Math.Min(w, h), n = Math.Min(size, side);
+                int x = (int)Math.Round((w - side) * pos), y = (int)Math.Round((h - side) * pos);
+                bmp = new Bitmap(n, n, PixelFormat.Format24bppRgb);
+                using var g = HighQuality(bmp);
+                Draw(g, img, new Rectangle(0, 0, n, n), new Rectangle(x, y, side, side));
+            }
+            else
+            {
+                int n = Math.Min(size, Math.Max(w, h));
+                double scale = (double)n / Math.Max(w, h);
+                int nw = Math.Max(1, (int)Math.Round(w * scale)), nh = Math.Max(1, (int)Math.Round(h * scale));
+                bmp = new Bitmap(n, n, PixelFormat.Format24bppRgb);
+                using var g = HighQuality(bmp);
+                // the backdrop: the middle square made tiny, then stretched back up (a cheap, smooth blur), a little darker
+                int side = Math.Min(w, h);
+                using (var tiny = new Bitmap(12, 12, PixelFormat.Format24bppRgb))
+                {
+                    using (var tg = HighQuality(tiny)) Draw(tg, img, new Rectangle(0, 0, 12, 12), new Rectangle((w - side) / 2, (h - side) / 2, side, side));
+                    Draw(g, tiny, new Rectangle(0, 0, n, n), new Rectangle(0, 0, 12, 12));
+                }
+                using (var dim = new SolidBrush(Color.FromArgb(56, 0, 0, 0))) g.FillRectangle(dim, 0, 0, n, n);
+                Draw(g, img, new Rectangle((n - nw) / 2, (n - nh) / 2, nw, nh), new Rectangle(0, 0, w, h));
+            }
+            using (bmp)
+            {
+                using var outMs = new MemoryStream();
+                using var p = new EncoderParameters(1);
+                p.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, size >= 1024 ? 94L : 90L);
+                bmp.Save(outMs, Jpeg, p);
+                return outMs.ToArray();
+            }
         }
         catch (Exception ex)
         {
@@ -241,6 +311,24 @@ public sealed class ArtworkService
             Log.Info("Resize failed (" + ex.Message + "), serving original image");
             return src.Length > 100 ? src : null;
         }
+    }
+
+    static Graphics HighQuality(Bitmap bmp)
+    {
+        var g = Graphics.FromImage(bmp);
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        g.CompositingQuality = CompositingQuality.HighQuality;
+        g.SmoothingMode = SmoothingMode.HighQuality;
+        g.Clear(Color.Black);
+        return g;
+    }
+
+    static void Draw(Graphics g, Image img, Rectangle to, Rectangle from)
+    {
+        using var attrs = new ImageAttributes();
+        attrs.SetWrapMode(WrapMode.TileFlipXY);
+        g.DrawImage(img, to, from.X, from.Y, from.Width, from.Height, GraphicsUnit.Pixel, attrs);
     }
 
     // ───────────────────────────── online lookup ─────────────────────────────

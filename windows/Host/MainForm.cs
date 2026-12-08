@@ -1048,6 +1048,7 @@ public sealed class MainForm : Form
     {
         int size = int.TryParse(query?["s"], out var sz) ? Math.Clamp(sz, 16, 2000) : 600;
         byte[] data = null; string type = "image/jpeg"; string cache = "max-age=86400";
+        bool raw = query?["raw"] == "1";   // the cover view: the picture whole, without the framing picked for it
         if (path == "/library.json")
         {
             data = !own && _remoteLib.Active ? _remoteLib.LibraryJson() : await Task.Run(() => _lib.ExportJson());
@@ -1058,8 +1059,8 @@ public sealed class MainForm : Form
         else if (!own && path.StartsWith("/art/a/") && RemoteAlbum(Uri.UnescapeDataString(path[7..]))) data = await _remoteLib.Art(path, size);
         else if (!own && path.StartsWith("/art/t/") && RemoteTrack(Uri.UnescapeDataString(path[7..]))) data = await _remoteLib.Art(path, size);
         else if (!own && path.StartsWith("/art/r/") && _remoteLib.Active) data = await _remoteLib.Art(path, size) ?? await _art.ArtistAsync(Uri.UnescapeDataString(path[7..]), size);
-        else if (path.StartsWith("/art/a/")) data = await _art.AlbumAsync(Uri.UnescapeDataString(path[7..]), size);
-        else if (path.StartsWith("/art/t/")) data = await _art.TrackAsync(Uri.UnescapeDataString(path[7..]), size);
+        else if (path.StartsWith("/art/a/")) data = await _art.AlbumAsync(Uri.UnescapeDataString(path[7..]), size, raw);
+        else if (path.StartsWith("/art/t/")) data = await _art.TrackAsync(Uri.UnescapeDataString(path[7..]), size, raw);
         else if (path.StartsWith("/art/r/")) data = await _art.ArtistAsync(Uri.UnescapeDataString(path[7..]), size);
         return (data, type, cache);
     }
@@ -2198,20 +2199,23 @@ public sealed class MainForm : Form
             {
                 string id = S(a, "id");
                 string dims = B(a, "dims") ? await Task.Run(() => _art.SourceDims(id)) : null;
-                return new { source = _art.SourceOf(id), confirmed = _s.ArtConfirmed.Contains(id), dims };
+                return new { source = _art.SourceOf(id), confirmed = _s.ArtConfirmed.Contains(id), dims, frame = _art.Frame(id) };
             }
             case "art.candidates": return S(a, "search") != null ? await SearchArt(a, false) : await _art.Candidates(S(a, "id"), S(a, "q"), S(a, "part"));
             case "art.searchCancel": if (_artSearchId == S(a, "search")) _artSearch?.Cancel(); return null;
             case "art.dims": return await _art.Dimensions(L(a, "urls"));
+            case "art.frame": _art.SetFrame(S(a, "id"), S(a, "frame")); SaveSoon(); return null;
             case "art.setUrl":
+                _art.SetFrame(S(a, "id"), null, notify: false);   // a new picture starts uncut
                 await _art.SetOverrideFromUrl(S(a, "id"), S(a, "url"));
                 _s.ArtConfirmed.Add(S(a, "id")); SaveSoon();
                 return true;
             case "art.setData":
+                _art.SetFrame(S(a, "id"), null, notify: false);
                 _art.SetOverride(S(a, "id"), DataBytes(S(a, "data")));
                 _s.ArtConfirmed.Add(S(a, "id")); SaveSoon();
                 return true;
-            case "art.clear": _art.ClearOverride(S(a, "id")); _s.ArtConfirmed.Remove(S(a, "id")); SaveSoon(); return null;
+            case "art.clear": _art.SetFrame(S(a, "id"), null, notify: false); _art.ClearOverride(S(a, "id")); _s.ArtConfirmed.Remove(S(a, "id")); SaveSoon(); return null;
             case "art.confirm": _s.ArtConfirmed.Add(S(a, "id")); SaveSoon(); return null;
             case "art.reject": _art.RejectOnline(S(a, "id")); _s.ArtConfirmed.Remove(S(a, "id")); SaveSoon(); return null;
             case "art.fetchMissing":

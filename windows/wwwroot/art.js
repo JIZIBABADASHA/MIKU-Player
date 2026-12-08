@@ -214,10 +214,11 @@ const CoverView = {
     const [kind, id] = albumArt(al);
     this.show((img, info, btns) => {
       // the shown size first (cached), then the large one
-      img.src = artUrl(kind, id, 300);
+      // the picture whole (raw): a square cut picked below must not cut what this view shows
+      img.src = artUrl(kind, id, 300, true);
       const big = new Image();
       big.onload = () => { if (img.isConnected) img.src = big.src; };
-      big.src = artUrl(kind, id, Math.min(1600, Math.round(Math.min(innerWidth, innerHeight) * 0.8)));
+      big.src = artUrl(kind, id, Math.min(1600, Math.round(Math.min(innerWidth, innerHeight) * 0.8)), true);
       const src = h('span'), dims = h('span', { class: 'num' });
       info.append(h('b', null, al.title), h('div', { class: 'cv-sub' }, src, dims));
       const embed = h('button', { class: 'btn small', style: { display: 'none' }, html: icon('check') + T('<span>寫入音樂檔案</span>') });
@@ -227,6 +228,9 @@ const CoverView = {
         if (TagJobs.of(al.id)) return;   // (the button follows the job)
         src.textContent = { override: T('自訂封面（只在 MIKU）'), embedded: T('音樂檔內嵌封面'), folder: T('資料夾裡的圖片'), online: T('自動從網路找到'), none: T('沒有封面') }[i.source] || '';
         if (i.dims) dims.textContent = ' · ' + i.dims;
+        const wh = /^(\d+)×(\d+)$/.exec(i.dims || '');
+        // a picture that isn't square: 正方形 (a cut the user can move) or 全圖
+        if (wh && +wh[1] !== +wh[2] && kind === 'a' && !isRemoteId(al.id)) this.framing(al, img, +wh[1], +wh[2], i.frame || null);
         // a picture that isn't in the music files yet: offer to embed it
         if (['override', 'online', 'folder'].includes(i.source) && !isRemoteId(al.id)) { embed.style.display = ''; embed.title = T('把這張封面嵌入專輯的每個音樂檔，其他播放器也看得到'); }
       }).catch(() => { });
@@ -237,6 +241,56 @@ const CoverView = {
         h('button', { class: 'btn small ghost', onclick: () => this.close() }, T('關閉'))].filter(Boolean));
       this.follow(al, embed, src);   // still writing from before
     });
+  },
+  /**
+   * 正方形 / 全圖 for a cover that isn't square (ArtworkService.Resize makes the covers from it). 正方形: a square over the
+   * picture, dragged along its long side, is the cut every cover of the album shows (saved on release); 全圖: the whole
+   * picture on a blurred copy of itself. Without a choice the covers are the middle square, as before.
+   */
+  framing(al, img, pw, ph, frame) {
+    const frameEl = img.parentElement;
+    let full = frame === 'full', pos = /^c:/.test(frame || '') ? Math.min(1, Math.max(0, +frame.slice(2) || .5)) : .5;
+    const area = h('div', { class: 'cv-crop-area' }), cut = h('div', { class: 'cv-crop', title: T('拖曳選擇要顯示的範圍') });
+    area.append(cut);
+    frameEl.append(area);
+    const wide = pw > ph;
+    const place = () => {
+      if (!area.isConnected) return removeEventListener('resize', place);
+      // where the picture is inside the img box (object-fit: contain)
+      const bw = img.clientWidth, bh = img.clientHeight, k = Math.min(bw / pw, bh / ph);
+      const cw = pw * k, ch = ph * k, side = Math.min(cw, ch);
+      Object.assign(area.style, { left: img.offsetLeft + (bw - cw) / 2 + 'px', top: img.offsetTop + (bh - ch) / 2 + 'px', width: cw + 'px', height: ch + 'px' });
+      Object.assign(cut.style, { width: side + 'px', height: side + 'px', left: wide ? pos * (cw - side) + 'px' : '0', top: wide ? '0' : pos * (ch - side) + 'px' });
+      area.hidden = full || !img.classList.contains('ok');
+      return cw - side || ch - side;
+    };
+    addEventListener('resize', place);
+    img.addEventListener('load', place);   // (after show's onload marked it ok)
+    const save = () => Host.call('art.frame', { id: al.id, frame: full ? 'full' : Math.abs(pos - .5) < .005 ? null : 'c:' + pos.toFixed(3) }).catch(() => { });
+    cut.onpointerdown = e => {
+      if (e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      cut.setPointerCapture(e.pointerId);
+      cut.classList.add('drag');
+      const room = place(), start = wide ? e.clientX : e.clientY, from = pos;
+      cut.onpointermove = m => { if (room > 0) { pos = Math.min(1, Math.max(0, from + ((wide ? m.clientX : m.clientY) - start) / room)); place(); } };
+      cut.onpointerup = cut.onpointercancel = () => { cut.onpointermove = cut.onpointerup = cut.onpointercancel = null; cut.classList.remove('drag'); if (pos !== from) save(); };
+    };
+    cut.onclick = e => e.stopPropagation();
+    const seg = h('div', { class: 'cv-fit' });
+    const opt = (label, isFull) => {
+      const b = h('button', { class: full === isFull ? 'on' : null }, label);
+      b.onclick = () => {
+        if (full === isFull) return;
+        full = isFull;
+        seg.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+        place(); save();
+      };
+      return b;
+    };
+    seg.append(opt(T('正方形'), false), opt(T('全圖'), true));
+    img.closest('.cv-box').querySelector('.cv-info').append(seg);
+    requestAnimationFrame(place);
   },
   /**
    * Writes the picture the album shows now into its files (a TagJobs job, jobs.js); asks once first. The writing goes on when

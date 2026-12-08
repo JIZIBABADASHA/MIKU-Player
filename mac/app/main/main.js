@@ -52,7 +52,7 @@ const defaults = () => ({
   dsdPcmRate: 176400, autoSampleRate: true, gapless: true, replayGain: 'off', replayGainPreamp: 0, volumeMode: 'digital', volumeDb: -20, muted: false,
   dsp: { enabled: false, eqOn: true, preampDb: 0, autoPreamp: true, bands: [], presetName: '', crossfeed: { on: false, fc: 700, feed: 6 }, balance: 0, invert: false, mono: false, width: 100, swap: false, loudnessOn: false, loudness: 50, limiter: false, delayL: 0, delayR: 0 },
   presets: [], onlineArt: true, onlineLyrics: true, artistImages: true, lyricsTranslation: true,
-  repeat: 'off', autoContinue: 'off', shuffle: false, queue: [], queueIndex: -1, resumePosition: 0, favorites: [], playlists: [], recent: [], searchHistory: [], artConfirmed: [],
+  repeat: 'off', autoContinue: 'off', shuffle: false, queue: [], queueIndex: -1, resumePosition: 0, favorites: [], playlists: [], recent: [], searchHistory: [], artConfirmed: [], artFrame: {},
   lyricOffsets: {}, ui: {}, acoustIdKey: null, advancedDsp: null, advancedDspChosen: false, remoteEnabled: true, remotePort: 8765, window: null, maximized: false, autoUpdate: true,
 });
 const S = Object.assign(defaults(), Json.load(AppPaths.Settings, {}));
@@ -977,14 +977,15 @@ function openExternal(u) { if (u && /^https?:\/\//.test(u)) shell.openExternal(u
 async function mediaAsync(p, query, own = false) {
   const size = clamp(parseInt(query && query.get('s'), 10) || 600, 16, 2000);
   let data = null, type = 'image/jpeg', cache = 'max-age=86400';
+  const raw = !!query && query.get('raw') === '1';   // the cover view: the picture whole, without the framing picked for it
   if (p === '/library.json') { data = remoteLib.active && !own ? remoteLib.json() : lib.exportJson(); type = 'application/json; charset=utf-8'; cache = 'no-store'; }
   else if (p.startsWith('/art/a/cd-')) data = cd.coverImage(size);
   // covers of the Windows PC's library come from there (kept on disk)
   else if (!own && (p.startsWith('/art/a/') && remoteLib.getAlbum(decodeURIComponent(p.slice(7))) && !lib.albums.has(decodeURIComponent(p.slice(7))))
     || (!own && p.startsWith('/art/t/') && remoteLib.getTrack(decodeURIComponent(p.slice(7))) && !lib.byId.has(decodeURIComponent(p.slice(7))))) data = await remoteLib.art(p, size);
   else if (!own && p.startsWith('/art/r/') && remoteLib.active) data = await remoteLib.art(p, size) || await art.artistAsync(decodeURIComponent(p.slice(7)), size);
-  else if (p.startsWith('/art/a/')) data = await art.albumAsync(decodeURIComponent(p.slice(7)), size);
-  else if (p.startsWith('/art/t/')) data = await art.trackAsync(decodeURIComponent(p.slice(7)), size);
+  else if (p.startsWith('/art/a/')) data = await art.albumAsync(decodeURIComponent(p.slice(7)), size, raw);
+  else if (p.startsWith('/art/t/')) data = await art.trackAsync(decodeURIComponent(p.slice(7)), size, raw);
   else if (p.startsWith('/art/r/')) data = await art.artistAsync(decodeURIComponent(p.slice(7)), size);
   return { data, type, cache };
 }
@@ -1318,17 +1319,20 @@ async function handleRpc(m, a) {
     case 'search.remove': S.searchHistory = S.searchHistory.filter(x => x.toLowerCase() !== String(a.q || '').toLowerCase()); saveSoon(); return null;
     case 'search.clear': S.searchHistory = []; saveSoon(); return null;
     case 'art.retry': art.retryAlbum(a.id); return null;
-    case 'art.info': return { source: art.sourceOf(a.id), confirmed: S.artConfirmed.includes(a.id), dims: a.dims === true ? await art.sourceDims(a.id) : null };
+    case 'art.info': return { source: art.sourceOf(a.id), confirmed: S.artConfirmed.includes(a.id), dims: a.dims === true ? await art.sourceDims(a.id) : null, frame: art.frame(a.id) };
+    case 'art.frame': art.setFrame(a.id, a.frame || null); saveSoon(); return null;
     case 'art.candidates': return a.search != null ? searchArt(a, false) : art.candidates(a.id, a.q, a.part || null);
     case 'art.searchCancel': if (artSearchId === a.search && artSearch) artSearch.abort(); return null;
     case 'art.setUrl':
+      art.setFrame(a.id, null, false);   // a new picture starts uncut
       await art.setOverrideFromUrl(a.id, a.url);
       if (!S.artConfirmed.includes(a.id)) S.artConfirmed.push(a.id); saveSoon(); return true;
     case 'art.setData': {
+      art.setFrame(a.id, null, false);
       art.setOverride(a.id, dataBytes(a.data));
       if (!S.artConfirmed.includes(a.id)) S.artConfirmed.push(a.id); saveSoon(); return true;
     }
-    case 'art.clear': art.clearOverride(a.id); S.artConfirmed = S.artConfirmed.filter(x => x !== a.id); saveSoon(); return null;
+    case 'art.clear': art.setFrame(a.id, null, false); art.clearOverride(a.id); S.artConfirmed = S.artConfirmed.filter(x => x !== a.id); saveSoon(); return null;
     case 'art.confirm': if (!S.artConfirmed.includes(a.id)) S.artConfirmed.push(a.id); saveSoon(); return null;
     case 'art.reject': art.rejectOnline(a.id); S.artConfirmed = S.artConfirmed.filter(x => x !== a.id); saveSoon(); return null;
     case 'art.fetchMissing': {

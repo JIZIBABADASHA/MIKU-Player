@@ -69,12 +69,65 @@ function resize(src, size) {
     return src.length > 100 ? src : null;
   }
 }
+/** An album's framing (settings artFrame): "full" or "c:0.37" (a square cut, offset along the long side 0..1). */
+function parseFrame(f) {
+  if (f === 'full') return { full: true, pos: .5 };
+  const m = typeof f === 'string' && /^c:([0-9.]+)$/.exec(f);
+  const pos = m ? +m[1] : NaN;
+  return pos >= 0 && pos <= 1 ? { full: false, pos } : null;
+}
+const frameTag = f => { const p = parseFrame(f); return !p ? '' : p.full ? '_ff' : '_c' + Math.round(p.pos * 1000); };
+/**
+ * How a thumbnail is made from a w×h picture (ArtworkService.Resize on Windows). No framing: at most `size` on the
+ * short side (the UI cuts covers square; fitting the long side made a 1280×720 cover 512×288 and blurry), the long side
+ * held to 3× the size. Framing: square, the cut the user placed, or the whole picture on a blurred copy of itself.
+ */
+function thumbPlan(w, h, size, frame) {
+  const f = w !== h ? parseFrame(frame) : null;
+  if (!f) {
+    const k = Math.min(1, size / Math.min(w, h), 3 * size / Math.max(w, h));
+    return { kind: 'plain', nw: Math.max(1, Math.round(w * k)), nh: Math.max(1, Math.round(h * k)) };
+  }
+  const side = Math.min(w, h);
+  if (!f.full) {
+    const n = Math.min(size, side);
+    return { kind: 'crop', side, n, x: Math.round((w - side) * f.pos), y: Math.round((h - side) * f.pos) };
+  }
+  const n = Math.min(size, Math.max(w, h)), k = n / Math.max(w, h);
+  return { kind: 'full', side, n, nw: Math.max(1, Math.round(w * k)), nh: Math.max(1, Math.round(h * k)), cx: (w - side) >> 1, cy: (h - side) >> 1 };
+}
+/** nativeImage version of a thumbPlan (when FFmpeg is missing or can't read the picture); "full" stays uncut. */
+function thumbNative(src, size, frame) {
+  try {
+    const img = nativeImage.createFromBuffer(src);
+    if (img.isEmpty()) return src.length > 100 ? src : null;
+    const { width: w, height: h } = img.getSize();
+    if (!w || !h) return null;
+    let p = thumbPlan(w, h, size, frame), out;
+    if (p.kind === 'crop') out = img.crop({ x: p.x, y: p.y, width: p.side, height: p.side }).resize({ width: p.n, height: p.n, quality: 'best' });
+    else {
+      if (p.kind === 'full') p = thumbPlan(w, h, size, null);
+      out = p.nw < w ? img.resize({ width: p.nw, height: p.nh, quality: 'best' }) : img;
+    }
+    return out.toJPEG(size >= 1024 ? 94 : 90);
+  } catch (e) {
+    Log.info('Resize failed (' + e.message + '), serving original image');
+    return src.length > 100 ? src : null;
+  }
+}
 // Keep expensive image decoding off Electron's main thread. One FFmpeg process handles one thumbnail;
 // the ArtworkService gate bounds both the decoded image buffers and the child process count.
-async function resizeAsync(src, size) {
-  if (!ff.Ffmpeg.path) return resize(src, size);
-  const args = ['-hide_banner', '-loglevel', 'error', '-threads', '1', '-filter_threads', '1',
-    '-i', 'pipe:0', '-frames:v', '1', '-vf', `scale=w='min(iw,${size})':h='min(ih,${size})':force_original_aspect_ratio=decrease`,
+async function resizeAsync(src, size, frame) {
+  const wh = parseDimensions(src);
+  if (!ff.Ffmpeg.path || !wh || !wh[0] || !wh[1]) return thumbNative(src, size, frame);
+  const p = thumbPlan(wh[0], wh[1], size, frame);
+  const graph = p.kind === 'plain' ? ['-vf', `scale=${p.nw}:${p.nh}`]
+    : p.kind === 'crop' ? ['-vf', `crop=${p.side}:${p.side}:${p.x}:${p.y},scale=${p.n}:${p.n}`]
+    // backdrop: the middle square made tiny and stretched back up (a cheap, smooth blur), a little darker
+    : ['-filter_complex', `[0:v]split[a][b];[a]crop=${p.side}:${p.side}:${p.cx}:${p.cy},scale=12:12,scale=${p.n}:${p.n}:flags=bicubic,`
+      + `colorchannelmixer=rr=.78:gg=.78:bb=.78[bg];[b]scale=${p.nw}:${p.nh}[fg];[bg][fg]overlay=${(p.n - p.nw) >> 1}:${(p.n - p.nh) >> 1},format=yuvj420p`];
+  const args = ['-hide_banner', '-loglevel', 'error', '-threads', '1', '-filter_threads', '1', '-filter_complex_threads', '1',
+    '-i', 'pipe:0', '-frames:v', '1', ...graph,
     '-c:v', 'mjpeg', '-threads', '1', '-q:v', size >= 1024 ? '2' : '3', '-f', 'image2pipe', 'pipe:1'];
   try {
     const bytes = await new Promise((resolve, reject) => {
@@ -99,7 +152,7 @@ async function resizeAsync(src, size) {
     });
     return bytes;
   } catch {
-    return resize(src, size); // preserve formats the bundled FFmpeg cannot decode
+    return thumbNative(src, size, frame); // preserve formats the bundled FFmpeg cannot decode
   }
 }
 async function readIfPresent(file) {
@@ -125,8 +178,10 @@ function searchArtist(s) {
 /**
  * Version of the album picture rules (core.js ART_RULES). 2: the embedded picture wins over a folder picture.
  * 3: thumbnail names carry a stamp of their source files, so a cover changed behind the app's back is made again.
+ * 4: a non-square picture is made with its short side at the asked size (sharp where it is cut square), and the
+ *    framing picked in the cover view (thumbPlan).
  */
-const Rules = 3;
+const Rules = 4;
 const artistId = name => hash('artist|' + norm(name));
 
 /** Pixel size from the first bytes of a JPEG / PNG / WebP, or null. */
@@ -186,12 +241,31 @@ class ArtworkService extends EventEmitter {
   overridePath(id) { return path.join(AppPaths.Override, 'a_' + id + '.jpg'); }
   online(name) { return path.join(AppPaths.OnlineArt, name + '.jpg'); }
 
-  albumAsync(albumId, size) { return this.cached('a_' + albumId, size, () => this.albumSource(albumId), () => this.albumFiles(albumId)); }
-  trackAsync(trackId, size) {
+  /** raw: the picture whole, without the framing picked for it (the cover view). */
+  albumAsync(albumId, size, raw = false) {
+    const frame = raw ? null : this.frame(albumId);
+    return this.cached('a_' + albumId + frameTag(frame), size, () => this.albumSource(albumId), () => this.albumFiles(albumId), frame);
+  }
+  /** The framing picked for an album's cover (settings artFrame), or null. */
+  frame(albumId) {
+    const f = this.s.artFrame && this.s.artFrame[albumId];
+    return parseFrame(f) ? f : null;
+  }
+  /** Sets (or with null clears) an album's framing; the covers are made again. */
+  setFrame(albumId, frame, notify = true) {
+    if (!albumId) return;
+    if (frame != null && !parseFrame(frame)) frame = null;
+    const map = this.s.artFrame || (this.s.artFrame = {});
+    if ((map[albumId] || null) === (frame || null)) return;
+    if (frame == null) delete map[albumId]; else map[albumId] = frame;
+    this.forgetThumbs('a_' + albumId);
+    if (notify) this.emit('updated', 'album', albumId);
+  }
+  trackAsync(trackId, size, raw = false) {
     const t = this.lib.getTrack(trackId);
     if (!t) return Promise.resolve(null);
     const a = this.lib.getAlbum(t.albumId);
-    if (a && (!a.loose || exists(this.overridePath(a.id)))) return this.albumAsync(a.id, size);
+    if (a && (!a.loose || exists(this.overridePath(a.id)))) return this.albumAsync(a.id, size, raw);
     return this.cached('t_' + trackId, size, () => this.trackSource(t), () => this.trackFiles(t));
   }
 
@@ -247,7 +321,7 @@ class ArtworkService extends EventEmitter {
     return null;
   }
 
-  async cached(key, size, source, files) {
+  async cached(key, size, source, files, frame = null) {
     size = Math.min(2400, Math.max(32, size <= 0 ? 600 : size));
     size = Sizes.find(s => s >= size);
     const tag = files ? await this.stamp(files()) : '';
@@ -259,7 +333,7 @@ class ArtworkService extends EventEmitter {
         try {
           const src = await source();
           if (!src) return null;
-          const bytes = await resizeAsync(src, size);
+          const bytes = await resizeAsync(src, size, frame);
           if (bytes) try { await fs.promises.writeFile(thumb, bytes); } catch { }
           return bytes;
         } finally { this.resizeGate.release(); }
@@ -665,4 +739,4 @@ async function download(url, target) {
   } catch { return false; }
 }
 
-module.exports = { ArtworkService, searchArtist, parseDimensions, resize };
+module.exports = { ArtworkService, searchArtist, parseDimensions, resize, thumbPlan };

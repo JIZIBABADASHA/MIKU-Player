@@ -265,6 +265,9 @@ public sealed class Settings
     public List<string> Recent { get; set; } = new();         // track ids, most recent first
     public List<string> SearchHistory { get; set; } = new();  // search queries, most recent first
     public HashSet<string> ArtConfirmed { get; set; } = new();
+    /// <summary>How a non-square album cover is framed (picked in the cover view): "full" (the whole picture on a
+    /// blurred square) or "c:0.37" (a square cut, offset along the long side 0..1). No entry: as before.</summary>
+    public Dictionary<string, string> ArtFrame { get; set; } = new();
     public Dictionary<string, double> LyricOffsets { get; set; } = new();
     public Dictionary<string, string> Ui { get; set; } = new();
     /// <summary>Settings of extension modules: id → key → value (see Host/Extensions.cs).</summary>
