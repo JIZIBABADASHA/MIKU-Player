@@ -280,3 +280,18 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
 #toasts { position: fixed; z-index: 90; left: 0; right: 0; top: calc(var(--sat) + 10px); display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
 .toast { max-width: calc(100% - 32px); background: rgba(44, 48, 58, .97); padding: 11px 16px; border-radius: 14px; font-size: 14px; box-shadow: 0 10px 30px rgba(0, 0, 0, .4); animation: up .2s; }
 .toast.err { background: #5b2330; color: #ffd9e2; }
+
+/* ── search ── */
+.fbox { flex: 1; min-width: 0; position: relative; display: flex; }
+.fbox .filter { padding-right: 40px; }
+.filter::-webkit-search-cancel-button, .filter::-webkit-search-decoration { -webkit-appearance: none; appearance: none; display: none; }
+.fbox .clr { position: absolute; right: 0; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; display: grid; place-items: center; color: var(--sub); }
+.fbox .clr[hidden] { display: none; }
+.fbox .clr .i { width: 18px; height: 18px; }
+/* the search page's box stays under the header while the results scroll */
+.bar.stick { position: sticky; top: 0; z-index: 5; background: var(--bg); padding-bottom: 10px; }
+.sec .cnt { color: var(--sub); font-size: 13px; }
+.showall { display: block; margin: 4px 16px 0; padding: 12px 0; width: calc(100% - 32px); border-radius: 10px; background: var(--surface2); color: var(--teal); font-size: 14px; font-weight: 600; }
+.row.hist { min-height: 48px; }
+.row.hist .hico { width: 44px; display: grid; place-items: center; color: var(--sub); flex: none; }
+.row.hist .hico .i { width: 18px; height: 18px; }

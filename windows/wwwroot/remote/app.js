@@ -29,6 +29,30 @@ const norm = s => String(s || '').normalize('NFKC').toLowerCase().replace(/[\s\p
 /** A search's words: each one must be found ("ryo supercell", "初音 39"). */
 const terms = q => String(q || '').split(/\s+/).map(norm).filter(Boolean);
 const hit = (s, ts) => ts.every(k => s.includes(k));
+/** What matches, best first: a field that is the word scores over one that starts with it, over one that holds it;
+ *  fields: an item's [normalized text, weight] pairs (a song's title counts more than its artist or album). */
+function rank(items, q, fields, limit) {
+  const out = [];
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    if (!hit(it.s, q)) continue;
+    const fs = fields(it);
+    let sc = 0;
+    for (const k of q) { let b = 0; for (const [f, w] of fs) { const v = (f === k ? 4 : f.startsWith(k) ? 3 : f.includes(k) ? 1 : 0) * w; if (v > b) b = v; } sc += b; }
+    out.push([sc, i, it]);
+  }
+  out.sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+  return out.slice(0, limit).map(x => x[2]);
+}
+const trackFields = t => t._f || (t._f = [[norm(t.title), 3], [norm(t.artist), 2], [norm(t.album?.title), 1]]);
+const albumFields = a => a._f || (a._f = [[norm(a.title), 3], [norm(a.artist), 1]]);
+const artistFields = a => (a.keys || [a.s]).map(k => [k, 1]);
+/** The phone's own recent searches (kept when a result was tapped, as the desktop's SearchHist does). */
+const SearchHist = {
+  get() { try { const l = JSON.parse(store('searchHist') || '[]'); return Array.isArray(l) ? l : []; } catch { return []; } },
+  add(q) { q = String(q || '').trim(); if (!q) return; store('searchHist', JSON.stringify([q, ...this.get().filter(x => x !== q)].slice(0, 10))); },
+  clear() { store('searchHist', '[]'); },
+};
 const creditNames = s => {
   const out = new Set();
   for (const part of String(s || '').split(';')) {
@@ -540,7 +564,16 @@ const Nav = {
 };
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => Nav.go(b.dataset.tab));
 $('#back').onclick = () => Nav.back();
-$('#searchBtn').onclick = () => { if (Nav.top.v !== 'search') Nav.push({ v: 'search', q: '' }); else Nav.top.el.querySelector('.filter')?.focus(); };
+// focus while still inside the tap: iOS only opens the keyboard for a focus the finger caused (not one in a timer)
+$('#searchBtn').onclick = () => {
+  if (Nav.top.v !== 'search') Nav.push({ v: 'search', q: '' });
+  if (Nav.top.v === 'search') Nav.top.el?.querySelector('.filter')?.focus({ preventScroll: true });
+};
+// starting to scroll the results puts the keyboard away, so they can be seen
+document.addEventListener('touchmove', e => {
+  const a = document.activeElement;
+  if (a?.classList?.contains('filter') && a.closest('.page')?.contains(e.target) && !a.parentNode.contains(e.target)) a.blur();
+}, { passive: true });
 
 /* interactive swipe-from-the-left-edge to go back (like iOS) */
 {
@@ -682,9 +715,20 @@ const Flip = {
 /* ═════════════════════════════ views ═════════════════════════════ */
 function filterBar(v, placeholder, sorts, onChange) {
   const inp = h('input', { class: 'filter', type: 'search', placeholder, value: v.q || '', enterkeyhint: 'search', autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false' });
-  inp.addEventListener('input', debounce(() => { v.q = inp.value; onChange(); }, 180));
-  inp.addEventListener('keydown', e => { if (e.key === 'Enter') inp.blur(); });
-  const bar = h('div', { class: 'bar' }, inp);
+  const clr = h('button', { class: 'clr', type: 'button', 'aria-label': '清除', html: ico('x') });
+  clr.hidden = !inp.value;
+  const run = debounce(() => { v.q = inp.value; onChange(); }, 180);
+  const changed = () => { clr.hidden = !inp.value; run(); };
+  // 注音 / 拼音 / かな: nothing is searched for while a word is still being composed, only once it is picked
+  let composing = false;
+  inp.addEventListener('compositionstart', () => { composing = true; });
+  inp.addEventListener('compositionend', () => { composing = false; changed(); });
+  inp.addEventListener('input', e => { if (!composing && !e.isComposing) changed(); });
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && !composing) inp.blur(); });
+  clr.onclick = () => { inp.value = ''; clr.hidden = true; v.q = ''; onChange(); inp.focus(); };
+  const bar = h('div', { class: 'bar' }, h('div', { class: 'fbox' }, inp, clr));
+  /** Sets the text from code (a recent search), as if it was typed. */
+  bar.set = text => { inp.value = text; clr.hidden = !text; v.q = text; onChange(); };
   if (sorts) {
     const sel = h('select', { class: 'sort' }, ...sorts.map(([k, l]) => h('option', { value: k, selected: k === v.sort }, l)));
     sel.onchange = () => { v.sort = sel.value; store('sort.' + v.v, sel.value); onChange(); };
@@ -881,33 +925,56 @@ const Views = {
   search(el, v) {
     v.title = '搜尋';
     const out = h('div');
+    let bar, lastQ = null;
+    // tapping a result means this search was useful: keep it in the recent searches
+    out.addEventListener('click', e => { if (v.q && e.target.closest('.row:not(.hist), .card')) SearchHist.add(v.q); }, true);
     const draw = () => {
       out.textContent = '';
       const q = terms(v.q);
-      if (!q.length) { out.append(h('div', { class: 'empty' }, '輸入曲名、專輯或演出者，可用空白分開多個字')); return; }
-      const ars = Lib.artists.filter(a => hit(a.s, q)).slice(0, 6);
-      const als = Lib.albums.filter(a => hit(a.s, q)).slice(0, 24);
-      const pls = App.playlists.filter(p => hit(norm(p.name), q)).slice(0, 6);
-      const trs = Lib.tracks.filter(t => hit(t.s, q)).slice(0, 100);
-      if (!ars.length && !als.length && !pls.length && !trs.length) { out.append(h('div', { class: 'empty' }, '沒有找到結果')); return; }
-      if (ars.length) {
-        out.append(h('div', { class: 'sec' }, h('h2', null, '演出者')));
-        ars.forEach(ar => out.append(h('div', { class: 'row', role: 'button', onclick: () => Nav.push({ v: 'artist', name: ar.name }) },
-          art('r', ar.name, 44, ar.name, 'sm round'), h('div', { class: 't' }, h('b', null, ar.name), h('small', null, `${ar.albums.length} 張專輯`)))));
+      const key = q.join(' ');
+      if (key !== lastQ && lastQ !== null) el.scrollTop = 0;
+      lastQ = key;
+      if (!q.length) {
+        const hist = SearchHist.get();
+        if (!hist.length) { out.append(h('div', { class: 'empty' }, '輸入曲名、專輯或演出者，可用空白分開多個字')); return; }
+        out.append(h('div', { class: 'sec' }, h('h2', null, '最近搜尋'), h('button', { onclick: () => { SearchHist.clear(); draw(); } }, '清除')));
+        hist.forEach(s => out.append(h('div', { class: 'row hist', role: 'button', onclick: () => bar.set(s) },
+          h('span', { class: 'hico', html: ico('search') }), h('div', { class: 't' }, h('b', null, s)))));
+        return;
       }
+      const ars = rank(Lib.artists, q, artistFields, 6);
+      const als = rank(Lib.albums, q, albumFields, 24);
+      const pls = App.playlists.filter(p => hit(norm(p.name), q)).slice(0, 6);
+      const trs = rank(Lib.tracks, q, trackFields, 100);
+      if (!ars.length && !als.length && !pls.length && !trs.length) { out.append(h('div', { class: 'empty' }, '沒有找到結果')); return; }
+      // songs first (what a search is most often for), unless the words are an artist's whole name;
+      // artists and albums are one short row each, so the songs stay on the first screen
+      const exactArtist = ars.length && artistFields(ars[0]).some(([f]) => f === q.join(''));
+      const artistRow = () => { if (ars.length) { out.append(h('div', { class: 'sec' }, h('h2', null, '演出者'))); out.append(h('div', { class: 'hscroll' }, ars.map(artistCard))); } };
+      if (exactArtist) artistRow();
+      if (trs.length) {
+        out.append(h('div', { class: 'sec' }, h('h2', null, '曲目'), trs.length > 4 ? h('small', { class: 'cnt' }, trs.length >= 100 ? '前 100 首' : `${trs.length} 首`) : null));
+        const ids = trs.map(t => t.id);
+        const list = h('div');
+        out.append(list);
+        const first = trs.slice(0, 5);
+        first.forEach((t, i) => list.append(trackRow(t, { onTap: () => play(ids, i) })));
+        if (trs.length > 5) {
+          const more = h('button', { class: 'showall', onclick: () => { more.remove(); trs.slice(5).forEach((t, k) => list.append(trackRow(t, { onTap: () => play(ids, k + 5) }))); App.markPlaying(); } }, `顯示全部 ${trs.length} 首`);
+          out.append(more);
+        }
+      }
+      if (!exactArtist) artistRow();
       if (als.length) { out.append(h('div', { class: 'sec' }, h('h2', null, '專輯'))); out.append(h('div', { class: 'hscroll' }, als.map(albumCard))); }
       if (pls.length) { out.append(h('div', { class: 'sec' }, h('h2', null, '播放清單'))); pls.forEach(p => out.append(playlistRow(p))); }
-      if (trs.length) {
-        out.append(h('div', { class: 'sec' }, h('h2', null, '曲目')));
-        const ids = trs.map(t => t.id);
-        trs.forEach((t, i) => out.append(trackRow(t, { onTap: () => play(ids, i) })));
-      }
       App.markPlaying();
     };
-    const bar = filterBar(v, '搜尋曲庫', null, draw);
+    bar = filterBar(v, '搜尋曲名、專輯、演出者', null, draw);
+    bar.classList.add('stick');
     el.append(bar, out);
     draw();
-    if (!v.q) setTimeout(() => bar.querySelector('input').focus(), 60);
+    const inp = bar.querySelector('input');
+    if (!v.q) setTimeout(() => { if (document.activeElement !== inp) inp.focus({ preventScroll: true }); }, 60);
   },
 
   queue(el) {
