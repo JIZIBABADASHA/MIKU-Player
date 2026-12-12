@@ -203,6 +203,7 @@
 | AU-M1 | **Mac：連按兩次下一首 / 上一首，新的那首照樣播放**（12-12 深度檢查）：第一首還在開啟時（helper 還沒回 loaded）`isPlaying` 是 false，第二次按就把下一首載入成暫停。現在用引擎的 `wantedPlay`（載入中就是那次載入要不要播；audio.js 外殼與 WebAudioEngine 也有），從佇列移除正在開啟的那首也一樣。只有 Mac：Mac 的引擎一開始載入就把 loaded 設成 false；Windows 的引擎在新檔開好前仍回報舊輸出的狀態 | M | auto:guard `player-wanted-M*` + manual（播放中快速按兩次 ⏭ / 鍵盤媒體鍵，第三首在播） | 12-12 |
 | AU-M2 | **Mac：歌曲還在開啟時按空白鍵 / 拖進度，不會跳到舊的存檔位置**（12-12 深度檢查）：以前沒載入完時空白鍵一律用 `resumePosition`（上次存檔的位置，例如 87 秒）重新載入並播放；現在載入中按空白鍵是把那次載入改成「暫停 / 播放」（同一位置），拖進度則照那次載入要不要播從新位置開；沒在載入但引擎有這首（載入失敗、helper 重啟）用引擎記的位置，什麼都沒開時才用存檔位置。Windows 的 Toggle 本來就用引擎的位置（`Engine.Track?.Id == t.Id ? Engine.Position`），Mac 現在一樣 | M | auto:guard `player-toggle-M` + manual（按下一首後立刻按空白鍵：停在新歌 0:00；再按一次從 0:00 播） | 12-12 |
 | AU-M3 | **Mac：無縫接歌剛好碰上改佇列時，播放列仍換成真的在播的那首**（12-12 深度檢查）：下一首已預載，快播完時改佇列（加歌、移動、切重複）送出 clearNext，但 helper 已經接上那首、送來 `started`，以前因為 `preloadedFor` 已清掉而被忽略，聲音是新歌、畫面和佇列位置停在舊歌。現在引擎記得從上次載入以來送去預載的歌（`preloadsSent`），`started` 照樣接受；新的載入（下一首、點別首）一開始就清掉，不會被舊的 `started` 搶走。Web Audio 引擎也一樣 | M | auto:guard `gapless-started-M` + manual（最後 20 秒時把一首加到佇列，接到下一首時播放列換歌） | 12-12 |
+| AU-M4 | **Mac：預載下一首不卡住暫停 / 拖進度 / 停止**（12-12 深度檢查）：helper 的 `preload` 以前在唯一的命令執行緒上等下一首解碼出 0.3 秒，慢的磁碟或網路分享最多等 8 秒，這段時間按暫停、拖進度、停止都沒反應。現在最多等 0.3 秒就排進去（解碼器在背景繼續填），輸出只在它有音訊時才接上，無縫接歌不變；完全解不出聲音的檔案仍回 `preloadFailed`。只有 Mac 的原生 helper（audio.mm）有這個命令執行緒 | M | auto:guard `preload-nowait-M` + manual（音樂放在 SMB 分享上，最後 30 秒內按暫停，馬上停；無縫接歌照常） | 12-12 |
 
 ## 9. 流程規則（每次改動都要）
 
