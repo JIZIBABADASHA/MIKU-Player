@@ -36,6 +36,19 @@ async function probe(file) {
   return JSON.parse(out);
 }
 
+/**
+ * A checksum of the first seconds of the file's audio as stored (packets copied, not decoded: a few ms). The same
+ * before and after a tag edit unless the audio itself moved or broke (a tag written where the audio's index doesn't
+ * expect one). null when FFmpeg can't read it.
+ */
+async function audioDigest(file, seconds = 2) {
+  try {
+    const out = await run(Ffmpeg.path, ['-v', 'error', '-nostdin', '-i', file, '-map', '0:a:0', '-c', 'copy', '-t', String(seconds), '-f', 'md5', '-'], { timeout: 20000 });
+    const m = /MD5=([0-9a-f]{32})/i.exec(out || '');
+    return m ? m[1].toLowerCase() : null;
+  } catch { return null; }
+}
+
 async function picture(file) {
   // straight from the file's tag (tagreader.js; ffmpeg takes seconds a file on a network share for it)
   const b = await require('./tagreader').picture(file);
@@ -120,4 +133,4 @@ async function cleanup() {
   finally { cleaning = false; }
 }
 
-module.exports = { Ffmpeg, probe, picture, lyrics, transcode, transcodeTarget };
+module.exports = { Ffmpeg, probe, audioDigest, picture, lyrics, transcode, transcodeTarget };

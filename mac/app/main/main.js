@@ -177,12 +177,13 @@ async function searchArt(a, artist) {
   }
 }
 
-// a file the tag editor rewrote is checked before it replaces the original: same audio stream, same length
+// a file the tag editor rewrote is checked before it replaces the original: same audio stream, same length, and the
+// same audio data at the start (a tag in the wrong place can leave codec and length as they were but the audio unreadable)
 TagWriter.setVerifier(async (orig, tmp) => {
-  const [a, b] = await Promise.all([ff.probe(orig), ff.probe(tmp)]);
+  const [a, b, ha, hb] = await Promise.all([ff.probe(orig), ff.probe(tmp), ff.audioDigest(orig), ff.audioDigest(tmp)]);
   const sa = (a.streams || []).find(x => x.codec_type === 'audio'), sb = (b.streams || []).find(x => x.codec_type === 'audio');
   const da = parseFloat((a.format || {}).duration) || 0, db = parseFloat((b.format || {}).duration) || 0;
-  if (!sb || (sa && sa.codec_name !== sb.codec_name) || Math.abs(da - db) > 0.5) throw new Error('寫入後的檔案檢查失敗，原檔沒有被更動');
+  if (!sb || (sa && sa.codec_name !== sb.codec_name) || Math.abs(da - db) > 0.5 || (ha && ha !== hb)) throw new Error('寫入後的檔案檢查失敗，原檔沒有被更動');
 });
 
 let win = null, ready = false, uiVisible = true, scanStarted = false, autoArtStarted = false, artJob = null, remote = null, remoteTickAt = 0, quitting = false;
@@ -309,7 +310,7 @@ engine.on('failed', msg => post('error', { message: msg }));
 // MIKU's own core and dropped whenever it stopped (paused long enough, device let go, another core): the keys then
 // went to Apple Music instead. macOS hands global media keys only to a trusted accessibility client: ask once.
 const { globalShortcut, systemPreferences } = require('electron');
-const MEDIA_KEYS = [['MediaPlayPause', 'play'], ['MediaNextTrack', 'nexttrack'], ['MediaPreviousTrack', 'previoustrack'], ['MediaStop', 'stop']];
+const MEDIA_KEYS = [['MediaPlayPause', 'toggle'], ['MediaNextTrack', 'nexttrack'], ['MediaPreviousTrack', 'previoustrack'], ['MediaStop', 'stop']];
 const isMediaKey = k => typeof k === 'string' && /^Media(PlayPause|NextTrack|PreviousTrack|Stop)$/.test(k);
 const mediaKeyShield = {
   register: (k, fn) => isMediaKey(k) ? true : globalShortcut.register(k, fn),
@@ -342,9 +343,10 @@ function onMediaKey(m) {
     else ytClick('.play-pause-button');
     return;
   }
-  // Now Playing's play / pause (a headset's buttons, the panel) say which they want: only a change of state toggles
-  if ((m.action === 'play' && engine.isPlaying && m.from === 'np') || (m.action === 'pause' && !engine.isPlaying && m.from === 'np')) return;
-  if (m.action === 'play' || m.action === 'pause' || m.action === 'toggle') player.toggle();
+  // play / pause (Now Playing, a headset's buttons, the panel) say which they want: only a change of state toggles, and
+  // a track still opening counts as what that load will do (wantedPlay): play then never pauses it. ⏯ is toggle.
+  if (m.action === 'play' || m.action === 'pause') { if ((m.action === 'play') !== engine.wantedPlay) player.toggle(); }
+  else if (m.action === 'toggle') player.toggle();
   else if (m.action === 'nexttrack') player.next();
   else if (m.action === 'previoustrack') player.previous();
   else if (m.action === 'stop') engine.pause();
@@ -354,6 +356,8 @@ function onMediaKey(m) {
 // MIKU from any app without the accessibility permission the keys above need
 const { NowPlaying } = require('./now-playing');
 const nowPlaying = new NowPlaying(m => onMediaKey({ ...m, from: 'np' }));
+/** Playing as shown (play bar, Now Playing, the phone): a track still opening that will play counts (Windows: PlayIntended). */
+const shownPlaying = () => engine.isPlaying || (engine.isLoading && engine.wantedPlay);
 function nowPlayingState() {
   if (liveActive()) {
     const parts = (ytMeta.by || '').split('•').map(s => s.trim()).filter(Boolean);
@@ -363,7 +367,7 @@ function nowPlayingState() {
   const t = engine.track || player.current;
   if (!t) return null;
   const pos = engine.isLoaded ? engine.position : (engine.track == null ? (S.resumePosition || 0) : engine.position);
-  return { key: t.id, title: t.title || path.basename(t.path || ''), artist: t.artist || '', album: t.album || '', duration: t.duration || 0, pos: pos || 0, playing: engine.isPlaying };
+  return { key: t.id, title: t.title || path.basename(t.path || ''), artist: t.artist || '', album: t.album || '', duration: t.duration || 0, pos: pos || 0, playing: shownPlaying() };
 }
 let npArtAsked = null;
 function updateNowPlaying() {
@@ -655,7 +659,7 @@ function state() {
   }
   const t = engine.track || player.current;
   return {
-    trackId: t ? t.id : null, playing: engine.isPlaying, loaded: engine.isLoaded,
+    trackId: t ? t.id : null, playing: shownPlaying(), loaded: engine.isLoaded,
     pos: engine.isLoaded ? engine.position : (engine.track == null ? (S.resumePosition || 0) : engine.position),
     dur: t ? t.duration : 0, index: player.index, volumeDb: S.volumeDb, muted: S.muted, volumeMode: S.volumeMode,
     repeat: S.repeat, shuffle: S.shuffle, signal: engine.signal, meter: m,
@@ -1866,8 +1870,9 @@ app.whenReady().then(async () => {
   createWindow();
   await loading;
   try { loadExtensions(); } catch (e) { Log.error('[ext] load', e); }
-  engine.start();
-  started = true; markStarted();
+  // the page's requests, the menu and the phone wait for this: they must not wait forever when the core can't start
+  try { engine.start(); } catch (e) { Log.error('Engine start', e); }
+  finally { started = true; markStarted(); }
   checkOutputTarget().catch(e => Log.error('Output target', e));
   startRemote().catch(e => Log.error('Remote', e));
   if (remoteLib.paired) remoteLib.refresh().then(() => { if (remoteLib.cfg.active) remoteLib.startEvents(); }).catch(() => { });

@@ -148,16 +148,19 @@ class WebAudioEngine extends EventEmitter {
     this.loading = true; this.loadingPos = pos || 0; this.loadingPlay = !!play;
     this.emit('changed');
     let tx = this.needsTranscode(t);
+    // a newer load (another track, or this one again: Space or a seek while it opens) or a stop decides now: this
+    // older answer must not set the playing state or report a failure (the player would skip to the next track)
+    const stale = () => epoch !== this.webLoadEpoch || this.track !== t;
     let r = await this.request({ c: 'load', id: t.id, url: this.url(t, tx), pos: pos || 0, play, rg: this.rgGain(t), meta: this.metaOf(t), timeout: tx ? 300000 : 30000 }, tx ? 310000 : 40000);
-    if (this.track !== t) return;
+    if (stale()) return;
     if (r && !r.ok && !tx && (r.code === 3 || r.code === 4) && ff.Ffmpeg.available) {
       // Chromium can't decode this file (e.g. ALAC, odd WAV): decode it with FFmpeg instead
       Log.info(`Native decode failed for ${t.path} (${r.code}), using FFmpeg`);
       this.nativeFailed.add(t.id); tx = true;
       r = await this.request({ c: 'load', id: t.id, url: this.url(t, true), pos: pos || 0, play, rg: this.rgGain(t), meta: this.metaOf(t), timeout: 300000 }, 310000);
-      if (this.track !== t) return;
+      if (stale()) return;
     }
-    if (epoch === this.webLoadEpoch) this.loading = false;
+    this.loading = false;
     if (!r || !r.ok) {
       this.loaded = false; this.loadFailed = true;
       const msg = (r && r.msg) || '播放逾時';
