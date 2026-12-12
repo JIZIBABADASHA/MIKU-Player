@@ -123,7 +123,9 @@ dsp-ab-M2          | mac/app/engine/dsp-worklet.js     | function kMeter\(
 dsp-ab-M3          | mac/app/main/dsp-trial.js              | const cmp = !!\(a && a\.compare\)
 dsp-ab-ui-W        | windows/wwwroot/dsp.js            | compare: true
 dsp-goto-W         | windows/wwwroot/dsp.js            | Drawer\.close\(\); go\('#/settings/audio'\)
-dsp-daphne-preamp-W | windows/wwwroot/dsp.js           | Daphne 核心一定防削波
+dsp-daphne-preamp-W | windows/wwwroot/dsp.js           | const clip = maxDb > 0\.05 && !cfg\.autoPreamp && \(cfg\.preampDb \|\| 0\) > -maxDb \+ 0\.05;
+dsp-daphne-preamp-W2 | windows/wwwroot/dsp.js          | if \(c\.eqOn && !c\.autoPreamp && Math\.abs\(pre\) >= 0\.05\) r\.push\(\{ key: 'preamp'
+dsp-daphne-preamp-M | mac/app/wwwroot/dsp.js           | const clip = maxDb > 0\.05 && !cfg\.autoPreamp && \(cfg\.preampDb \|\| 0\) > -maxDb \+ 0\.05;
 dsp-proeq-N        | De-Asspy/native/prodsp.cpp | PRODSP_LPN \|\| x\.type == PRODSP_HPN
 dsp-proeq-W        | De-Asspy/src/ProDsp/Native.cs | public static Band BandOf
 dsp-proeq-M        | mac/native/audio.mm               | type = type == 3 \? 8 : 9
@@ -188,7 +190,7 @@ dsp-fine-shift     | windows/wwwroot/dsp.js | this\.shiftRow\(\)
 dsp-fine-node      | De-Asspy/web/prodsp-eq.js | snaps: \[-12, -6, -3, 3, 6, 12\]
 dsp-fine-full      | windows/wwwroot/app.css | #dsp\.full \{ left: 10px; width: auto; background: var\(--bg\); backdrop-filter: none;
 dsp-fine-desc      | windows/wwwroot/dsp.js | class: 'dsp-hint dsp-desc'
-dsp-daphne-room    | windows/wwwroot/dsp.js | function daphneCut\(cfg\) \{ return Math\.max\(0, eqMaxDb\(cfg\) - volRoom\(\)\); \}
+dsp-daphne-room    | windows/wwwroot/dsp.js | const cut = Math\.max\(0, boost \+ 0\.1 \+ vol\);
 adv-dsp-recheck-keep | De-Asspy/web/prodsp.js | an edit not sent yet is not put back
 dsp-fine-curve     | windows/wwwroot/dsp.js | const N = 96, x = \[\], y = \[\];
 dsp-fine-curve-raf | windows/wwwroot/dsp.js | if \(!curveRaf\) curveRaf = requestAnimationFrame
