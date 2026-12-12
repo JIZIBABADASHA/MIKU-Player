@@ -142,7 +142,8 @@ class Player extends EventEmitter {
     else if (this.s.repeat !== 'off') this.index = 0;
     else return;
     this.engine.invalidateNext(); this.persist(); this.changedQueue();
-    return this.load(this.current, 0, this.engine.isPlaying || !this.engine.track);
+    // a track still opening counts as playing (wantedPlay): a quick second Next must not leave the next one paused
+    return this.load(this.current, 0, this.engine.wantedPlay || !this.engine.track);
   }
   previous() {
     if (this.engine.position > 3 && this.engine.track) return this.engine.seek(0);
@@ -151,20 +152,28 @@ class Player extends EventEmitter {
     else if (this.s.repeat === 'all') this.index = this.queue.length - 1;
     else return this.engine.seek(0);
     this.engine.invalidateNext(); this.persist(); this.changedQueue();
-    return this.load(this.current, 0, this.engine.isPlaying || !this.engine.track, true);
+    return this.load(this.current, 0, this.engine.wantedPlay || !this.engine.track, true);
   }
   toggle() {
-    if (this.engine.isLoaded) { if (this.engine.isPlaying) this.engine.pause(); else this.engine.resume(); return; }
+    const e = this.engine;
+    if (e.isLoaded) { if (e.isPlaying) e.pause(); else e.resume(); return; }
     const t = this.current;
     if (!t) return;
-    const pos = this.s.resumePosition || 0;
-    return this.load(t, pos, true);
+    const same = !!e.track && e.track.id === t.id;
+    // the track is still opening: Space flips what that load does (play ↔ pause) at the place it opens, instead of
+    // starting over at a position saved earlier
+    if (same && e.isLoading) return this.load(t, e.wantedPos, !e.wantedPlay);
+    // its place where the engine has it (a failed load, a restarted helper); the saved one only when nothing is open
+    return this.load(t, same ? e.position : this.s.resumePosition || 0, true);
   }
   seek(pos) {
-    if (this.engine.isLoaded) return this.engine.seek(pos);
+    const e = this.engine;
+    if (e.isLoaded) return e.seek(pos);
     this.s.resumePosition = pos;
     const t = this.current;
-    return t ? this.load(t, pos, false) : undefined;
+    if (!t) return;
+    // a load in flight goes on as it was going to (playing or paused), from the new place
+    return this.load(t, pos, !!(e.isLoading && e.track && e.track.id === t.id && e.wantedPlay));
   }
   add(ids, playNext) {
     const valid = (ids || []).filter(id => this.lib.getTrack(id));
@@ -187,7 +196,7 @@ class Player extends EventEmitter {
     if (i < this.continuedFrom) this.continuedFrom--;
     if (this.continuedFrom >= this.queue.length) this.continuedFrom = -1;
     this.engine.invalidateNext(); this.persist(); this.changedQueue();
-    if (wasCurrent) { const t = this.current; if (t) this.load(t, 0, this.engine.isPlaying); else { this.left(this.engine.position, true, false); this.engine.stop(); } }
+    if (wasCurrent) { const t = this.current; if (t) this.load(t, 0, this.engine.wantedPlay); else { this.left(this.engine.position, true, false); this.engine.stop(); } }
     // the queue may now end with the track playing: a module going on with it is asked at once (a track it had
     // picked taken out, e.g. after a 👎: the next pick knows it), not only when the track is over; paused too
     else if (this.engine.isLoaded) this.ensureAutoNext(false);

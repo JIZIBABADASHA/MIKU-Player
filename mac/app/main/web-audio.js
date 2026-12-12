@@ -31,7 +31,11 @@ class WebAudioEngine extends EventEmitter {
     this.devices = [];
     this.peekNext = null;
     this.preloadedFor = null;
+    // every track sent as the next one since the last load, by id: a 'started' still names it after a queue change
+    // dropped it (clearNext crossing the switch to it), and MIKU then shows the track that really plays
+    this.preloadsSent = new Map();
     this.pausedAt = null;
+    this.loading = false;
   }
 
   start() {
@@ -91,6 +95,9 @@ class WebAudioEngine extends EventEmitter {
   // ───────────── state ─────────────
   get isPlaying() { return this.loaded && this.st.playing; }
   get isLoaded() { return this.loaded; }
+  /** Where playback is meant to be: during a load that is the load's own position and play state. */
+  get wantedPos() { return this.loading ? this.loadingPos : this.position; }
+  get wantedPlay() { return this.loading ? this.loadingPlay : this.isPlaying; }
   get position() {
     if (!this.loaded) return this.pausedAt ?? this.s.resumePosition ?? 0;
     let p = this.st.pos || 0;
@@ -132,10 +139,13 @@ class WebAudioEngine extends EventEmitter {
   metaOf(t) { return { title: t.title, artist: t.artist, album: t.album }; }
 
   async load(t, pos, play) {
+    this.preloadsSent.clear();
     await this.ready;
+    const epoch = this.webLoadEpoch = (this.webLoadEpoch || 0) + 1;
     this.emit('loading', t);
     this.track = t; this.loaded = false; this.signal = null; this.pausedAt = null; this.preloadedFor = null;
     this.lastFailureWasDevice = false; this.loadFailed = false;
+    this.loading = true; this.loadingPos = pos || 0; this.loadingPlay = !!play;
     this.emit('changed');
     let tx = this.needsTranscode(t);
     let r = await this.request({ c: 'load', id: t.id, url: this.url(t, tx), pos: pos || 0, play, rg: this.rgGain(t), meta: this.metaOf(t), timeout: tx ? 300000 : 30000 }, tx ? 310000 : 40000);
@@ -147,6 +157,7 @@ class WebAudioEngine extends EventEmitter {
       r = await this.request({ c: 'load', id: t.id, url: this.url(t, true), pos: pos || 0, play, rg: this.rgGain(t), meta: this.metaOf(t), timeout: 300000 }, 310000);
       if (this.track !== t) return;
     }
+    if (epoch === this.webLoadEpoch) this.loading = false;
     if (!r || !r.ok) {
       this.loaded = false; this.loadFailed = true;
       const msg = (r && r.msg) || '播放逾時';
@@ -160,9 +171,11 @@ class WebAudioEngine extends EventEmitter {
     this.emit('changed');
   }
 
+  /** The track a 'started' names: the one preloaded now, or one sent earlier whose clearNext came too late. */
+  preloadedTrack(id) { return this.preloadedFor && this.preloadedFor.id === id ? this.preloadedFor : this.preloadsSent.get(id) || null; }
   onGapless(id) {
-    const next = this.preloadedFor && this.preloadedFor.id === id ? this.preloadedFor : null;
-    this.preloadedFor = null;
+    const next = this.preloadedTrack(id);
+    this.preloadedFor = null; this.preloadsSent.clear();
     if (!next) return;
     this.track = next; this.loaded = true;
     this.st.pos = 0; this.statusAt = Date.now();
@@ -179,7 +192,7 @@ class WebAudioEngine extends EventEmitter {
     if (this.needsTranscode(next) && this.txKicked !== next.id) { this.txKicked = next.id; ff.transcode(next, this.s.dsdPcmRate || 176400).catch(() => { }); }
     const dur = this.st.dur || this.track.duration || 0;
     if (!dur || dur - this.st.pos > 30) return;
-    this.preloadedFor = next;
+    this.preloadedFor = next; this.preloadsSent.set(next.id, next);
     const tx = this.needsTranscode(next);
     this.send({ c: 'preload', id: next.id, url: this.url(next, tx), rg: this.rgGain(next), meta: this.metaOf(next) });
   }
@@ -188,7 +201,7 @@ class WebAudioEngine extends EventEmitter {
   pause() { if (!this.loaded) return; this.send({ c: 'pause' }); this.st.playing = false; this.emit('changed'); }
   resume() { if (!this.loaded) return; this.send({ c: 'resume' }); this.st.playing = true; this.statusAt = Date.now(); this.emit('changed'); }
   async seek(pos) { if (!this.loaded) return; this.send({ c: 'seek', pos }); this.st.pos = pos; this.statusAt = Date.now(); this.emit('changed'); }
-  stop() { this.pausedAt = this.loaded ? this.position : null; this.send({ c: 'stop' }); this.loaded = false; this.track = null; this.signal = null; this.preloadedFor = null; this.emit('changed'); }
+  stop() { this.pausedAt = this.loaded ? this.position : null; this.send({ c: 'stop' }); this.loaded = false; this.loading = false; this.track = null; this.signal = null; this.preloadedFor = null; this.preloadsSent.clear(); this.emit('changed'); }
 
   digitalGain() {
     if (this.s.volumeMode !== 'digital') return this.s.muted ? 0 : 1;

@@ -315,8 +315,10 @@ class MusicLibrary extends EventEmitter {
 
   /**
    * Music added, replaced, renamed or deleted in the library folders shows up by itself, without 重新掃描 (the Mac
-   * side of MusicLibrary.Watch): fs.watch per library folder (recursive on macOS); 3 s after the last change (every
-   * 20 s during a long copy) an ordinary scan, which reads only new and changed files.
+   * side of MusicLibrary.Watch): fs.watch per library folder (recursive on macOS) notes which folders changed, and 3 s
+   * after the last change (every 20 s during a long copy) just those folders are read again (refresh(), as
+   * RefreshFolders on Windows). A change it can't place (no file name, a library folder itself) is an ordinary scan,
+   * which reads only new and changed files.
    */
   watch() {
     // Settings → 曲庫 → 自動偵測新歌曲 off: no watchers
@@ -328,19 +330,29 @@ class MusicLibrary extends EventEmitter {
     this.watchers = [];
     for (const root of roots) {
       try {
-        const w = fs.watch(root, { recursive: true }, (ev, name) => {
-          const n = String(name || ''), base = path.basename(n), ext = path.extname(base).toLowerCase();
-          if (!n || base.startsWith('.')) return;
-          const media = Extensions.has(ext) || ImageExt.has(ext) || ext === '.cue';
-          // a folder (made, renamed, deleted) or a music file / picture; not other files' writes
-          if (!media && (ev !== 'rename' || /^\.[a-z0-9]{1,5}$/i.test(ext))) return;
-          this.touched();
-        });
+        const w = fs.watch(root, { recursive: true }, (ev, name) => this.noteChange(root, ev, name));
         w.on('error', e => Log.error('Watch ' + root, e));
         this.watchers.push(w);
       } catch (e) { Log.error('Watch ' + root, e); }
     }
   }
+  /** One fs.watch event under `root`: the folder to read again (`name`: the path relative to root). */
+  noteChange(root, ev, name) {
+    const n = String(name || ''), base = path.basename(n), ext = path.extname(base).toLowerCase();
+    const parts = n.split(/[\\/]+/).filter(x => x && x !== '.');
+    // no name, or the library folder itself: where is unknown, so everything is scanned
+    if (!parts.length) { this.dirty().all = true; this.touched(); return; }
+    // hidden files and folders (and anything inside one) are never in the library
+    if (parts.some(x => x.startsWith('.'))) return;
+    const media = Extensions.has(ext) || ImageExt.has(ext) || ext === '.cue';
+    // a folder (made, renamed, deleted) or a music file / picture; not other files' writes
+    if (!media && (ev !== 'rename' || /^\.[a-z0-9]{1,5}$/i.test(ext))) return;
+    const full = path.join(root, ...parts), d = this.dirty();
+    if (media) d.shallow.add(path.dirname(full)); else d.deep.add(full);
+    this.touched();
+  }
+  /** The folders changed since the last refresh: shallow (their own files), deep (made, renamed or deleted: all below). */
+  dirty() { return this.changes || (this.changes = { shallow: new Set(), deep: new Set(), all: false }); }
   touched() {
     if (this.s.watchFolders === false) return;   // switched off since the watchers were made
     const now = Date.now();
@@ -349,9 +361,77 @@ class MusicLibrary extends EventEmitter {
     this.settleT = setTimeout(() => this.settle(), now - this.dirtySince > 20000 ? 0 : 3000);
   }
   settle() {
-    if (this.progress.scanning) { this.settleT = setTimeout(() => this.settle(), 5000); return; }
+    // after the scan or the refresh that is running
+    if (this.progress.scanning || this.refreshing) { this.settleT = setTimeout(() => this.settle(), this.refreshing ? 1000 : 5000); return; }
     this.dirtySince = 0;
-    this.startScan(false);
+    const c = this.changes; this.changes = null;
+    if (!c) return;
+    // a library folder with changes that is not there any more (a drive taken out): the scan keeps its songs (offline)
+    const dirs = [...c.shallow, ...c.deep].map(lc), sub = r => { r = lc(r); return r.endsWith(path.sep) ? r : r + path.sep; };
+    const gone = (this.s.folders || []).filter(r => r && !fs.existsSync(r)).some(r => dirs.some(d => d === lc(r) || d.startsWith(sub(r))));
+    if (c.all || gone) { this.startScan(false); return; }
+    this.refreshing = true;
+    this.refresh([...c.shallow], [...c.deep]).catch(e => Log.error('Refresh folders', e)).finally(() => { this.refreshing = false; });
+  }
+
+  /**
+   * The watcher's part of a scan: only the folders that changed on disk are read again (Windows: RefreshFolders).
+   * shallow: folders whose own files changed; deep: folders made, renamed or deleted, with everything below them.
+   * Unchanged files keep their entries (and import time), new ones are read, files that are gone leave the library;
+   * the result is what a scan would make. False when nothing changed.
+   */
+  async refresh(shallow, deep) {
+    const token = this.scanToken;
+    const roots = (this.s.folders || []).filter(Boolean).map(r => path.resolve(r));
+    const trim = d => path.resolve(d);
+    const under = (p, dir) => { p = lc(p); dir = lc(dir); return p === dir || p.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep); };
+    const inLibrary = d => roots.some(r => under(d, r));
+    let deepL = [...new Map(deep.map(trim).filter(inLibrary).map(d => [lc(d), d])).values()];
+    deepL = deepL.filter(d => !deepL.some(o => lc(o) !== lc(d) && under(d, o)));
+    const shallowL = [...new Map(shallow.map(trim).filter(inLibrary).filter(d => !deepL.some(o => under(d, o))).map(d => [lc(d), d])).values()];
+    if (!deepL.length && !shallowL.length) return false;
+
+    const files = [], art = {}, cancelled = () => token !== this.scanToken;
+    // (not walk(): that reports scan progress, and this runs without a progress bar, as on Windows)
+    const walk = async dir => { if (cancelled()) return; for (const sub of (await this.scanFolder(dir, files, art)) || []) await walk(sub); };
+    for (const d of deepL) if (fs.existsSync(d)) await walk(d);
+    for (const d of shallowL) if (fs.existsSync(d)) await this.scanFolder(d, files, art);
+    if (cancelled()) return false;   // a scan started meanwhile: it reads all of this anyway
+
+    const shallowSet = new Set(shallowL.map(lc));
+    const covered = file => { const dir = path.dirname(file); return shallowSet.has(lc(dir)) || deepL.some(d => under(dir, d)); };
+    const existing = new Map([...this.byId.values()].map(t => [lc(t.path), t]));
+    const addedAt = msToTicks(Date.now()), seen = new Set(), fresh = [], reread = [];
+    const todo = files.filter(f => !seen.has(lc(f.path)) && seen.add(lc(f.path)));
+    let unchanged = 0, idx = 0;
+    const worker = async lane => {
+      while (idx < todo.length && !cancelled()) {
+        // as the scan: tag probes don't compete with playback
+        if (lane >= 1 && this.playbackActive()) { await new Promise(r => setTimeout(r, 250)); continue; }
+        const f = todo[idx++], old = existing.get(lc(f.path));
+        if (old && old.size === f.size && old.mtime === f.mtime && !needsReread(old)) { fresh.push(old); unchanged++; continue; }
+        const t = await readTrack(f);
+        if (!t) continue;
+        t.added = old?.added || addedAt;
+        fresh.push(t);
+        if (old) reread.push(t);
+      }
+    };
+    await Promise.all([worker(0), worker(1)]);
+    if (cancelled()) return false;
+
+    // the library as it is now (a tag edit may have been saved meanwhile), less the folders read here, plus what they hold
+    const keep = [...this.byId.values()].filter(t => !covered(t.path));
+    const before = this.byId.size - keep.length;
+    const folderArt = Object.fromEntries(Object.entries(this.folderArt).filter(([d]) => !shallowSet.has(lc(d)) && !deepL.some(o => under(d, o))));
+    Object.assign(folderArt, art);
+    const sameArt = JSON.stringify(Object.entries(folderArt).sort()) === JSON.stringify(Object.entries(this.folderArt).sort());
+    if (fresh.length === unchanged && before === unchanged && sameArt) return false;
+    const list = keep.concat(fresh);
+    this.build(list, folderArt); await this.save(list); this.emit('changed');
+    // files read again that were already known: thumbnails made from their old pictures are stale
+    if (reread.length) this.emit('tracksRead', reread);
+    return true;
   }
 
   async scan(full, token) {

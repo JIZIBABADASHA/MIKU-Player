@@ -1744,7 +1744,12 @@ class Engine {
         if (!sameRate(targetRate(num(m[@"rate"])), rate)) { emit(@{@"e":@"preloadFailed", @"msg":@"下一首需要不同的取樣率"}); return; }
         if (exclusive && maxPhysBits > physicalPrecision() && bitsNeeded(m) > physicalPrecision()) { emit(@{@"e":@"preloadFailed", @"msg":@"下一首需要更高的 DAC 位元深度"}); return; }
         auto fresh = std::make_unique<Deck>(m, rate, 0);
-        if (!fresh->warm()) { emit(@{@"e":@"preloadFailed", @"msg":@"下一首沒有音訊資料"}); return; }
+        // Not warm(): it waits up to 8 s on this thread, and a slow disk or share would hold every command behind it
+        // (pause, seek, stop). The render takes a queued deck only once it has audio, and the deck has the rest of
+        // the current song to fill (preloaded up to 30 s before its end); at most 0.3 s is spent here.
+        const size_t want = size_t(rate * 0.3);
+        for (int i = 0; i < 30 && !quitting && fresh->ring.size() < want && !fresh->eof.load(); ++i) sleepMs(10);
+        if (fresh->eof.load() && !fresh->ring.size()) { emit(@{@"e":@"preloadFailed", @"msg":@"下一首沒有音訊資料"}); return; }
         queued.store(adopt(std::move(fresh)));
         collect();
     }

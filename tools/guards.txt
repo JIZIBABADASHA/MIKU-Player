@@ -315,3 +315,12 @@ cd-chosen-W        | windows/Player.cs                 | Prepare\(t\); \}\s*catc
 max-dsd-W          | windows/Audio/Engine.cs           | sp\.Dsd\.Multiple > limit
 repeat-one-W       | windows/Audio/Engine.cs           | bool again = ReferenceEquals\(aud\.Track, Track\);
 bar-intent-W       | windows/Host/MainForm.cs          | bool playing = _engine\.PlayIntended \|\| sw\?\.Playing == true;
+player-wanted-M1   | mac/app/main/player.js            | this\.load\(this\.current, 0, this\.engine\.wantedPlay \|\| !this\.engine\.track\);
+player-wanted-M2   | mac/app/main/audio.js             | get wantedPlay\(\)
+player-toggle-M    | mac/app/main/player.js            | if \(same && e\.isLoading\) return this\.load\(t, e\.wantedPos, !e\.wantedPlay\);
+gapless-started-M  | mac/app/main/web-audio.js         | this\.preloadsSent\.get\(id\)
+preload-nowait-M   | mac/native/audio.mm               | for \(int i = 0; i < 30 && !quitting && fresh->ring\.size\(\) < want && !fresh->eof\.load\(\); \+\+i\) sleepMs\(10\);
+tag-aac-M1         | mac/app/main/tagwriter.js         | ext\(file\) === '\.aac'\) return writeMp3\(
+tag-aac-M2         | mac/app/main/tagwriter.js         | crypto\.randomBytes\(4\)\.toString\('hex'\) \+ path\.extname\(file\)
+watch-toggle-M     | mac/app/main/main.js              | if \(k === 'watchFolders'\) lib\.watch\(\);
+watch-refresh-M    | mac/app/main/library.js           | this\.refresh\(\[\.\.\.c\.shallow\], \[\.\.\.c\.deep\]\)
