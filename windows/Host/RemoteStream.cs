@@ -54,7 +54,7 @@ public sealed partial class RemoteServer
         "MP3" => ("mp3", "audio/mpeg"),
         "AAC" => ("aac", t.Ext == ".aac" ? "audio/aac" : "audio/mp4"),
         "ALAC" => ("alac", "audio/mp4"),
-        "FLAC" => ("flac", "audio/flac"),
+        "FLAC" when t.Ext == ".flac" => ("flac", "audio/flac"),   // FLAC in MP4 (.m4a) is converted
         "WAV" when t.Bits is > 0 and <= 24 => ("wav", "audio/wav"),
         "OGG" => ("ogg", "audio/ogg"),
         "OPUS" => ("opus", "audio/ogg"),
