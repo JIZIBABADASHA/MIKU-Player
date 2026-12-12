@@ -36,9 +36,6 @@ class NativeAudioEngine extends WebAudioEngine {
     this.decode = null; this.prepared = new WeakMap(); this.preloading = false; this.preloadTried = null; this.hardware = {}; this.mediaKeys = [];
     this.restarts = []; this.seeking = 0;
   }
-  /** Where playback is meant to be: during a load that is the load's own position and play state. */
-  get wantedPos() { return this.loading ? this.loadingPos : this.position; }
-  get wantedPlay() { return this.loading ? this.loadingPlay : this.isPlaying; }
   get exclusiveWanted() { return this.s.outputMode === 'coreaudio-exclusive'; }
   /** The output the app wants; the helper resolves it (system output, fallback when the DAC is missing). */
   output() { return { device: this.s.deviceId || 'default', exclusive: this.exclusiveWanted, autoRate: this.s.autoSampleRate !== false }; }
@@ -81,7 +78,7 @@ class NativeAudioEngine extends WebAudioEngine {
     const deadDevice = /start hung/.test(this.restartReason || '') && !this.played && (this.hardware.deviceName || this.deviceName());
     this.restartReason = null; this.played = false;
     this.loading = false;
-    ++this.loadEpoch; ++this.preloadEpoch; ++this.seekEpoch; this.preloadedFor = null; this.preloading = false;
+    ++this.loadEpoch; ++this.preloadEpoch; ++this.seekEpoch; this.preloadedFor = null; this.preloadsSent.clear(); this.preloading = false;
     this.loaded = false; this.st.playing = false; this.signal = null; this.hardware = {}; this.held = false;
     this.bindMediaKeys(false);
     if (this.closed) return;
@@ -171,7 +168,8 @@ class NativeAudioEngine extends WebAudioEngine {
   /** Gapless: the preloaded track took over inside the helper. */
   onStarted(m) {
     if (m.hardware) this.setHardware(m.hardware);
-    if (this.preloadedFor && this.preloadedFor.id === m.id) this.decode = this.prepared.get(this.preloadedFor);
+    const next = this.preloadedTrack(m.id);
+    if (next) this.decode = this.prepared.get(next) || this.decode;
     this.preloadTried = null;
     this.onGapless(m.id);
   }
@@ -180,14 +178,14 @@ class NativeAudioEngine extends WebAudioEngine {
     this.setHardware(m.hardware);
     if (this.loaded && typeof m.playing === 'boolean') this.st.playing = m.playing;
     if (Number.isFinite(m.pos)) { this.st.pos = m.pos; this.statusAt = Date.now(); }
-    if (DropsPreload.has(m.reason)) { ++this.preloadEpoch; this.preloadedFor = null; this.preloadTried = null; this.preloading = false; }
+    if (DropsPreload.has(m.reason)) { ++this.preloadEpoch; this.preloadedFor = null; this.preloadsSent.clear(); this.preloadTried = null; this.preloading = false; }
     Log.info(`Core Audio output (${m.reason}): ${m.hardware && m.hardware.deviceName} ${m.hardware && m.hardware.rate} Hz`);
     this.refreshSignal(); this.emit('changed'); this.emit('devicechange');
   }
   /** The device went away, another app took it, or a move failed. The helper keeps the track paused at its place; Play continues there. */
   onLost(m) {
     const pos = Number.isFinite(m.pos) && m.pos >= 0 ? m.pos : this.position;
-    ++this.preloadEpoch; this.preloadedFor = null; this.preloading = false; this.preloadTried = null;
+    ++this.preloadEpoch; this.preloadedFor = null; this.preloadsSent.clear(); this.preloading = false; this.preloadTried = null;
     this.st.playing = false; this.st.pos = pos; this.statusAt = Date.now();
     this.hardware = { ...this.hardware, open: false, exclusive: false };
     if (this.track) this.s.resumePosition = pos;
@@ -216,7 +214,7 @@ class NativeAudioEngine extends WebAudioEngine {
       dsp: this.s.dsp, stage: DspStage.native(), gain: this.digitalGain(), rg: this.rgGain(t) };
   }
   async load(t, pos, play) {
-    const epoch = ++this.loadEpoch; ++this.preloadEpoch; ++this.seekEpoch; await this.ready; if (epoch !== this.loadEpoch) return;
+    const epoch = ++this.loadEpoch; ++this.preloadEpoch; ++this.seekEpoch; this.preloadsSent.clear(); await this.ready; if (epoch !== this.loadEpoch) return;
     const same = this.track && this.track.id === t.id;
     this.emit('loading', t); this.track = t; this.loaded = false;
     // A reload of the same track (seek, ReplayGain, recovery) keeps its signal badge instead of flashing 已停止.
@@ -290,7 +288,7 @@ class NativeAudioEngine extends WebAudioEngine {
     if (r && r.ok) {
       this.setHardware(r.hardware); this.st.playing = !!r.playing;
       if (Number.isFinite(r.pos)) { this.st.pos = r.pos; this.statusAt = Date.now(); }
-      ++this.preloadEpoch; this.preloadedFor = null; this.preloadTried = null; this.preloading = false;
+      ++this.preloadEpoch; this.preloadedFor = null; this.preloadsSent.clear(); this.preloadTried = null; this.preloading = false;
     } else {
       // the helper says what is open and playing after the failed switch (often nothing: paused at its place)
       this.st.playing = !!(r && r.playing);
@@ -316,7 +314,7 @@ class NativeAudioEngine extends WebAudioEngine {
       const prepared = await this.prepare(next);
       if (epoch !== this.preloadEpoch || !this.isPlaying || this.peekNext() !== next) return;
       if (this.s.autoSampleRate !== false && prepared.rate !== this.st.rate) return;
-      this.preloadedFor = next; this.send({ c: 'preload', ...this.options(next, prepared), pos: 0 });
+      this.preloadedFor = next; this.preloadsSent.set(next.id, next); this.send({ c: 'preload', ...this.options(next, prepared), pos: 0 });
     } catch (e) { Log.error('Native preload', e); }
     finally { if (epoch === this.preloadEpoch) this.preloading = false; }
   }
@@ -335,7 +333,7 @@ class NativeAudioEngine extends WebAudioEngine {
     this.pausedAt = this.loaded ? this.position : null;
     this.send({ c: 'stop', hold });
     this.held = hold;
-    this.loaded = false; this.track = null; this.signal = null; this.preloadedFor = null; this.st.playing = false;
+    this.loaded = false; this.track = null; this.signal = null; this.preloadedFor = null; this.preloadsSent.clear(); this.st.playing = false;
     if (!hold) this.hardware = { ...this.hardware, open: false, exclusive: false };
     this.emit('changed');
   }

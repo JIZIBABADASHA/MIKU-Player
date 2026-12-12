@@ -296,3 +296,7 @@ upd-drop-M        | mac/app/main/updater.js           | this\.dropUsedInstallers
 inst-manifest-W   | windows/installer.iss             | if CurStep = ssInstall then DropOldFiles\(\);
 pkg-upgrade-M     | mac/build/make_pkg.py             | <bundle id="{BUNDLE_ID}"/>
 inst-backups-W    | windows/installer.iss             | Name: "\{app\}\\wwwroot-backup\*"
+player-wanted-M1   | mac/app/main/player.js            | this\.load\(this\.current, 0, this\.engine\.wantedPlay \|\| !this\.engine\.track\);
+player-wanted-M2   | mac/app/main/audio.js             | get wantedPlay\(\)
+player-toggle-M    | mac/app/main/player.js            | if \(same && e\.isLoading\) return this\.load\(t, e\.wantedPos, !e\.wantedPlay\);
+gapless-started-M  | mac/app/main/web-audio.js         | this\.preloadsSent\.get\(id\)

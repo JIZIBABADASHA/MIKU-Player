@@ -59,6 +59,13 @@ class AudioEngine extends EventEmitter {
   get liveLatency() { return this.backend?.liveLatency ?? null; }
   get isPlaying() { return !!this.backend?.isPlaying; }
   get isLoaded() { return !!this.backend?.isLoaded; }
+  /**
+   * Whether playback is meant to go on: during a load, what that load will do (a track opening counts as playing, so a
+   * second Next while it opens keeps playing). A module's core without it: what plays now.
+   */
+  get wantedPlay() { const b = this.backend; return !!(b && (b.wantedPlay ?? b.isPlaying)); }
+  /** Where playback is meant to be: during a load, the place it is opening at. */
+  get wantedPos() { const b = this.backend; return (b && (b.wantedPos ?? b.position)) || 0; }
   get position() { return this.backend?.position || 0; }
   get st() { return this.backend?.st || {}; }
   get track() { return this.backend?.track || null; }
@@ -70,7 +77,8 @@ class AudioEngine extends EventEmitter {
   set pausedAt(v) { if (this.backend) this.backend.pausedAt = v; }
   deviceName() { return this.backend?.deviceName() || '系統預設輸出'; }
   meter() { return this.backend?.meter() || { l: 0, r: 0, clips: 0, underruns: 0 }; }
-  load(...a) { return this.changeTask.then(() => this.backend.load(...a)); }
+  // the tracks sent as the next one are forgotten at once: a gapless start of one of them from now on is not this load's
+  load(...a) { this.backend?.preloadsSent?.clear(); return this.changeTask.then(() => this.backend.load(...a)); }
   pause() { this.backend?.pause(); }
   resume() { return this.backend?.resume(); }
   seek(...a) { return this.backend?.seek(...a); }
