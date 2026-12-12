@@ -244,7 +244,9 @@ def component(app, arch, version, mkbom, out_dir):
     <payload numberOfFiles="{n}" installKBytes="{kb}"/>
     <bundle path="./MIKU.app" id="{BUNDLE_ID}" CFBundleShortVersionString="{version}" CFBundleVersion="{version}"/>
     <bundle-version/>
-    <upgrade-bundle/>
+    <upgrade-bundle>
+        <bundle id="{BUNDLE_ID}"/>
+    </upgrade-bundle>
     <update-bundle/>
     <atomic-update-bundle/>
     <strict-identifier/>

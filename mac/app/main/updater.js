@@ -105,8 +105,21 @@ class Updater {
 
   /** Checks 30 seconds after the start and then every 6 hours while automatic updates are on. */
   start() {
+    this.dropUsedInstallers();
     const tick = () => { if (this.auto() && !this.running) this.check(true).catch(() => { }); };
     this.timers = [setTimeout(tick, 30000), setInterval(tick, Every)];
+  }
+  /**
+   * The installer of this version or an older one (the update that just ran) and a download that never finished are of
+   * no use any more: they stayed in the cache until the next update was downloaded.
+   */
+  dropUsedInstallers() {
+    try {
+      for (const f of fs.existsSync(CacheDir) ? fs.readdirSync(CacheDir) : []) {
+        const m = /^MIKU-(.+)-mac\.pkg$/.exec(f);
+        if ((m && compare(m[1], this.version) <= 0) || f.endsWith('.partial')) fs.rmSync(path.join(CacheDir, f), { force: true, recursive: true });
+      }
+    } catch (e) { Log.error('[update] cache', e); }
   }
   stop() { for (const t of this.timers || []) { clearTimeout(t); clearInterval(t); } }
 

@@ -73,7 +73,31 @@ sealed class Updater
     }
 
     /// <summary>Checks 30 seconds after the start and then every 6 hours while automatic updates are on.</summary>
-    public void Start() => _timer = new System.Threading.Timer(_ => { if (_auto()) _ = Task.Run(() => Check(background: true)); }, null, TimeSpan.FromSeconds(30), Every);
+    public void Start()
+    {
+        DropUsedInstallers();
+        _timer = new System.Threading.Timer(_ => { if (_auto()) _ = Task.Run(() => Check(background: true)); }, null, TimeSpan.FromSeconds(30), Every);
+    }
+
+    /// <summary>
+    /// The installer of this version or an older one (the update that just ran) and a download that never finished are
+    /// of no use any more: they stayed in the cache until the next update was downloaded (one installer is ~200 MB).
+    /// </summary>
+    void DropUsedInstallers()
+    {
+        try
+        {
+            if (!Directory.Exists(Cache)) return;
+            foreach (var f in Directory.EnumerateFiles(Cache))
+            {
+                string name = Path.GetFileName(f);
+                bool used = name.StartsWith("MIKU-Setup-", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+                    && Compare(name.Substring(11, name.Length - 15), _version) <= 0;
+                if (used || name.EndsWith(".partial", StringComparison.OrdinalIgnoreCase)) try { File.Delete(f); } catch { }
+            }
+        }
+        catch (Exception ex) { Log.Error("[update] cache", ex); }
+    }
 
     public void Stop() => _timer?.Dispose();
 

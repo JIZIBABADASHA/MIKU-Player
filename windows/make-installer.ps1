@@ -165,6 +165,13 @@ try {
     $dff = Join-Path $Dist 'ffmpeg'
     New-Item -ItemType Directory -Force -Path $dff | Out-Null
     Get-ChildItem $ff -File | Copy-Item -Destination $dff
+    # the files this version installs (not the modules in ext\, which the updater keeps): the next installer removes
+    # those of them it no longer has (installer.iss DropOldFiles), so an update leaves nothing of the old version behind
+    $manifest = Join-Path $Dist 'install-files.txt'
+    $root = (Resolve-Path $Dist).Path.TrimEnd('\')
+    $rel = Get-ChildItem $Dist -Recurse -File | ForEach-Object { $_.FullName.Substring($root.Length).TrimStart('\') } |
+        Where-Object { $_ -notmatch '^ext\\' -and $_ -ne 'install-files.txt' } | Sort-Object
+    [IO.File]::WriteAllLines($manifest, [string[]]$rel, (New-Object Text.UTF8Encoding $false))
 
     # ── 4. Inno Setup ───────────────────────────────────────
     Say '[4/4] 準備 Inno Setup...'

@@ -69,8 +69,13 @@ ja.WebView2Missing=このパソコンには、MIKU の画面表示に必要な M
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [InstallDelete]
-; replaced by wwwroot\themes\*.css (one sheet per theme)
-Type: files; Name: "{app}\wwwroot\themes.css"
+; An update leaves nothing of the old version behind. The files a version installed are listed in install-files.txt
+; and the next installer removes them first (DropOldFiles); for an install from before that list, the interface and
+; the program's own DLLs are cleared here (all of them come again from this installer). ext\ (modules), language.txt
+; and the uninstaller stay.
+Type: filesandordirs; Name: "{app}\wwwroot"
+Type: files; Name: "{app}\*.dll"
+Type: files; Name: "{app}\*.pdb"
 
 [Files]
 Source: "dist\MIKU\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -113,9 +118,29 @@ begin
   Result := ExpandConstant('{param:relaunch|0}') = '1';
 end;
 
+// Removes the files the installed version put in (its install-files.txt, made by make-installer.ps1), before this
+// version's are copied: a file it no longer has would otherwise stay. Never the modules (ext\) or language.txt.
+procedure DropOldFiles();
+var list: TArrayOfString; i: Integer; f, dir, app: String;
+begin
+  app := ExpandConstant('{app}');
+  if not LoadStringsFromFile(app + '\install-files.txt', list) then Exit;
+  for i := 0 to GetArrayLength(list) - 1 do
+  begin
+    f := Trim(list[i]);
+    if (f = '') or (Pos('..', f) > 0) or (Pos(':', f) > 0) or (Copy(f, 1, 1) = '\') or
+       (CompareText(Copy(f, 1, 4), 'ext\') = 0) or (CompareText(f, 'language.txt') = 0) then Continue;
+    DeleteFile(app + '\' + f);
+    // a folder left empty goes too (one this version has is made again when its files are copied)
+    dir := ExtractFileDir(app + '\' + f);
+    while (Length(dir) > Length(app)) and RemoveDir(dir) do dir := ExtractFileDir(dir);
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var code: Integer;
 begin
+  if CurStep = ssInstall then DropOldFiles();
   if CurStep = ssPostInstall then
     SaveStringToFile(ExpandConstant('{app}\language.txt'), MikuLang(), False);
   if (CurStep = ssPostInstall) and (not WizardSilent) and (not HasWebView2()) then
