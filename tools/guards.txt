@@ -212,7 +212,7 @@ prodsp-mac-cmake   | De-Asspy/miku/pack-mac.sh | command -v cmake >/dev/null 2>&
 prodsp-mac-must   | mac/build/build.sh | MIKU_ALLOW_NO_PRODSP
 dsp-space-cues     | De-Asspy/native/prodsp_space.h | const double own = bandLag\(p->h\(d, 0\), p->h\(d, 1\), p->len, rate\);
 dsp-space-presets  | De-Asspy/web/prodsp.js | const SPACE_PRESETS = \[
-dsp-side-col-css   | windows/wwwroot/app.css | #dsp:not\(\.full\) \.dsp-group, #dsp:not\(\.full\) \.dsp-tips \{ display: none; \}
+dsp-side-col-css   | windows/wwwroot/app.css | #dsp:not\(\.full\) \.dsp-group \{ display: none; \}
 dsp-side-col-css2  | windows/wwwroot/app.css | #dsp:not\(\.full\) \.dsp-status \.dsp-chain \{ flex-direction: column;
 dsp-side-open      | windows/wwwroot/dsp.js | : \(\) => this\.setFull\(true, x\.key\);
 dsp-side-morph     | windows/wwwroot/dsp.js | if \(was\) this\.morph\(was, on\);
@@ -354,3 +354,11 @@ i18n-rl-partial-ui  | windows/wwwroot/i18n-dict.js     | "\{0\} / \{1\} 首 · \
 sig-prime-gpu-ui    | windows/wwwroot/core.js          | PageEffects\.softGpu\(\)\) return;
 blink-discrete-ui   | windows/wwwroot/effects.js       | discrete: new Map\(\[\['tm-cur-blink', \.5\]\]\)
 cv-link-linear-ui   | windows/wwwroot/core.js          | byNorm\.get\(k\)
+dsp-bubbles-c      | windows/wwwroot/app.css            | animation: dsp-bubbles 6s linear infinite;\n\}\n@keyframes dsp-bubbles \{ from \{ background-position
+dsp-bubbles-M-c    | mac/app/wwwroot/app.css            | animation: dsp-bubbles 6s linear infinite;\n\}\n@keyframes dsp-bubbles \{ from \{ background-position
+gold-ly-above-c    | windows/wwwroot/themes/gold.css    | #lyrics \.ly-line\.ly-above:not\(\.on\):not\(:hover\) \{ opacity: \.42; \}
+gold-ly-above-M-c  | mac/app/wwwroot/themes/gold.css    | #lyrics \.ly-line\.ly-above:not\(\.on\):not\(:hover\) \{ opacity: \.42; \}
+regress-engine-c   | tools/regress.sh                   | --engine "\$ENGINE"
+badge-settle-c     | windows/tools/ui-sweep/badge-test.js | IdleFx\.steps
+mock-hostlike-c    | windows/tools/ui-sweep/mock.js     | asio: \[\]
+yt-bar-wrap-c      | windows/wwwroot/app.css            | \.yt-bar \{ display: flex; flex-wrap: wrap;

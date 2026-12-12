@@ -75,6 +75,9 @@ checker found something there). Pages: home (paired with another computer, so th
 settings, home with a MoodWave channel (`homemw`) or station (`homeradio`) playing, now playing with a Japanese title
 (`np`), a very long title (`np2`), no lyrics (`npnl`), lyrics without timing (`npplain`), a MoodWave channel (`npmw`,
 `npplainmw`) and a MoodWave station (`npradio`). `--title 'レプリカント'` tries one title of your own.
+`--scen pages` walks the other pages: the lists, an artist, search, the settings tabs and YouTube Music's bar (`ytmusic`).
+The mock host answers with the same fields as the real hosts (`remoteLib.info` with its `remotes`, `devices` with `asio`,
+the state's `volumeDb`): with one missing, 設定 › 曲庫 drew no 遠端音樂庫 section and YouTube Music's page threw, unnoticed.
 
 ## Before / after (diff.py)
 

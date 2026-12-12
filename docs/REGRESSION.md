@@ -31,6 +31,7 @@
 | BAR-14 | **每個拉條都好拉，尤其音量**（12-01 測試者：「我覺得最多到 −30 差不多了」「現在很難調整」「我要拉 3dB 超難拉」；使用者：「你的拉條怎麼都很難拉」）：音量條常用的 0 到 −30 dB 線性佔整條的右邊 88%（以前 60 dB 佔 90%），−30 到 −60 dB 擠在左邊 12%，最左端靜音；音量條各寬度都比以前長約 20–40 px（1440 寬約 110 px，1366 約 90 px），fit.js 撞到時照舊一步一步收。播放列的拉條（音量、進度）抓住圓點（10 px 內）不跳、從原位置拖，點別處才跳過去；按住 Shift 十倍細；能點到的高度上下各多 5 px。音量：滾輪 1 dB（Shift 0.5）、可用 Tab 選到，方向鍵 0.5 dB、Shift／PageUp／PageDown 3 dB、Home 0 dB、End 靜音（不會順便快轉）；右邊的 dB 數字點一下可輸入（3 或 −3 都是 −3 dB）。所有原生拉條（`.range`：DSP、設定）能點到的高度 4 → 22 px，外觀和版面不變；設定頁的緩衝、文字大小、滾輪行數拉條和 DSP 一樣的手感（fineRange：不跳、Shift 細、滾輪、雙擊回預設），右邊數值可輸入 | W+M | auto:guard `slider-*` + `eq-test.js` + manual（兩個平台：音量拉到 −3 dB、Shift 微調、點 dB 輸入；設定頁拖文字大小） | 12-01 |
 | BAR-15u | **快速切歌時播放列封面的佔位底色不會被上一首遲到的封面清掉**（12-12 檢查：上一張專輯的封面晚到，load 事件把新專輯佔位格的漸層底色清成空白，只剩字母）：fillArt 的 onload 只在那張圖還在格子裡時才動手 | W+M | auto:guard `art-stale-ui` + manual（慢網路 / 遠端音樂庫連按下一首） | 12-12 |
 | BAR-16u | 沒有 GPU（軟體繪圖）時不在開機後畫 1.5 秒的資訊卡背面暖身（SigCard.prime：只是為了讓 GPU 先編好 shader；軟體繪圖下只燒約 1.4 秒 CPU）。看不到任何差別 | W+M | auto:guard `sig-prime-gpu-ui` | 12-12 |
+| BAR-15c | 訊號標籤的小視窗（點播放列的格式標籤）DSP 那一張：兩側的小氣泡一直往上冒（`dsp-bubbles`，6 秒一輪），不會每 6 秒整張從下面浮上來、淡入一次。原因：app.css 有兩個 `@keyframes dsp-rise`，後面 DSP 面板卡片進場用的那個蓋掉了氣泡的，氣泡改名 | W+M | auto:guard `dsp-bubbles-c` + manual（DSP 開著，點播放列的格式標籤，看 DSP 那張兩側的氣泡；DSP 面板打開時卡片照舊從下面浮上來一次） | 12-12 |
 
 ## 2. 正在播放頁（全螢幕）
 
@@ -75,6 +76,7 @@
 | LY-12u | **換歌時上一首的歌詞來源、翻譯鈕不會留著**：新歌歌詞載入中只留空白欄（版面不跳）；主程式回 null 或出錯時顯示「找不到歌詞」與「找歌詞」，和本來就沒有歌詞的歌一樣（以前永遠停在上一首的「歌詞來源：LRCLIB」＋空白欄） | W+M | auto:guard `ly-none-ui` + manual（換到一首沒有歌詞的歌、斷網換歌） | 12-12 |
 | LY-13u | 歌詞還在載入時同一首歌被重畫（封面到了、曲庫重讀、CD 0.8 / 4 秒的檢查），不會再要一次歌詞、重建一次列表 | W+M | auto:guard `ly-inflight-ui` | 12-12 |
 | LY-14u | 「可能的歌詞」清單的長度不會出現「3:60」（用共用的 fmtTime） | W+M | auto:guard `ly-cand-time-ui` | 12-12 |
+| LY-4c | 金色（日 / 夜）捲出上緣的那句也不留清楚的半句：頂端已出框的行（nowplaying.js 標 `.ly-above`）淡到 .42，跟其他主題一樣讓框頂的淡出帶走剩下的列和翻譯；完整看得到的行照舊 .72–.85、10px 內距（12-12 深度檢查：900x1200 暫停在 65 / 74 / 83 / 95 秒，四個位置都留著半句和清楚的翻譯，其他主題 0 個） | W+M | auto:half（ui-sweep np / npmw；900x1200）+ guard `gold-ly-above-c` | 12-12 |
 
 ## 4. 主題（15 個以上，每個都有日 / 夜）
 
@@ -129,6 +131,7 @@
 | UI-17u | **我的最愛在別處改了（手機遙控、id 改名），畫面跟著更新**：我的最愛頁、首頁的「我的最愛」那一排（列的專輯變了才重畫）、曲目列的愛心當場換；自己按愛心時主程式的回音不會重畫 | W+M | auto:guard `favs-refresh-ui` + manual（開著我的最愛頁，用手機加 / 移一首） | 12-12 |
 | UI-18u | 更換封面 / 演出者圖片的視窗：游標在搜尋框或網址框裡按 Esc 就關（和標籤編輯、封面檢視一樣）；輸入法選字中按 Esc 不關 | W+M | auto:guard `artpick-esc-ui` | 12-12 |
 | UI-19u | 設定 › 其他 › 關於的「快捷鍵」那一行跟著改過的按鍵：都是預設時照舊（Windows Ctrl、Mac ⌘），改過其中一個就列出每個動作現在的按鍵 | W+M | auto:guard `keys-line-W-ui` `keys-line-M-ui` + manual（改「音量 +1 dB」再看關於） | 12-12 |
+| UI-17c | YouTube Music 頁上方那排在窄視窗（800 px 以下）換成兩列（輸出選擇移到下一列靠右），首頁 / 喜歡的音樂 / 音樂庫和「YouTube Music」標題不會被擠到字在框裡換行、上下被裁掉；寬視窗照舊一列。金色白天黑色播放區上的「載入 YouTube Music…」用夜版的金色淡字（原本 1.76:1 幾乎看不到）。12-12 深度檢查：ui-sweep 新增的 `ytmusic` 頁發現 | W+M | auto:half, clip, faint（ui-sweep `--scen ytmusic`，760x900、800x600）+ guard `yt-bar-wrap-c` | 12-12 |
 
 ## 6. 曲庫、搜尋
 
@@ -253,6 +256,7 @@
 | FLOW-6 | `Extensions/` 底下的改動（MoodWave 等）只推到 fork 分支、或只把檔案寫進安裝目錄，都不算完成：同一次要把 MIKU-Player 的 submodule 指到那個 commit 並推上 main，否則下次重建就回到舊版（11-26 的封面左右滑、提示壓框就是這樣不見的）。`tools/regress.sh` 會檢查 submodule 取出的版本和 main 記的一致。 |
 | FLOW-7 | 不需要上 GitHub 的檔案不 commit：測試截圖、紀錄、`node_modules`、暫存資料夾、建置產物、一次性工具。新出現這類檔案就加進 `.gitignore`。（11-29） |
 | FLOW-8 | 介面上的每個字（含主程式回傳的錯誤訊息）都要有简体中文、English、日本語翻譯：新字串和功能同一個 commit 加進 `windows/wwwroot/i18n-dict.js`。播放清單、遠端音樂庫、匯入 LRC、手機遙控 / Tailscale、各主題的輕量化選項原本漏翻，11-29 補齊（`tools/guards.txt` 的 `i18n-*`）。手機遙控網頁（`remote/`）目前只有中文。（11-29） |
+| FLOW-9c | 檢查工具在只有系統 Chrome 的機器上也能跑：`tools/regress.sh` 沒裝 Playwright 的 WebKit 時，ui-sweep、eq-test、De-Asspy ui-test 改用 Chromium（`ENGINE=webkit\|chromium` 可指定；預設照舊 WebKit），eq-test、badge-test、De-Asspy ui-test 跟 sweep.js 一樣在 Playwright 自帶的 Chromium 不在時用 `/usr/bin/google-chrome`。badge-test 等量的字、它的框和播放列上的過場跑完才量，徽章自己無限循環的裝飾（稀有徽章掃過的光、光暈）停在一輪的開頭（連 IdleFx 每秒 24 步的步進也暫停）：以前固定等 200 ms，偶爾量到換主題的半途或掃光正經過字的時候而失敗。mock.js 的欄位和主機一樣（`remoteLib.info` 的 `remotes` 等、`devices` 的 `asio`、`state.volumeDb`），設定 › 曲庫的「遠端音樂庫」和 YouTube Music 頁（sweep 新增 `ytmusic` 頁）畫得出來。（12-12） |
 
 ---
 

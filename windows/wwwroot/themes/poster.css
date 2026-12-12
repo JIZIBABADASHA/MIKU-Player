@@ -72,7 +72,6 @@
 :root[data-theme="poster"] .msel-opt.on .msel-ck { background: #f6eedb; color: var(--ps-red); }
 
 /* 卡片：封面不加圓角；滑過時後面錯開一塊紅 */
-:root[data-theme="poster"] .card .art { box-shadow: 0 0 0 1px rgba(var(--ink), .16); }
 :root[data-theme="poster"] .card:hover .art { transform: translate(-3px, -3px); box-shadow: 0 0 0 1px rgba(var(--ink), .16), 8px 8px 0 var(--ps-red); }
 :root[data-theme="poster"] .card .t1 { font-weight: 700; }
 :root[data-theme="poster"] .card:hover .t1 { color: var(--teal-2); }
@@ -115,16 +114,12 @@
 :root[data-theme="poster"] .np-top :is(.icon-btn, .pill):hover { background: var(--surface-2); }
 :root[data-theme="poster"] .np-top .pill.on { background: var(--ps-red); color: #f6eedb; box-shadow: inset 0 0 0 2px var(--ps-red); }
 :root[data-theme="poster"] .np-top .src:not(:empty) { background: var(--surface); color: var(--text-2); padding: 3px 8px; box-shadow: inset 0 0 0 1.5px var(--line-2); }
-:root[data-theme="poster"] .np-cover { box-shadow: 0 0 0 1px rgba(var(--np-ink), .2), 14px 14px 0 rgba(var(--np-ink), .9); }
-:root[data-theme="poster"]:where([data-mode="night"]) .np-cover { box-shadow: 0 0 0 1px rgba(239,228,203,.2), 14px 14px 0 #000; }
-:root[data-theme="poster"][data-ext-source="moodchannels"]:not(.mc-radio) .np-cover { box-shadow: 0 0 0 1px rgba(239,228,203,.2), 14px 14px 0 #000; }
 :root[data-theme="poster"] .np-ctrl .icon-btn.on { color: var(--teal); }
 :root[data-theme="poster"] .pill.on { background: var(--ps-red); color: #f6eedb; }
 :root[data-theme="poster"] .ly-line .w { background-image: linear-gradient(90deg, var(--teal) 0, var(--teal) var(--p, 0%), rgba(var(--np-ink), .4) var(--p, 0%)); }
 :root[data-theme="poster"] .scroll-bubble { background: var(--ps-red); color: #f6eedb; }
 
 /* 好讀優先：沒在唱的歌詞、翻譯、時間、播過的佇列都不要太淡 */
-:root[data-theme="poster"] #lyrics .ly-line:not(.on):not(:hover) { opacity: .74; }
 :root[data-theme="poster"] .ly-line .tr { color: rgba(var(--np-ink), .88); }
 :root[data-theme="poster"] .np-seek .times { color: rgba(var(--np-ink), .78); font-weight: 600; }
 :root[data-theme="poster"] .qrow.past { opacity: .8; }
@@ -255,7 +250,6 @@
   clip-path: polygon(0 0, 100% 0, calc(100% - 11px) 50%, 100% 100%, 0 100%, 11px 50%);
 }
 :root[data-theme="poster"] .rail-head h2::before { z-index: -1; background: var(--ps-ribbon); }
-:root[data-theme="poster"] .rail-head h2::after { z-index: -2; background: var(--ps-sh); translate: 4px 4px; }
 
 /* 設定裡每一塊的標題前面一顆四角星 */
 :root[data-theme="poster"] .sect > h2::before, :root[data-theme="poster"] .sect .tx > h2::before {

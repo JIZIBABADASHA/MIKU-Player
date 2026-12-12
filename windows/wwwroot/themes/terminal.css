@@ -2,38 +2,25 @@
    loaded (themes.js Theme.sheet). A selector must start with :root[data-theme...] to belong here. */
 
 :root[data-theme="terminal"] .tp-opt.on { background: var(--tm-fill); color: var(--on-accent); box-shadow: none; }
-:root[data-theme="terminal"] #sidebar { border-right: 1px dashed var(--line-2); }
 :root[data-theme="terminal"]:where([data-mode="day"]) #sidebar { padding-right: 34px; }
 @media (max-width: 1180px) {:root[data-theme="terminal"]:where([data-mode="day"]) #sidebar { padding-right: 12px; background: #f6f7f0; }
 }
 :root[data-theme="terminal"] .nav a { border-radius: 0; }
 :root[data-theme="terminal"] .nav a:hover { background: rgba(var(--teal-rgb), .1); color: var(--text-hi); }
 :root[data-theme="terminal"] .nav-label { color: var(--text-3); letter-spacing: .08em; text-transform: uppercase; }
-:root[data-theme="terminal"] .nav-label::before { content: "> "; color: var(--teal); }
 :root[data-theme="terminal"] .nav-pill { background: var(--tm-fill); border-radius: 0; box-shadow: none; }
-:root[data-theme="terminal"] .nav-pill::before { display: none; }
 :root[data-theme="terminal"] .nav a.on, :root[data-theme="terminal"] .nav a.on svg.i, :root[data-theme="terminal"] .nav a.on .count, :root[data-theme="terminal"] .nav a.on:hover { color: var(--on-accent); }
 :root[data-theme="terminal"] :is(#topbar.solid, .set-band) { background: rgba(var(--bg-rgb), .92); }
 :root[data-theme="terminal"] .page-head h1, :root[data-theme="terminal"] .hero h1, :root[data-theme="terminal"] .np-title { text-shadow: var(--tm-glow); letter-spacing: -.02em; }
 :root[data-theme="terminal"] .page-head h1::after { content: "▌"; color: var(--teal); margin-left: .1em; font-weight: 400; }
-:root[data-theme="terminal"] .rail-head h2::before { content: "$ "; color: var(--teal); }
 :root[data-theme="terminal"] .sect h2::before { content: "# "; color: var(--teal); }
 :root[data-theme="terminal"] :is(.search, .round-btn, .btn, .seg, .seg button, .chip, .sig, .out-btn, select.sel, input.inp, .badge, .switch, .row, .qrow, .sect, .dsp-card, .drawer, .pop, .modal, .toast, .card .art, .card .play, .hero .cover, .np-cover, .playbtn, .pill, .np-top .icon-btn, .scroll-bubble, .msel-btn, .msel-menu, .msel-opt, .eq-graph, .eq-handle) { border-radius: 0; }
 :root[data-theme="terminal"] .switch::after, :root[data-theme="terminal"] .slider .track, :root[data-theme="terminal"] .slider .fill { border-radius: 0; }
 :root[data-theme="terminal"][data-ext-source="moodchannels"]:not(.mc-radio) #np .slider .track, :root[data-theme="terminal"][data-ext-source="moodchannels"]:not(.mc-radio) #bar .slider .track, :root[data-theme="terminal"][data-ext-source="moodchannels"]:not(.mc-radio) #np .slider .fill, :root[data-theme="terminal"][data-ext-source="moodchannels"]:not(.mc-radio) #bar .slider .fill { border-radius: 0; }
-:root[data-theme="terminal"] .search { background: transparent; border: 1px solid var(--line-2); }
-:root[data-theme="terminal"] .search:focus-within { border-color: var(--teal); box-shadow: var(--tm-glow-box); }
 :root[data-theme="terminal"] .round-btn { background: transparent; border: 1px solid var(--line-2); }
 :root[data-theme="terminal"] .btn { background: transparent; border: 1px solid var(--line-2); box-shadow: none; }
 :root[data-theme="terminal"] .btn:hover { background: rgba(var(--teal-rgb), .1); }
-:root[data-theme="terminal"] .btn.primary { background: var(--tm-fill); border-color: var(--tm-fill); color: var(--on-accent); box-shadow: none; }
 :root[data-theme="terminal"] .btn.ghost { border-color: transparent; }
-:root[data-theme="terminal"] .seg { background: transparent; box-shadow: inset 0 0 0 1px var(--line-2); }
-:root[data-theme="terminal"] .seg button.on { background: var(--tm-fill); color: var(--on-accent); box-shadow: none; }
-:root[data-theme="terminal"] .switch { background: transparent; box-shadow: inset 0 0 0 1px var(--line-2); }
-:root[data-theme="terminal"] .switch.on { background: var(--tm-fill); box-shadow: none; }
-:root[data-theme="terminal"] .switch.on::after { background: var(--on-accent); }
-:root[data-theme="terminal"] .chip.on { border-color: var(--teal); color: var(--teal); }
 :root[data-theme="terminal"] .badge { background: transparent; box-shadow: inset 0 0 0 1px var(--line-2); }
 :root[data-theme="terminal"] .badge.hi { color: var(--teal); box-shadow: inset 0 0 0 1px rgba(var(--teal-rgb), .55); }
 :root[data-theme="terminal"] .badge.dsd { color: var(--pink); box-shadow: inset 0 0 0 1px var(--pink-line); }
@@ -55,16 +42,12 @@
 
 /* 卡片 */
 :root[data-theme="terminal"] .card .art { box-shadow: 0 0 0 1px var(--line-2); }
-:root[data-theme="terminal"] .card:hover .art { box-shadow: 0 0 0 1px var(--teal), var(--tm-glow-box); }
 :root[data-theme="terminal"] .card:hover .t1 { color: var(--teal); }
 :root[data-theme="terminal"] .card .play { background: var(--tm-fill); color: var(--on-accent); box-shadow: none; }
-:root[data-theme="terminal"] .card .t2, :root[data-theme="terminal"] .row .tt .a { color: var(--text-3); }
 
 /* 列表與面板 */
 :root[data-theme="terminal"] .thead { background: var(--bg); border-bottom: 1px dashed var(--line-2); text-transform: uppercase; letter-spacing: .06em; }
 :root[data-theme="terminal"] .row:hover { background: rgba(var(--teal-rgb), .08); }
-:root[data-theme="terminal"] .row.playing { background: rgba(var(--teal-rgb), .14); box-shadow: inset 3px 0 0 var(--teal); }
-:root[data-theme="terminal"] .row.playing .tt div:first-child, :root[data-theme="terminal"] .qrow.cur .t { color: var(--teal); text-shadow: var(--tm-glow); }
 :root[data-theme="terminal"] .eq i { background: var(--teal); }
 :root[data-theme="terminal"] .sect, :root[data-theme="terminal"] .dsp-card { background: rgba(var(--bg-rgb), .72); border: 1px solid var(--line-2); box-shadow: none; }
 :root[data-theme="terminal"] .drawer, :root[data-theme="terminal"] .pop, :root[data-theme="terminal"] .modal { border: 1px solid var(--line-2); }
@@ -87,12 +70,6 @@
 :root[data-theme="terminal"]:where([data-mode="day"]) .tracks .vlist { background: repeating-linear-gradient(180deg, transparent 0 68px, var(--tm-bar) 68px 136px); }
 :root[data-theme="terminal"] .np-bg .layer.b.on { opacity: 0; }
 :root[data-theme="terminal"] .np-bg .layer.b { animation: none; }
-
-/* 終端機・日：右邊的送紙孔畫在這層上面，才不會被蓋掉 */
-:root[data-theme="terminal"]:where([data-mode="day"]:not([data-ext-source="moodchannels"]:not(.mc-radio))) #np .np-wrap::before {
-  background: radial-gradient(circle, rgba(24,70,40,.16) 0 5px, transparent 5.6px) right 10px top calc(149px - var(--np-lift, 0px)) / 22px 34px repeat-y,
-              linear-gradient(90deg, transparent 16%, color-mix(in srgb, var(--np-calm) 12%, transparent) 26%, color-mix(in srgb, var(--np-calm) 40%, transparent) 36%, color-mix(in srgb, var(--np-calm) 75%, transparent) 45%, var(--np-calm) 54%);
-}
 
 /* 終端機：直角、細框，選中的是實心的綠 */
 :root[data-theme="terminal"] .set-tabs, :root[data-theme="terminal"] .set-tabs button { border-radius: 0; }
@@ -138,7 +115,6 @@
 :root[data-theme="terminal"] .sect > h2 + .hint { padding-top: 0; }
 :root[data-theme="terminal"] .sect .theme-head { padding-top: 12px; }
 :root[data-theme="terminal"] .sect .theme-head h2 { margin: -24px 0 8px -8px; }
-:root[data-theme="terminal"] .tp { border-radius: 0; }
 
 /* ───────────── 5 · 標題與提示符號 ─────────────
    頁面標題：「$ 專輯█」，方塊游標慢慢閃（減少動態時不閃）；首頁的列標題前面也是「$」。
@@ -286,12 +262,6 @@
 :root[data-theme="terminal"] .np-seek .times { color: rgba(var(--np-ink), .78); }
 :root[data-theme="terminal"] .np-artist { color: rgba(var(--np-ink), .82); }
 :root[data-theme="terminal"] .np-ctrl .icon-btn { color: rgba(var(--np-ink), .88); border-radius: 0; }
-
-/* 歌詞的樣子在第 14 段（映像管螢幕／報表紙、打字） */
-:root[data-theme="terminal"]:where([data-mode="day"]:not([data-ext-source="moodchannels"]:not(.mc-radio))) #np .np-wrap::before {
-  background: radial-gradient(circle, rgba(24,70,40,.2) 0 4.5px, transparent 5px) right 0 top calc(149px - var(--np-lift, 0px)) / 22px 34px repeat-y,
-              linear-gradient(90deg, transparent 16%, color-mix(in srgb, var(--np-calm) 12%, transparent) 26%, color-mix(in srgb, var(--np-calm) 40%, transparent) 36%, color-mix(in srgb, var(--np-calm) 75%, transparent) 45%, var(--np-calm) 54%);
-}
 
 /* ───────────── 13 · 正在播放的歌詞：映像管螢幕（夜）／點陣印表機的報表紙（日） ─────────────
    歌詞那一欄變成一台機器的畫面：

@@ -1,74 +1,37 @@
 /* MIKU theme 'wood': its :root[data-theme] rules (shared rules: themes/common.css). Only the current theme's file is
    loaded (themes.js Theme.sheet). A selector must start with :root[data-theme...] to belong here. */
 
-:root[data-theme="wood"] #sidebar { border-right: 1px solid #0b0806; box-shadow: inset -1px 0 0 rgba(255,220,170,.06); }
 :root[data-theme="wood"]:where([data-mode="day"]) #sidebar { border-right: 1px solid #b89468; box-shadow: inset -1px 0 0 rgba(255,255,255,.35); }
-:root[data-theme="wood"] .nav a { color: #e3d2b8; }
-:root[data-theme="wood"]:where([data-mode="day"]) .nav a { color: #3d2f1f; }
-:root[data-theme="wood"] .nav a:hover { background: rgba(0,0,0,.14); color: #fff7ea; }
-:root[data-theme="wood"]:where([data-mode="day"]) .nav a:hover { background: rgba(255,250,240,.34); color: #1a130b; }
-:root[data-theme="wood"] .nav-label { color: #b79c7c; letter-spacing: .16em; }
-:root[data-theme="wood"]:where([data-mode="day"]) .nav-label { color: #7b6244; }
-:root[data-theme="wood"] .nav-pill { background: rgba(0,0,0,.22); border-radius: 8px; box-shadow: inset 0 1px 2px rgba(0,0,0,.25), 0 1px 0 rgba(255,225,180,.06); }
 :root[data-theme="wood"]:where([data-mode="day"]) .nav-pill { background: rgba(255,250,240,.53); box-shadow: inset 0 1px 2px rgba(90,60,30,.14), 0 1px 0 rgba(255,255,255,.5); }
-:root[data-theme="wood"] .nav-pill::before { background: #c4a06a; box-shadow: none; width: 2px; }
 :root[data-theme="wood"]:where([data-mode="day"]) .nav-pill::before { background: #a77b3c; }
-:root[data-theme="wood"] .nav a.on svg.i { color: #d9bd8f; }
 :root[data-theme="wood"]:where([data-mode="day"]) .nav a.on svg.i { color: #8a6128; }
-:root[data-theme="wood"] :is(#topbar.solid, .set-band) { background: rgba(29,25,21,.9); }
 :root[data-theme="wood"]:where([data-mode="day"]) :is(#topbar.solid, .set-band) { background: rgba(244,238,227,.9); }
-:root[data-theme="wood"] #bar { background: #171410; border-top: 1px solid rgba(196,160,106,.22); backdrop-filter: none; }
-:root[data-theme="wood"]:where([data-mode="day"]:not([data-ext-source="moodchannels"]:not(.mc-radio))) #bar { background: #ece3d3; border-top: 1px solid rgba(167,123,60,.22); }
 :root[data-theme="wood"] .playbtn { box-shadow: inset 0 1px 0 rgba(255,240,210,.45), 0 2px 8px rgba(0,0,0,.4); }
 :root[data-theme="wood"]:where([data-mode="day"]) .playbtn { box-shadow: inset 0 1px 0 rgba(255,250,235,.45), 0 2px 8px rgba(70,48,24,.16); }
-:root[data-theme="wood"] .playbtn:hover { background: #cfac78; }
 :root[data-theme="wood"]:where([data-mode="day"]) .playbtn:hover { background: #b58847; }
-:root[data-theme="wood"] .slider .track { background: rgba(255,230,195,.12); }
-:root[data-theme="wood"][data-ext-source="moodchannels"]:not(.mc-radio) #np .slider .track, :root[data-theme="wood"][data-ext-source="moodchannels"]:not(.mc-radio) #bar .slider .track { background: rgba(255,230,195,.12); }
 :root[data-theme="wood"]:where([data-mode="day"]) .slider .track { background: rgba(60,42,24,.16); }
-:root[data-theme="wood"] .slider .fill, :root[data-theme="wood"] .slider:hover .fill { background: #c4a06a; }
-:root[data-theme="wood"][data-ext-source="moodchannels"]:not(.mc-radio) #np .slider .fill, :root[data-theme="wood"][data-ext-source="moodchannels"]:not(.mc-radio) #bar .slider .fill, :root[data-theme="wood"][data-ext-source="moodchannels"]:not(.mc-radio) #np .slider:hover .fill, :root[data-theme="wood"][data-ext-source="moodchannels"]:not(.mc-radio) #bar .slider:hover .fill { background: #c4a06a; }
-:root[data-theme="wood"]:where([data-mode="day"]) .slider .fill, :root[data-theme="wood"]:where([data-mode="day"]) .slider:hover .fill { background: #a77b3c; }
-:root[data-theme="wood"] .search, :root[data-theme="wood"] .round-btn { background: rgba(255,230,195,.05); }
 :root[data-theme="wood"]:where([data-mode="day"]) .search, :root[data-theme="wood"]:where([data-mode="day"]) .round-btn { background: rgba(60,42,24,.07); }
-:root[data-theme="wood"] .card .art { border-radius: 4px; box-shadow: 0 0 0 1px rgba(255,230,195,.06), 0 10px 22px -10px rgba(0,0,0,.7); }
-:root[data-theme="wood"]:where([data-mode="day"]) .card .art { box-shadow: 0 0 0 1px rgba(60,42,24,.08), 0 10px 22px -10px rgba(70,48,24,.28); }
-:root[data-theme="wood"] .card:hover .art { box-shadow: 0 0 0 1px rgba(196,160,106,.5), 0 16px 30px -10px rgba(0,0,0,.8); }
-:root[data-theme="wood"]:where([data-mode="day"]) .card:hover .art { box-shadow: 0 0 0 1px rgba(167,123,60,.5), 0 16px 30px -10px rgba(70,48,24,.32); }
-:root[data-theme="wood"] .card:hover .t1 { color: #d9bd8f; }
 :root[data-theme="wood"]:where([data-mode="day"]) .card:hover .t1 { color: #8a6128; }
 :root[data-theme="wood"] .page-head h1, :root[data-theme="wood"] .hero h1, :root[data-theme="wood"] .sect h2, :root[data-theme="wood"] .drawer-head h2 { font-family: var(--font-display); font-weight: 600; }
 :root[data-theme="wood"] .rail-head h2 { font-weight: 650; }
-:root[data-theme="wood"] .btn.primary { background: #c4a06a; color: #1f150b; box-shadow: inset 0 1px 0 rgba(255,240,210,.45); }
 :root[data-theme="wood"]:where([data-mode="day"]) .btn.primary { background: #a77b3c; color: #fffaf0; box-shadow: inset 0 1px 0 rgba(255,250,235,.45); }
-:root[data-theme="wood"] .btn.primary:hover { background: #cfac78; }
 :root[data-theme="wood"]:where([data-mode="day"]) .btn.primary:hover { background: #b58847; }
 :root[data-theme="wood"] .seg button.on { background: rgba(196,160,106,.16); color: #d9bd8f; }
 :root[data-theme="wood"]:where([data-mode="day"]) .seg button.on { background: rgba(167,123,60,.16); color: #8a6128; }
-:root[data-theme="wood"] .switch { background: #3a2e24; }
 :root[data-theme="wood"]:where([data-mode="day"]) .switch { background: #d6c7ae; }
-:root[data-theme="wood"] .switch.on { background: #c4a06a; }
 :root[data-theme="wood"]:where([data-mode="day"]) .switch.on { background: #a77b3c; }
-:root[data-theme="wood"] .sect { background: #231e19; border-color: rgba(240,225,200,.06); }
 :root[data-theme="wood"]:where([data-mode="day"]) .sect { background: #fbf7ef; border-color: rgba(60,42,24,.09); }
-:root[data-theme="wood"] .thead { background: #1d1915; }
 :root[data-theme="wood"]:where([data-mode="day"]) .thead { background: #f4eee3; }
-:root[data-theme="wood"] .row:hover { background: rgba(240,225,200,.035); }
 :root[data-theme="wood"]:where([data-mode="day"]) .row:hover { background: rgba(60,42,24,.05); }
-:root[data-theme="wood"] .row.playing .tt div:first-child { color: #d9bd8f; }
 :root[data-theme="wood"]:where([data-mode="day"]) .row.playing .tt div:first-child { color: #8a6128; }
 :root[data-theme="wood"] .hero .cover { border-radius: 4px; }
-:root[data-theme="wood"] .hero::after { background: linear-gradient(180deg, rgba(29,25,21,.3), rgba(29,25,21,.7) 60%, #1d1915); }
 :root[data-theme="wood"]:where([data-mode="day"]) .hero::after { background: linear-gradient(180deg, rgba(244,238,227,.3), rgba(244,238,227,.7) 60%, #f4eee3); }
-:root[data-theme="wood"] .badge.hi { background: rgba(196,160,106,.14); color: #d9bd8f; }
 :root[data-theme="wood"]:where([data-mode="day"]) .badge.hi { background: rgba(167,123,60,.14); color: #8a6128; }
 :root[data-theme="wood"] .np-cover { border-radius: 6px; }
 :root[data-theme="wood"] .pill.on { background: #c4a06a; }
 :root[data-theme="wood"]:where([data-mode="day"]) .pill.on { background: #a77b3c; }
 
 /* 柔和版：降低大量文字的亮度與粗細，避免暖黑底上奶油白粗字刺眼 */
-:root[data-theme="wood"] .row .tt div:first-child { font-weight: 500; }
-:root[data-theme="wood"] .row .tt .a { font-weight: 400; color: var(--text-2); }
 :root[data-theme="wood"] .row:hover .tt div:first-child { color: var(--text-hi); }
 :root[data-theme="wood"] .hero h1, :root[data-theme="wood"] .page-head h1 { color: var(--text); }
 
@@ -77,8 +40,6 @@
 :root[data-theme="wood"]:where([data-mode="day"]:not([data-ext-source="moodchannels"]:not(.mc-radio))) .np-cover { box-shadow: 0 0 0 1px rgba(60,42,24,.08), 0 30px 60px -12px rgba(70,48,24,.38); }
 
 /* 白天：側欄是較深的橡木，上面的數字和小標用深一點的字色才看得清楚 */
-:root[data-theme="wood"]:where([data-mode="day"]) #sidebar { --text-3: #6f5c45; }
-:root[data-theme="wood"]:where([data-mode="day"]) #sidebar .nav-label { color: #5f4a31; }
 :root[data-theme="wood"]:where([data-mode="day"]) #sidebar .seg button.on { background: rgba(255,248,235,.5); color: #5a3d16; }
 
 /* 木質調 */

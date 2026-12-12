@@ -4,6 +4,7 @@
 #   QUICK=1  guards + Mac sync only (seconds, no browser)
 #   FULL=1   every scenario and the default sizes (slow; only when shared layout changed)
 #   OUT=dir  where results go (default /tmp/miku-regress)
+#   ENGINE=webkit|chromium  the browser for the sweep and the panel tests (default webkit, chromium when WebKit is missing)
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
 OLD="${1:-origin/main}"; OUT="${OUT:-/tmp/miku-regress}"; SWEEP="$ROOT/windows/tools/ui-sweep"
@@ -37,13 +38,21 @@ else echo "  in sync"; fi
 if [ "${QUICK:-0}" = 1 ]; then echo; [ $fail = 0 ] && echo "PASS (quick)" || echo "FAIL"; exit $fail; fi
 
 [ -d "$SWEEP/node_modules/playwright" ] || { echo "playwright missing: cd $SWEEP && npm i playwright && npx playwright install webkit"; exit 2; }
+# the browser for the sweep and the panel tests: WebKit as before; Chromium where Playwright's WebKit is not installed.
+# ENGINE=webkit|chromium chooses one (old and new runs use the same engine, so the comparison stays fair)
+if [ -z "${ENGINE:-}" ]; then
+  ENGINE=webkit
+  if ! node -e "require('fs').accessSync(require(process.argv[1]).webkit.executablePath())" "$SWEEP/node_modules/playwright" 2>/dev/null; then
+    ENGINE=chromium; echo "(WebKit is not installed: the browser checks run in Chromium; ENGINE=webkit to insist)"
+  fi
+fi
 if [ "${FULL:-0}" = 1 ]; then ARGS=(--scen all); else
   ARGS=(--scen home,album,np,paused,nppaused,npmw,homemw,tracks,folders --sizes 1366x860,1100x700); fi
 
 run_sweep() {
   local source="$1" dest="$2"
   shift 2
-  if ! node "$SWEEP/sweep.js" --root "$source" --out "$dest" --engine webkit "${ARGS[@]}" "$@" >>"$OUT/sweep.log" 2>&1; then
+  if ! node "$SWEEP/sweep.js" --root "$source" --out "$dest" --engine "$ENGINE" "${ARGS[@]}" "$@" >>"$OUT/sweep.log" 2>&1; then
     echo "  FAIL UI sweep ($dest): see $OUT/sweep.log"
     return 1
   fi
@@ -51,12 +60,12 @@ run_sweep() {
 
 echo "== 2b. De-Asspy panel behaviour (De-Asspy/tools/ui-test.js)"
 if [ -f De-Asspy/tools/ui-test.js ]; then
-  if node De-Asspy/tools/ui-test.js "$ROOT/windows/wwwroot" webkit >"$OUT/deasspy.log" 2>&1; then echo "  pass"
+  if node De-Asspy/tools/ui-test.js "$ROOT/windows/wwwroot" "$ENGINE" >"$OUT/deasspy.log" 2>&1; then echo "  pass"
   else echo "  FAIL: see $OUT/deasspy.log"; tail -8 "$OUT/deasspy.log"; fail=1; fi
 else echo "  (no De-Asspy checkout)"; fi
 
 echo "== 2c. EQ card (windows/tools/ui-sweep/eq-test.js)"
-if node "$SWEEP/eq-test.js" "$ROOT/windows/wwwroot" webkit >"$OUT/eq.log" 2>&1; then echo "  pass"
+if node "$SWEEP/eq-test.js" "$ROOT/windows/wwwroot" "$ENGINE" >"$OUT/eq.log" 2>&1; then echo "  pass"
 else echo "  FAIL: see $OUT/eq.log"; tail -8 "$OUT/eq.log"; fail=1; fi
 
 echo "== 2c2. the bar's format badge can be read in every theme (windows/tools/ui-sweep/badge-test.js)"

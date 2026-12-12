@@ -15,13 +15,11 @@
 :root[data-theme="glass"]:where([data-mode="day"]) .nav-pill { background: rgba(255,255,255,.55); border: 1px solid rgba(255,255,255,.75); box-shadow: inset 0 1px 0 #ffffff; }
 :root[data-theme="glass"] .nav-pill::before { display: none; }
 :root[data-theme="glass"] .nav a.on svg.i { color: #fff; }
-:root[data-theme="glass"]:where([data-mode="day"]) .nav a.on svg.i { color: #ffffff; }
 :root[data-theme="glass"] .search, :root[data-theme="glass"] .round-btn, :root[data-theme="glass"] .sig, :root[data-theme="glass"] .out-btn, :root[data-theme="glass"] .seg, :root[data-theme="glass"] .btn:not(.primary):not(.ghost) { background: rgba(255,255,255,.09); border: 1px solid rgba(255,255,255,.14); box-shadow: inset 0 1px 0 rgba(255,255,255,.14); backdrop-filter: blur(12px); }
 :root[data-theme="glass"]:where([data-mode="day"]) .search, :root[data-theme="glass"]:where([data-mode="day"]) .round-btn, :root[data-theme="glass"]:where([data-mode="day"]) .sig, :root[data-theme="glass"]:where([data-mode="day"]) .out-btn, :root[data-theme="glass"]:where([data-mode="day"]) .seg, :root[data-theme="glass"]:where([data-mode="day"]) .btn:not(.primary):not(.ghost) { background: rgba(255,255,255,.45); border: 1px solid rgba(255,255,255,.75); box-shadow: inset 0 1px 0 rgba(255,255,255,.56); }
 :root[data-theme="glass"] .playbtn { background: var(--play-bg); box-shadow: 0 0 0 1px rgba(255,255,255,.6), 0 8px 26px rgba(139,227,255,.35); }
 :root[data-theme="glass"]:where([data-mode="day"]) .playbtn { box-shadow: 0 0 0 1px rgba(255,255,255,.9), 0 8px 26px rgba(74,168,240,.35); }
 :root[data-theme="glass"] .btn.primary { background: linear-gradient(135deg, #a5ecff, #c9b8ff); color: #0b1022; box-shadow: 0 6px 22px rgba(139,227,255,.35), inset 0 1px 0 rgba(255,255,255,.7); }
-:root[data-theme="glass"]:where([data-mode="day"]) .btn.primary { background: linear-gradient(135deg, #4ea3f2, #8f7bff); color: #ffffff; box-shadow: 0 6px 22px rgba(74,168,240,.35), inset 0 1px 0 rgba(255,255,255,.9); }
 :root[data-theme="glass"] .slider .track { background: rgba(255,255,255,.18); }
 :root[data-theme="glass"][data-ext-source="moodchannels"]:not(.mc-radio) #np .slider .track, :root[data-theme="glass"][data-ext-source="moodchannels"]:not(.mc-radio) #bar .slider .track { background: rgba(255,255,255,.18); }
 :root[data-theme="glass"]:where([data-mode="day"]) .slider .track { background: rgba(24,32,72,.16); }
@@ -71,8 +69,6 @@
 :root[data-theme="glass"]:where([data-mode="day"]) .nav-label, :root[data-theme="glass"]:where([data-mode="day"]) .nav a .count { color: rgba(24,32,72,.54); }
 :root[data-theme="glass"] .np-cover { border-radius: 22px; box-shadow: 0 0 0 1px rgba(255,255,255,.2), 0 40px 90px rgba(4,6,20,.55); }
 :root[data-theme="glass"]:where([data-mode="day"]:not([data-ext-source="moodchannels"]:not(.mc-radio))) .np-cover { box-shadow: 0 0 0 1px rgba(255,255,255,.8), 0 40px 90px rgba(60,70,130,.25); }
-:root[data-theme="glass"] .switch.on { background: linear-gradient(90deg, #8be3ff, #c9b8ff); }
-:root[data-theme="glass"]:where([data-mode="day"]) .switch.on { background: linear-gradient(90deg, #4aa8f0, #8f7bff); }
 :root[data-theme="glass"] #content::-webkit-scrollbar-track { margin-bottom: 14px; }
 
 /* textured backgrounds: let the album glow fade out instead of ending in a hard edge */
@@ -172,9 +168,6 @@
 /* 分段按鈕、設定分頁沒選中的字也亮一點（它們浮在明亮的水藍光上） */
 :root[data-theme="glass"] :is(.seg button, .set-tabs button):not(.on) { color: var(--text-sub); }
 :root[data-theme="glass"]:where([data-mode="day"]) :is(.seg button, .set-tabs button):not(.on) { color: var(--text-2); }
-
-/* 夜：選中的那格底下多墊一層淡淡的深藍，白字在明亮的光球上也夠清楚 */
-:root[data-theme="glass"]:where(:not([data-mode="day"])) :is(.seg button.on, .set-tabs button.on) { background: linear-gradient(rgba(139,227,255,.2), rgba(139,227,255,.2)), rgba(12,16,40,.32); }
 
 /* 播放佇列裡「已播放」的歌：原本淡到 45%，提高到看得清楚但仍然比較淡 */
 :root[data-theme="glass"] .qrow.past { opacity: .66; }

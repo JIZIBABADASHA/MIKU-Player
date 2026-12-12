@@ -17,21 +17,16 @@
 :root[data-theme="pop"] .rail-head h2::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 10px; vertical-align: 0; background: var(--pink); border: 2px solid var(--pop-line); border-radius: 50%; }
 :root[data-theme="pop"] .search, :root[data-theme="pop"] .round-btn { background: var(--pop-panel); border: 2px solid var(--pop-line); box-shadow: 2px 2px 0 var(--pop-shadow); }
 :root[data-theme="pop"] .search { border-radius: 8px; }
-:root[data-theme="pop"] .search:focus-within { box-shadow: 3px 3px 0 var(--teal); }
 
 /* 按鈕：粗框＋硬陰影，滑過浮起、按下壓扁 */
 :root[data-theme="pop"] .btn { background: var(--pop-panel); border: 2px solid var(--pop-line); border-radius: 8px; box-shadow: 2px 2px 0 var(--pop-shadow); font-weight: 700; }
 :root[data-theme="pop"] .btn:hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--pop-shadow); }
 :root[data-theme="pop"] .btn:active { transform: translate(1px, 1px); box-shadow: 1px 1px 0 var(--pop-shadow); }
-:root[data-theme="pop"] .btn.primary { background: var(--teal); color: #fff; }
 :root[data-theme="pop"] .btn.ghost { border-color: transparent; background: transparent; box-shadow: none; }
 :root[data-theme="pop"] .playbtn { background: var(--play-bg); color: var(--play-ink); box-shadow: inset 0 0 0 2px #111, 3px 3px 0 var(--pop-shadow); }
 :root[data-theme="pop"] .seg { background: var(--pop-panel); border-radius: 8px; box-shadow: inset 0 0 0 2px var(--pop-line), 2px 2px 0 var(--pop-shadow); }
 :root[data-theme="pop"] .seg button { border-radius: 6px; font-weight: 600; }
 :root[data-theme="pop"] .seg button.on { background: var(--pop-yellow); color: #111; box-shadow: inset 0 0 0 2px #111; }
-:root[data-theme="pop"] .switch { background: var(--pop-panel); box-shadow: inset 0 0 0 2px var(--pop-line); }
-:root[data-theme="pop"] .switch.on { background: var(--teal); }
-:root[data-theme="pop"] .switch::after { background: #fff; box-shadow: 0 0 0 2px #111; }
 :root[data-theme="pop"] .chip.on { border-color: var(--pop-line); background: var(--pop-yellow); color: #111; }
 :root[data-theme="pop"] .slider .track { background: rgba(var(--ink), .16); }
 :root[data-theme="pop"] .slider .fill, :root[data-theme="pop"] .slider:hover .fill { background: var(--pink); }
@@ -61,7 +56,6 @@
 /* 夜：播放中的列和白天一樣是實心黃底，字改成黑色；側欄右邊的粗框也是黃色 */
 :root[data-theme="pop"]:where([data-mode="night"]) .row.playing { --text: #111111; --text-hi: #000000; --text-sub: #2a2a2a; --text-2: #2a2a2a; --text-3: #3d3a30; --ink: 17, 17, 17; color: #111111; }
 :root[data-theme="pop"]:where([data-mode="night"]) .row.playing .eq i { background: #111111; }
-:root[data-theme="pop"]:where([data-mode="night"]) #sidebar { border-right-color: #ffd23f; }
 :root[data-theme="pop"] .eq i { background: var(--pink); }
 :root[data-theme="pop"] .sect, :root[data-theme="pop"] .dsp-card { background: var(--pop-panel); border: 2px solid var(--pop-line); border-radius: 10px; box-shadow: 5px 5px 0 var(--pop-shadow); }
 :root[data-theme="pop"] .drawer, :root[data-theme="pop"] .pop, :root[data-theme="pop"] .modal { border: 2px solid var(--pop-line); box-shadow: 6px 6px 0 var(--pop-shadow); }
@@ -95,9 +89,6 @@
 :root[data-theme="pop"] .set-tabs button { border-radius: 6px; font-weight: 700; color: var(--text); }
 :root[data-theme="pop"] .set-tabs button.on { background: var(--pop-yellow); color: #111; box-shadow: none; font-weight: 800; }
 
-/* 開關：圓鈕（含 2px 黑邊）跟軌道內緣上、下、左、右都留一樣的 2px，不會貼到外框看起來歪 */
-:root[data-theme="pop"] .switch::after { left: 6px; top: 6px; width: 12px; height: 12px; }
-
 /* 下拉選單：粗框、硬陰影，右邊的箭頭是黃色小方塊 */
 :root[data-theme="pop"] .msel-btn { background: var(--pop-panel); border: 2px solid var(--pop-line); border-radius: 8px; box-shadow: 3px 3px 0 var(--pop-shadow); font-weight: 700; }
 :root[data-theme="pop"] .msel-btn:hover { border-color: var(--pop-line); transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--pop-shadow); }
@@ -118,9 +109,6 @@
 :root[data-theme="pop"] .search:focus-within { box-shadow: 4px 4px 0 var(--teal); }
 :root[data-theme="pop"] .nav-pill { border-color: var(--pop-line); }
 :root[data-theme="pop"] { --app-bg: #fffdf6; --sidebar-bg: #ffcc1f; }
-:root[data-theme="pop"]:where([data-mode="night"]) { --app-bg: #16151b; --sidebar-bg: #1d1c23; }
-:root[data-theme="pop"][data-ext-source="moodchannels"]:not(.mc-radio) #np { --app-bg: #16151b; --sidebar-bg: #1d1c23; }
-:root[data-theme="pop"][data-ext-source="moodchannels"]:not(.mc-radio) #bar { --app-bg: #16151b; --sidebar-bg: #1d1c23; }
 :root[data-theme="pop"] #sidebar { position: relative; isolation: isolate; }
 :root[data-theme="pop"] #sidebar::after { content: ""; position: absolute; right: 0; bottom: 0; width: 300px; max-width: 100%; height: 300px; z-index: -1; pointer-events: none; background: var(--pop-tone-side); -webkit-mask: var(--pop-tone) right bottom / 300px 300px no-repeat; mask: var(--pop-tone) right bottom / 300px 300px no-repeat; }
 :root[data-theme="pop"] #main { isolation: isolate; }
@@ -138,9 +126,6 @@
 /* 主要按鈕（播放）：和播放鍵一樣是黃色，不是藍色 */
 :root[data-theme="pop"] .btn.primary { background: var(--pop-yellow); color: #111; }
 :root[data-theme="pop"] .btn.primary:hover { background: var(--pop-yellow); }
-:root[data-theme="pop"]:where([data-mode="night"]) { --app-bg: #25242d; --sidebar-bg: #201f27; }
-:root[data-theme="pop"][data-ext-source="moodchannels"]:not(.mc-radio) #np { --app-bg: #25242d; --sidebar-bg: #201f27; }
-:root[data-theme="pop"][data-ext-source="moodchannels"]:not(.mc-radio) #bar { --app-bg: #25242d; --sidebar-bg: #201f27; }
 
 /* 開關：關＝灰底、白色圓鈕加黑框；開＝黃底、黑色圓鈕。夜：關是深灰底、米色圓鈕 */
 :root[data-theme="pop"] .switch { background: #d6d2c4; box-shadow: inset 0 0 0 2px var(--pop-line); }
@@ -164,7 +149,6 @@
 /* 歌詞：另一個實心的漫畫格；歌詞關掉時一起淡出 */
 :root[data-theme="pop"] #np .np-right { padding: 16px 6px 16px 10px; background: var(--pop-panel); border: 3px solid var(--pop-line); border-radius: 14px; box-shadow: 8px 8px 0 var(--pop-shadow); transition: opacity .35s var(--ease); }
 :root[data-theme="pop"] #np.nolyrics .np-right { opacity: 0; }
-:root[data-theme="pop"] #lyrics .ly-line:not(.on):not(:hover) { opacity: .74; }
 :root[data-theme="pop"] .ly-line .tr { color: rgba(var(--np-ink), .88); }
 
 /* 角落的按鈕：實心的貼紙（白底／夜是深灰底、粗框、硬陰影），選中的是黃色 */

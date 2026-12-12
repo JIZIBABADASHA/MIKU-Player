@@ -7,11 +7,8 @@
 :root[data-theme^="flat"]:where([data-mode="night"]) #sidebar { border-right: 1px solid #262626; }
 :root[data-theme^="flat"] .nav a { border-radius: 0; font-weight: 500; }
 :root[data-theme^="flat"] .nav a.on { color: #000; font-weight: 700; }
-:root[data-theme^="flat"]:where([data-mode="night"]) .nav a.on { color: #ffffff; }
 :root[data-theme^="flat"] .nav-pill { background: #f1f1ec; border-radius: 0; }
-:root[data-theme^="flat"]:where([data-mode="night"]) .nav-pill { background: #222222; }
 :root[data-theme^="flat"] .nav-pill::before { background: var(--teal); box-shadow: none; top: 0; bottom: 0; width: 4px; border-radius: 0; }
-:root[data-theme^="flat"] .nav a.on svg.i { color: var(--teal); }
 :root[data-theme^="flat"] .nav-label { font-weight: 700; color: #b0b0aa; text-transform: uppercase; }
 :root[data-theme^="flat"]:where([data-mode="night"]) .nav-label { color: #6a6a65; }
 :root[data-theme^="flat"] :is(#topbar.solid, .set-band) { background: rgba(246,246,243,.92); backdrop-filter: none; }
@@ -33,7 +30,6 @@
 :root[data-theme^="flat"] .seg { background: #ecece8; }
 :root[data-theme^="flat"]:where([data-mode="night"]) .seg { background: #222222; }
 :root[data-theme^="flat"] .seg button.on { background: #141414; color: #fff; }
-:root[data-theme^="flat"]:where([data-mode="night"]) .seg button.on { background: #f2f2ee; color: #111111; }
 :root[data-theme^="flat"] .playbtn { border-radius: 4px; }
 :root[data-theme^="flat"] #bar { border-top: 1px solid #e4e4df; backdrop-filter: none; }
 :root[data-theme^="flat"]:where([data-mode="night"]) #bar { border-top: 1px solid #262626; }
@@ -61,15 +57,12 @@
 :root[data-theme^="flat"]:where([data-mode="night"]) .card .t2 { color: #9a9a95; }
 :root[data-theme^="flat"] .ph { color: rgba(0,0,0,.35); }
 :root[data-theme^="flat"]:where([data-mode="night"]) .ph { color: rgba(255,255,255,.35); }
-:root[data-theme^="flat"] .page-head h1 { font-weight: 800; font-size: 34px; letter-spacing: -.03em; }
-:root[data-theme^="flat"] .rail-head h2 { letter-spacing: -.02em; }
 :root[data-theme^="flat"] .rail-head { border-top: 1px solid #e2e2dd; margin: 22px 36px 0; padding: 14px 0 12px; }
 :root[data-theme^="flat"]:where([data-mode="night"]) .rail-head { border-top: 1px solid #2a2a2a; }
 :root[data-theme^="flat"] .hero { margin-top: -64px; }
 :root[data-theme^="flat"] .hero .cover { border-radius: 0; box-shadow: none; }
 :root[data-theme^="flat"] .hero::after { background: linear-gradient(180deg, rgba(246,246,243,.6), rgba(246,246,243,.85) 60%, #f6f6f3); }
 :root[data-theme^="flat"]:where([data-mode="night"]) .hero::after { background: linear-gradient(180deg, rgba(17,17,17,.6), rgba(17,17,17,.85) 60%, #111111); }
-:root[data-theme^="flat"] .hero h1 { font-weight: 800; letter-spacing: -.03em; }
 :root[data-theme^="flat"] .row { border-radius: 0; }
 :root[data-theme^="flat"] .row:hover { background: #ecece7; }
 :root[data-theme^="flat"]:where([data-mode="night"]) .row:hover { background: #222222; }
@@ -89,7 +82,6 @@
 :root[data-theme^="flat"]:where([data-mode="night"]) .drawer, :root[data-theme^="flat"]:where([data-mode="night"]) .pop, :root[data-theme^="flat"]:where([data-mode="night"]) .modal { border: 1px solid #333333; }
 :root[data-theme^="flat"] .drawer { top: 0; right: 0; bottom: var(--bar); border-width: 0 0 0 1px; }
 :root[data-theme^="flat"] .toast { color: #fff; border-radius: 0; border: 0; }
-:root[data-theme^="flat"]:where([data-mode="night"]) .toast { color: #111111; }
 :root[data-theme^="flat"] .badge { background: #ecece7; color: #444; }
 :root[data-theme^="flat"]:where([data-mode="night"]) .badge { background: #222222; color: #c9c9c4; }
 :root[data-theme^="flat"] .badge.hi { background: var(--teal); color: #fff; }
@@ -117,7 +109,6 @@
 
 /* 極簡平面 2：選中是名稱下面一條粗線（跟它的分頁、日 / 夜開關一樣），不加底色 */
 :root[data-theme="flat2"] .tp-opt.on { background: none; color: var(--text-hi); box-shadow: inset 0 -3px 0 var(--fl-fill); font-weight: 800; }
-:root[data-theme^="flat"] .rail-head h2 { font-weight: 700; }
 :root[data-theme^="flat"]:where([data-mode="night"]) .seg button.on { background: #2e2e2e; color: #ffffff; box-shadow: inset 0 -2px 0 var(--teal); }
 :root[data-theme^="flat"]:where([data-mode="night"]) .toast { color: #ffffff; box-shadow: inset 3px 0 0 var(--teal); }
 :root[data-theme^="flat"]:where(:not([data-mode="night"])) .nav-label { color: #8a8a85; }
@@ -324,13 +315,6 @@
 :root[data-theme="flat2"] .field:first-of-type { border-top: 0; }
 :root[data-theme="flat2"] .field .lbl b { font-weight: 700; color: var(--text-hi); }
 :root[data-theme="flat2"] .field .lbl small { color: var(--text-2); }
-:root[data-theme="flat2"] .tp, :root[data-theme="flat2"] .tp .tp-screen { border-radius: 0; }
-:root[data-theme="flat2"] .tp .tp-screen { box-shadow: 0 0 0 1px rgba(127,127,127,.28); }
-:root[data-theme="flat2"] .tp.on { background: var(--bg); border-color: transparent; box-shadow: inset 0 -4px 0 var(--fl-fill); }
-:root[data-theme="flat2"] .tp:hover { transform: none; background: var(--bg); }
-:root[data-theme="flat2"] .tp .chk { border-radius: 0; box-shadow: none; background: var(--fl-fill); color: var(--fl-on-fill); }
-:root[data-theme="flat2"] .theme-desc { color: var(--text-2); }
-:root[data-theme="flat2"] .theme-desc b { color: var(--text-hi); }
 
 /* ───────────── 15 · 選單、抽屜、對話框、提示：直角、細的淡框，沒有陰影 ───────────── */
 :root[data-theme="flat2"] .drawer, :root[data-theme="flat2"] .pop, :root[data-theme="flat2"] .modal { border-radius: 0; border: 1px solid var(--line-2); box-shadow: none; backdrop-filter: none; }

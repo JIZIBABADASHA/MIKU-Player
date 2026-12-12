@@ -15,7 +15,9 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 
 (async () => {
   // the engine asked for, else whichever one is installed
-  let b; try { b = await pw[engine].launch(); } catch { b = await pw[engine === 'webkit' ? 'chromium' : 'webkit'].launch(); }
+  // (where Playwright's own Chromium is not installed, the system's Chrome: the same fallback as sweep.js)
+  const launch = e => pw[e].launch(e === 'chromium' && fs.existsSync('/usr/bin/google-chrome') ? { executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--font-render-hinting=none'] } : {});
+  let b; try { b = await launch(engine); } catch { b = await launch(engine === 'webkit' ? 'chromium' : 'webkit'); }
   const page = await (await b.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
   const errs = [];
   page.on('pageerror', e => errs.push(e.message));
