@@ -369,7 +369,8 @@ class ArtworkService extends EventEmitter {
   }
   forgetThumbs(key) {
     this.stampGen++;
-    for (const k of this.stamps.keys()) if (k === key || k.startsWith(key + '_')) this.stamps.delete(k);
+    // every stamp goes: a loose folder's tracks (t_<track>) show the album's own picture, so its key isn't the only one
+    this.stamps.clear();
     try { for (const f of fs.readdirSync(AppPaths.Thumbs)) if (f.startsWith(key + '_')) fs.unlinkSync(path.join(AppPaths.Thumbs, f)); } catch { }
   }
 

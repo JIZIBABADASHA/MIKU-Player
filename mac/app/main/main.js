@@ -334,8 +334,14 @@ function bindMediaKeys() {
   if (missing.length) Log.info('Media keys not available yet: ' + missing.join(', '));
 }
 engine.on('media', m => onMediaKey(m));
+// A key pressed before start-up is done runs once it is (the last one wins; AU-6: the keys work right after launch).
+let keyWaiting = null;
 function onMediaKey(m) {
-  if (!started) return;
+  if (!started) {
+    const first = !keyWaiting; keyWaiting = m;
+    if (first) startup.then(() => { const k = keyWaiting; keyWaiting = null; if (k) onMediaKey(k); });
+    return;
+  }
   if (liveActive()) {
     if (m.action === 'nexttrack') ytClick('.next-button'); else if (m.action === 'previoustrack') ytClick('.previous-button');
     else if (m.action === 'seekto') return;

@@ -393,3 +393,5 @@ ly-retry-ui         | windows/wwwroot/nowplaying.js    | retry = ly && ly\.faile
 gold-ly-above-mw-ui | windows/wwwroot/themes/gold.css  | moodchannels"\]:not\(\.mc-radio\) #lyrics \.ly-line:not\(\.on\):not\(:hover\) \{ opacity: \.8; \}[\s\S]*:root:root:root\[data-theme="gold"\] #lyrics \.ly-line\.ly-above:not\(\.on\):not\(:hover\) \{ opacity: \.42; \}
 favs-late-ui        | windows/wwwroot/core.js          | if \(this\._favWait && Date\.now\(\) - this\._favAt < 5000\) \{ this\._favLate = f; return; \}
 cache-v-check-ui    | tools/regress.sh                 | changed since \{old\} but MIKU_THEME_V did not
+media-key-wait-M  | mac/app/main/main.js              | if \(first\) startup\.then\(
+art-stamp-clear-M | mac/app/main/artwork.js           | this\.stamps\.clear\(\);\n
