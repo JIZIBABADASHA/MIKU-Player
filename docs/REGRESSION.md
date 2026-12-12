@@ -257,8 +257,8 @@
 | FLOW-7 | 不需要上 GitHub 的檔案不 commit：測試截圖、紀錄、`node_modules`、暫存資料夾、建置產物、一次性工具。新出現這類檔案就加進 `.gitignore`。（11-29） |
 | FLOW-8 | 介面上的每個字（含主程式回傳的錯誤訊息）都要有简体中文、English、日本語翻譯：新字串和功能同一個 commit 加進 `windows/wwwroot/i18n-dict.js`。播放清單、遠端音樂庫、匯入 LRC、手機遙控 / Tailscale、各主題的輕量化選項原本漏翻，11-29 補齊（`tools/guards.txt` 的 `i18n-*`）。手機遙控網頁（`remote/`）目前只有中文。（11-29） |
 | FLOW-9c | 檢查工具在只有系統 Chrome 的機器上也能跑：`tools/regress.sh` 沒裝 Playwright 的 WebKit 時，ui-sweep、eq-test、De-Asspy ui-test 改用 Chromium（`ENGINE=webkit\|chromium` 可指定；預設照舊 WebKit），eq-test、badge-test、De-Asspy ui-test 跟 sweep.js 一樣在 Playwright 自帶的 Chromium 不在時用 `/usr/bin/google-chrome`。badge-test 等量的字、它的框和播放列上的過場跑完才量，徽章自己無限循環的裝飾（稀有徽章掃過的光、光暈）停在一輪的開頭（連 IdleFx 每秒 24 步的步進也暫停）：以前固定等 200 ms，偶爾量到換主題的半途或掃光正經過字的時候而失敗。mock.js 的欄位和主機一樣（`remoteLib.info` 的 `remotes` 等、`devices` 的 `asio`、`state.volumeDb`），設定 › 曲庫的「遠端音樂庫」和 YouTube Music 頁（sweep 新增 `ytmusic` 頁）畫得出來。（12-12） |
-| FLOW-10ui | **改過的介面檔一定換 `?v=`**（12-12 第二輪：app.css、themes/common.css、tagedit.css 和 12 個主題檔改了，`?v=` / `MIKU_THEME_V` 沒換；Windows 的頁面走 WebView2 虛擬主機的 HTTP 快取，可能一直用舊的樣式，TH-14）：`tools/regress.sh` 第 2a 步（QUICK 也跑）比對 index.html（含 remote/、Mac 那份）引用的每個 `?v=` 檔，和比較的 commit 不同但 `?v=` 沒換就失敗；themes/*.css 改了要換 `MIKU_THEME_V` | W+M | auto:`QUICK=1 tools/regress.sh` 2a + guard `cache-v-check-ui` | 12-12 |
-| FLOW-11ui | `windows/tools/ui-sweep/diff.py` 一次只拿一個畫面的圖：比完就把放大的對照貼上對照表、放掉圖片（以前所有對照的整張截圖留到最後，約 3000 個畫面吃 7 GB 被系統砍掉）；指令和 summary.txt / sheet-*.png 的格式不變；新舊沒有像素不同的畫面不再讀第二次舊的截圖 | W+M | 手動：同一組 A / A2 / B 新舊 diff.py 的 summary.txt 一樣 | 12-12 |
+| FLOW-10ui | **改過的介面檔一定換 `?v=`**（12-12 第二輪：app.css、themes/common.css、tagedit.css 和 12 個主題檔改了，`?v=` / `MIKU_THEME_V` 沒換；Windows 的頁面走 WebView2 虛擬主機的 HTTP 快取，可能一直用舊的樣式，TH-14）：`tools/regress.sh` 第 2a 步（QUICK 也跑）比對 index.html（含 remote/、Mac 那份）引用的每個 `?v=` 檔，和比較的 commit 不同但 `?v=` 沒換就失敗；themes/*.css 改了要換 `MIKU_THEME_V`（W+M；auto:`QUICK=1 tools/regress.sh` 2a + guard `cache-v-check-ui`；12-12） |
+| FLOW-11ui | `windows/tools/ui-sweep/diff.py` 一次只拿一個畫面的圖：比完就把放大的對照貼上對照表、放掉圖片（以前所有對照的整張截圖留到最後，約 3000 個畫面吃 7 GB 被系統砍掉）；指令和 summary.txt / sheet-*.png 的格式不變；新舊沒有像素不同的畫面不再讀第二次舊的截圖（W+M；手動：同一組 A / A2 / B 新舊 diff.py 的 summary.txt 一樣；12-12） |
 
 ---
 

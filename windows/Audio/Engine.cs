@@ -485,8 +485,6 @@ public sealed class AudioEngine : IAudioEngine
         Changed?.Invoke();   // the bar shows at once whether this will play (PlayIntended)
         try
         {
-            LastFailureWasDevice = false;
-            LastLoadFailed = false;
             Loading?.Invoke(t);
             if (play && !t.IsLive && ReleaseOthers != null)
             {
@@ -497,6 +495,9 @@ public sealed class AudioEngine : IAudioEngine
             {
                 if (version != Volatile.Read(ref _loadVersion)) return; // superseded by a newer request
                 _activeVersion = version;
+                // reset here, not before the gate: a failing load still holding it must not undo this request's state
+                LastFailureWasDevice = false;
+                LastLoadFailed = false;
                 await Task.Run(() =>
                 {
                     // Pause / Play pressed while this waited: the listener's latest choice wins (Player.Toggle during a load)
@@ -508,6 +509,13 @@ public sealed class AudioEngine : IAudioEngine
             catch (OperationCanceledException)
             {
                 Log.Info("Load superseded while opening the output");
+                TearDown();
+            }
+            catch (Exception ex) when (Superseded)
+            {
+                // a newer request is waiting for the gate: this one's failure is not the listener's concern any more
+                // (its flags, play intent and place belong to the newer load)
+                Log.Error("Load (superseded) " + (t.IsLive ? "YouTube" : t.Path), ex);
                 TearDown();
             }
             catch (Exception ex)

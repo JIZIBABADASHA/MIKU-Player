@@ -1106,8 +1106,15 @@ const App = {
     const on = !this.favs.has(id);
     on ? this.favs.add(id) : this.favs.delete(id);
     this._favWait = (this._favWait || 0) + 1; this._favAt = Date.now();
+    // an answer that never comes must not hold the host's lists back for good
+    clearTimeout(this._favTimer);
+    this._favTimer = setTimeout(() => {
+      this._favWait = 0;
+      if (this._favLate) { const f = this._favLate; this._favLate = null; this.onFavs(f); }
+    }, 5000);
     Promise.resolve(Host.call('fav', { id, on })).catch(() => { }).finally(() => {
-      if (--this._favWait || !this._favLate) return;
+      if (this._favWait > 0) this._favWait--;
+      if (this._favWait || !this._favLate) return;
       const f = this._favLate; this._favLate = null; this.onFavs(f);
     });
     this.renderFav();

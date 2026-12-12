@@ -1875,6 +1875,8 @@ app.whenReady().then(async () => {
   try { Updater.applyPending(app.getVersion()); } catch (e) { Log.error('[ext] pending', e); }
   createWindow();
   await loading;
+  // quit while library.json was read: before-quit already stopped the modules and the core, don't start them now
+  if (quitting) { started = true; markStarted(); return; }
   try { loadExtensions(); } catch (e) { Log.error('[ext] load', e); }
   // the page's requests, the menu and the phone wait for this: they must not wait forever when the core can't start
   try { engine.start(); } catch (e) { Log.error('Engine start', e); }

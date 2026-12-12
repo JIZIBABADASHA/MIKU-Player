@@ -406,8 +406,8 @@ const NowPlaying = {
     const key = t ? (t.live ? 'yt-live|' + t.title : t.id) : null;
     // its lyrics already asked for and not answered yet (a redraw while they load) count as drawn too: asking again
     // fetched them twice and built the list twice. Only a request that failed (the host threw, or had no answer yet)
-    // is asked again, by a redraw at least 10 s later (LY-13u)
-    const ly = this.ly, retry = ly && ly.failed && Date.now() - ly.failedAt > 10000;
+    // is asked again, by a redraw at least 10 s later (LY-13u); 3 tries in all, redraws and timer together
+    const ly = this.ly, retry = ly && ly.failed && ly.failed < 3 && Date.now() - ly.failedAt > 10000;
     if (key && key === this._lyFor && ((ly && !retry) || this._lyReq === key)) { this.paint(); return; }
     if (key && key === this._lyFor && retry) { this.paint(); this.askLyrics(t, key); return; }
     this._lyFor = key;
@@ -435,7 +435,7 @@ const NowPlaying = {
       this.renderLyrics(); this.applyLayout(); this.updateCandBtn(t);
       if (tries < 2) setTimeout(() => {
         const cur = App.track(), ly = this.ly, ck = cur ? (cur.live ? 'yt-live|' + cur.title : cur.id) : null;
-        if (ck === key && this._lyFor === key && !this._lyReq && ly && ly.id === id && ly.failed) this.askLyrics(cur, key);
+        if (ck === key && this._lyFor === key && !this._lyReq && ly && ly.id === id && ly.failed && ly.failed < 3) this.askLyrics(cur, key);
       }, 30000);
     };
     Host.call(t.live ? 'lyricsLive' : 'lyrics', { id: t.id }).then(r => {

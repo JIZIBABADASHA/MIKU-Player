@@ -363,7 +363,7 @@ badge-settle-c     | windows/tools/ui-sweep/badge-test.js | IdleFx\.steps
 mock-hostlike-c    | windows/tools/ui-sweep/mock.js     | asio: \[\]
 yt-bar-wrap-c      | windows/wwwroot/app.css            | \.yt-bar \{ display: flex; flex-wrap: wrap;
 # 12-12 win2: second round on the Windows engine / player (play intent, start reports, seek while loading, keys at launch, probes, stamps)
-yt-pause-load-W     | windows/Host/MainForm.cs         | _engine\.IsPlaying && !_engine\.IsLoading\) _engine\.Pause\(false\)
+yt-pause-load-W     | windows/Host/MainForm.cs         | _engine\.IsPlaying && !\(_engine\.IsLoading && _loadingLibrary\)\) _engine\.Pause\(false\)
 pause-internal-W    | windows/Audio/Engine.cs          | if \(!user && IsLoading\) return;\s*if \(user\) _wantPlay = false;
 started-intent-W    | windows/Player.cs                | if \(!failed && Engine\.PlayIntended && Engine\.Track\?\.Id == t\.Id && Current\?\.Id == t\.Id\) \{ Started\(t\); EnsureAutoNext\(\); \}
 paused-not-failed-W | windows/Player.cs                | else if \(failed && play && !Engine\.LastFailureWasDevice
@@ -389,9 +389,12 @@ late-preload-M     | mac/native/audio.mm               | Deck \*n = drained\.loa
 decode-stop-next-M | mac/native/audio.mm               | if \(d->exitCode\.load\(\) != 0\) emit\(@\{@"e":@"error", @"msg":
 engine-start-M     | mac/app/main/main.js              | finally \{ started = true; markStarted\(\); \}
 # 12-12 ui2: lyric retry after a failure, gold MoodWave lyric line above the box, late favourites echo
-ly-retry-ui         | windows/wwwroot/nowplaying.js    | retry = ly && ly\.failed && Date\.now\(\) - ly\.failedAt > 10000
+ly-retry-ui         | windows/wwwroot/nowplaying.js    | retry = ly && ly\.failed && ly\.failed < 3 && Date\.now\(\) - ly\.failedAt > 10000
 gold-ly-above-mw-ui | windows/wwwroot/themes/gold.css  | moodchannels"\]:not\(\.mc-radio\) #lyrics \.ly-line:not\(\.on\):not\(:hover\) \{ opacity: \.8; \}[\s\S]*:root:root:root\[data-theme="gold"\] #lyrics \.ly-line\.ly-above:not\(\.on\):not\(:hover\) \{ opacity: \.42; \}
 favs-late-ui        | windows/wwwroot/core.js          | if \(this\._favWait && Date\.now\(\) - this\._favAt < 5000\) \{ this\._favLate = f; return; \}
 cache-v-check-ui    | tools/regress.sh                 | changed since \{old\} but MIKU_THEME_V did not
 media-key-wait-M  | mac/app/main/main.js              | if \(first\) startup\.then\(
 art-stamp-clear-M | mac/app/main/artwork.js           | this\.stamps\.clear\(\);\n
+load-superseded-W | windows/Audio/Engine.cs           | catch \(Exception ex\) when \(Superseded\)
+ext-start-quit-M  | mac/app/main/main.js              | if \(quitting\) \{ started = true; markStarted\(\); return; \}
+favs-timeout-ui   | windows/wwwroot/core.js           | this\._favTimer = setTimeout\(

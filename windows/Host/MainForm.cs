@@ -44,6 +44,8 @@ public sealed class MainForm : Form
     readonly System.Windows.Forms.Timer _tick;
     readonly System.Windows.Forms.Timer _saveTimer;
     bool _ready;
+    /// <summary>The load running now is of a library song (not the YouTube Music live track): see yt-pause.</summary>
+    volatile bool _loadingLibrary;
     volatile bool _closing;
     long _lastWebRecovery;
     CancellationTokenSource _artJob;
@@ -277,8 +279,9 @@ public sealed class MainForm : Form
             }
             else if (m != null && m.StartsWith("yt-err:")) { Log.Info("YouTube audio hook: " + m); Post("error", new { message = "無法把 YouTube 的聲音導入 MIKU：" + m[7..] }); }
             // the page paused (its own button, or MIKU paused it because a library song is loading: Loading → PauseYt).
-            // Not while a load runs: the song clicked from YouTube Music stayed paused (the pause took the load's play)
-            else if (m == "yt-pause") { if (_engine.Track?.IsLive == true && _engine.IsPlaying && !_engine.IsLoading) _engine.Pause(false); PostSoon("state"); }
+            // Not while a library song loads: the song clicked from YouTube Music stayed paused (the pause took the load's
+            // play). A pause on the page while the live track itself opens still counts.
+            else if (m == "yt-pause") { if (_engine.Track?.IsLive == true && _engine.IsPlaying && !(_engine.IsLoading && _loadingLibrary)) _engine.Pause(false); PostSoon("state"); }
             else if (m != null && m.StartsWith("{"))
             {
                 try
@@ -820,7 +823,7 @@ public sealed class MainForm : Form
     void WireEngine(IAudioEngine engine)
     {
         engine.Changed += () => { if (!ReferenceEquals(engine, _engine)) return; PostSoon("state"); RaiseExt(library: false); if (_engine.IsPlaying && _engine.Track?.IsLive != true && !_ytLoading) PauseYt(); };
-        engine.Loading += t => { if (!ReferenceEquals(engine, _engine)) return; YtOutput(t); if (t != null && !t.IsLive && LiveActive) PauseYt(); };
+        engine.Loading += t => { if (!ReferenceEquals(engine, _engine)) return; _loadingLibrary = t != null && !t.IsLive; YtOutput(t); if (t != null && !t.IsLive && LiveActive) PauseYt(); };
         engine.Failed += msg => { if (ReferenceEquals(engine, _engine)) Post("error", new { message = msg }); };
         // a DAC plugged in / removed or a new system output: the output picker and the settings page refresh
         if (engine is AudioEngine own) own.DevicesChanged += () => { if (ReferenceEquals(engine, _engine)) Post("devicesChanged", new { }); };
