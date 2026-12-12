@@ -155,8 +155,8 @@
 | LIB-13u | 曲庫載入時「角色（CV.聲優）」演出者的自動合併不再每個角色都把所有名稱掃一遍（幾千位演出者時要好幾秒）；合併結果完全一樣（合成曲庫 12830 個名稱比對新舊輸出相同，2.1 s → 0.23 s） | W+M | auto:guard `cv-link-linear-ui` | 12-12 |
 | LIB-14i | 批次改名先驗證整批音檔與 .lrc/.LRC/.txt，互相依賴的路徑分兩階段搬移；外部同名檔、第一階段失敗、第二階段失敗、回復失敗及途中出現的檔案都不能被覆寫。無法回復時列出保留路徑，暫存音檔保留副檔名以便重掃。外部同名歌詞使整批停止 | W+M | auto:`tools/integrity/rename.cjs`、`csharp.cjs`（合成檔、失敗注入） | 12-12 Codex 複查 |
 | LIB-14j | Mac 無硬連結的磁碟透過背景執行緒獨佔建立目的檔。沒有路徑相依時只複製一次。短寫入要補寫，空間不足、同步時來源變動或目標被換掉要保留原檔。監看刷新等編輯完成，取消時保留待重讀的目錄。Windows 編輯和重讀共用掃描與監看的互斥鎖 | W+M | auto:`tools/integrity/csharp.cjs`、`tools/integrity/rename.cjs`（模擬 ENOTSUP 及寫入失敗，另測實際 worker） | 12-13 Codex 複查 |
-| LIB-14k | 批次改名中斷後，啟動先按日誌確認並還原原檔。無法辨認或遇外部同名檔時保留現場。Mac 另測硬連結、複製未完成及副本被修改 | W+M | auto:`tools/integrity/rename.cjs`、`tools/integrity/csharp.cjs`，另需實機驗證各檔案系統 | 12-13 Codex 複查 |
-| LIB-14l | 轉檔匯出不鎖媒體庫，取代只在發佈時鎖定。等掃描時可以取消，保留原檔和外部同名檔 | W+M | auto:`tools/integrity/rename.cjs`（模擬編碼及垃圾桶）、`tools/integrity/csharp.cjs`（等待鎖時取消） | 12-13 Codex 複查 |
+| LIB-14k | 批次改名中斷後，啟動先按日誌確認並還原原檔。Windows 的 NTFS 交換不依賴建立時間，無穩定索引時用內容雜湊。無法辨認或遇外部同名檔時保留現場。Mac 另測硬連結、複製未完成及副本被修改 | W+M | auto:`tools/integrity/rename.cjs`、`tools/integrity/csharp.cjs`，另需實機驗證各檔案系統 | 12-13 Codex 複查 |
+| LIB-14l | 轉檔匯出不鎖媒體庫，取代只在發佈時鎖定。等掃描時可以取消，保留原檔和外部同名檔。取代單曲時若回收失敗，只在來源仍存在且成品未變時撤回成品 | W+M | auto:`tools/integrity/rename.cjs`（模擬編碼及垃圾桶）、`tools/integrity/csharp.cjs`（等待鎖時取消） | 12-13 Codex 複查 |
 | LIB-15i | 交換／循環改名後，收藏、播放清單、最近播放、歌詞位移、歌詞快取、佇列與加入時間都從原始快照映射一次，不能連鎖覆寫 | W+M | auto:`tools/integrity/rename.cjs`、`csharp.cjs`；加入時間：Mac 合成重讀、Windows 原始快照 guard | 12-12 Codex 複查 |
 
 ## 7. 遠端音樂庫、手機
@@ -257,8 +257,8 @@
 | AU-50i | Mac：暫停時切到另一首，再按播放，該首的播放紀錄與自動接續要開始一次；載入後是否開始播放依引擎最終意圖，不能沿用載入剛開始時的 play 參數。Windows 已有 StartedOnPlay，Mac 這次補齊 | M | auto:`tools/integrity/player.cjs`（暫停載入／恢復、載入中改播放意圖） | 12-12 Codex 獨立複查 |
 | AU-51i | Windows De-Asspy 釋放前要等原生查詢結束。音訊端不等待、不配置記憶體。純線性相位的相同 EQ 更新不重送，實際修改仍生效 | W | `node tools/integrity/stage.cjs`（Mac 或 Linux，.NET 8 與 C++17，攔截真實原生呼叫） | 12-13 Codex 複查 |
 | AU-52i | 一次加 25 萬首到佇列末尾或插入下一首，不超過 JavaScript 引數上限。關閉隨機仍保留所有加入的歌曲 | M | auto:`tools/integrity/player.cjs` | 12-13 Codex 複查 |
-| AU-52j | 媒體庫重讀時若佇列仍完整，保留無縫預載及進行中的電台請求，不重寫播放佇列 | W+M | auto:`tools/integrity/player.cjs`、`tools/integrity/csharp.cjs` | 12-13 Codex 複查 |
-| AU-52k | 選取內建 EQ 套用 0 dB 前級，25%、50%、100% 從原始曲線重算，切回 100% 不漂移 | W+M | auto:`windows/tools/ui-sweep/eq-test.js` | 12-13 Codex 複查 |
+| AU-52j | 曲庫重讀時，佇列完整則保留電台請求與佇列快照。僅在下一首資料改變時清除無縫預載，開啟的佇列在曲庫載入後更新 | W+M | auto:`tools/integrity/player.cjs`、`tools/integrity/csharp.cjs` | 12-13 Codex 複查 |
+| AU-52k | 內建 EQ 保留前級與模式，舊自訂預設缺少模式時使用自動前級，明確儲存的手動 0 dB 仍可還原。25%、50%、100% 從原始曲線重算，切回 100% 不漂移 | W+M | auto:`windows/tools/ui-sweep/eq-test.js` | 12-13 Codex 複查 |
 
 ## 9. 流程規則（每次改動都要）
 

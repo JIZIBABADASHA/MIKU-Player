@@ -66,7 +66,16 @@ public sealed class Player
     void Attach(IAudioEngine engine)
     {
         Engine = engine;
-        engine.PeekNext = PeekNext;
+        _preload = null;
+        engine.PeekNext = () =>
+        {
+            lock (_lock)
+            {
+                var next = PeekNext();
+                if (_preload?.Id != next?.Id) _preload = PreloadInfo.From(next);
+                return next;
+            }
+        };
         engine.TrackStarted += OnGaplessStart;
         engine.Ended += OnEnded;
         engine.Failed += OnFailed;
@@ -106,7 +115,18 @@ public sealed class Player
         }
     }
 
-    Track PeekNext()
+    // A snapshot, not a Track reference: tag changes may update fields in place.
+    sealed record PreloadInfo(string Id, string Path, long Mtime, long Size, string Title, string Artist,
+        string Album, string AlbumId, string Codec, double Duration, int Rate, int Channels, int Bits,
+        double? TrackGain, double? AlbumGain, double? TrackPeak, double? AlbumPeak)
+    {
+        public static PreloadInfo From(Track t) => t == null ? null : new(t.Id, t.Path, t.Mtime, t.Size, t.Title,
+            t.Artist, t.Album, t.AlbumId, t.Codec, t.Duration, t.SampleRate, t.Channels, t.Bits,
+            t.RgTrack, t.RgAlbum, t.RgTrackPeak, t.RgAlbumPeak);
+    }
+    PreloadInfo _preload;
+
+    internal Track PeekNext()
     {
         lock (_lock)
         {
@@ -129,6 +149,7 @@ public sealed class Player
         Started(t);
         lock (_lock)
         {
+            _preload = null;
             if (_s.Repeat == "one" && Current?.Id == t.Id) { }
             else
             {
@@ -695,29 +716,39 @@ public sealed class Player
     /// <summary>Drop queue entries whose files disappeared after a rescan.</summary>
     public void Validate()
     {
+        bool changed;
         lock (_lock)
         {
-            // Keep the preload, in-flight radio request and queue snapshot on metadata-only refreshes.
             if (_queue.TrueForAll(id => _lib.GetTrack(id) != null) &&
-                (_unshuffled == null || _unshuffled.TrueForAll(id => _lib.GetTrack(id) != null))) return;
-            string cur = _index >= 0 && _index < _queue.Count ? _queue[_index] : null;
-            int beforeCurrent = _queue.Take(Math.Max(0, _index)).Count(id => _lib.GetTrack(id) != null);
-            if (cur != null && _lib.GetTrack(cur) == null) Interlocked.Increment(ref _loadVersion);
-            // the Smart Playlist's part starts where it did, less the entries dropped before it (a tag edit or a rescan
-            // changes the library and so comes here: the boundary must not go with it)
-            if (_continuedFrom >= 0)
+                (_unshuffled == null || _unshuffled.TrueForAll(id => _lib.GetTrack(id) != null)))
             {
-                int before = _queue.Take(_continuedFrom).Count(id => _lib.GetTrack(id) != null);
-                bool any = _queue.Skip(_continuedFrom).Any(id => _lib.GetTrack(id) != null);
-                _continuedFrom = any ? before : -1;
+                // Same IDs can refer to a file reread by the watcher. Keep the radio request and queue snapshot.
+                if (_preload == null || _preload == PreloadInfo.From(PeekNext())) return;
+                changed = false;
             }
-            _queue = _queue.Where(id => _lib.GetTrack(id) != null).ToList();
-            if (_unshuffled != null) _unshuffled = _unshuffled.Where(id => _lib.GetTrack(id) != null).ToList();
-            _index = _queue.Count > 0 ? Math.Min(beforeCurrent, _queue.Count - 1) : -1;
-            Persist(true);
+            else
+            {
+                changed = true;
+                string cur = _index >= 0 && _index < _queue.Count ? _queue[_index] : null;
+                int beforeCurrent = _queue.Take(Math.Max(0, _index)).Count(id => _lib.GetTrack(id) != null);
+                if (cur != null && _lib.GetTrack(cur) == null) Interlocked.Increment(ref _loadVersion);
+                // the Smart Playlist's part starts where it did, less the entries dropped before it (a tag edit or a rescan
+                // changes the library and so comes here: the boundary must not go with it)
+                if (_continuedFrom >= 0)
+                {
+                    int before = _queue.Take(_continuedFrom).Count(id => _lib.GetTrack(id) != null);
+                    bool any = _queue.Skip(_continuedFrom).Any(id => _lib.GetTrack(id) != null);
+                    _continuedFrom = any ? before : -1;
+                }
+                _queue = _queue.Where(id => _lib.GetTrack(id) != null).ToList();
+                if (_unshuffled != null) _unshuffled = _unshuffled.Where(id => _lib.GetTrack(id) != null).ToList();
+                _index = _queue.Count > 0 ? Math.Min(beforeCurrent, _queue.Count - 1) : -1;
+                Persist(true);
+            }
+            _preload = null;
         }
         Engine.InvalidateNext();
-        QueueChanged?.Invoke();
+        if (changed) QueueChanged?.Invoke();
     }
 
     public void SaveState()

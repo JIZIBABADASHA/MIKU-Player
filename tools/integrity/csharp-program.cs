@@ -76,6 +76,25 @@ await Run("refresh unrelated to the queue keeps gapless preload", async () =>
     p.Validate();
     Check(e.Invalidations == n + 1 && e.PeekNext().Id == "C", "removed next was retained");
 });
+await Run("refresh only invalidates changed next-track metadata", async () =>
+{
+    var (p, l, s, e) = Make();
+    await p.PlayList(new[] { "A", "B", "C" }, 0, false);
+    var next = e.PeekNext();
+    int n = e.Invalidations;
+    var snapshot = s.Queue;
+    l.Tracks["C"].Title = "new title";
+    p.Validate();
+    Check(e.Invalidations == n, "unrelated edit");
+    next.RgTrack = -3;
+    p.Validate();
+    p.Validate();
+    Check(e.Invalidations == n + 1 && ReferenceEquals(snapshot, s.Queue), "in-place ReplayGain update");
+    e.PeekNext();
+    l.Tracks["B"] = new Track { Id = "B", Mtime = 17, Title = "new file" };
+    p.Validate();
+    Check(e.Invalidations == n + 2 && e.PeekNext().Mtime == 17, "same-path replacement");
+});
 await Run("waiting conversion can cancel while the library is busy", async () =>
 {
     var library = new Gates.MusicLibrary();
@@ -86,6 +105,34 @@ await Run("waiting conversion can cancel while the library is busy", async () =>
     try { using var entered = await wait.WaitAsync(TimeSpan.FromSeconds(2)); throw new Exception("not cancelled"); }
     catch (OperationCanceledException) { }
     Check(!library.CanRefresh(), "cancel released another edit's lock");
+});
+await Run("NTFS swap identity ignores only the two creation time fields", () =>
+{
+    var id = FileMoves.NormalizeIdentity("7/1/2/3/4/5/6/1024");
+    Check(id == "7/1/2/5/6/1024" && id == FileMoves.NormalizeIdentity("7/1/2/90/91/5/6/1024"), "creation time leaked");
+    Check(id != FileMoves.NormalizeIdentity("7/1/3/3/4/5/6/1024") &&
+          id != FileMoves.NormalizeIdentity("7/1/2/3/4/5/7/1024"), "index or modification lost");
+    return Task.CompletedTask;
+});
+await Run("failed recycling rolls back only untouched published output with source intact", () =>
+{
+    var dir = Directory.CreateTempSubdirectory("miku-publish-").FullName;
+    try
+    {
+        string src = Path.Combine(dir, "a.flac"), stage = Path.Combine(dir, "a.miku-new"), dst = Path.Combine(dir, "a.wav");
+        File.WriteAllText(src, "original");
+        File.WriteAllText(stage, "result");
+        var receipt = FileMoves.Publish(stage, dst);
+        Check(FileMoves.UndoPublish(src, dst, stage, receipt) && !File.Exists(dst) && !File.Exists(stage), "published copy remained");
+        File.WriteAllText(stage, "new result");
+        receipt = FileMoves.Publish(stage, dst);
+        File.Delete(src);
+        Check(!FileMoves.UndoPublish(src, dst, stage, receipt) && File.Exists(dst), "lost only copy");
+        File.WriteAllText(src, "original"); File.WriteAllText(dst, "external");
+        Check(!FileMoves.StillPublished(dst, receipt) && !FileMoves.UndoPublish(src, dst, stage, receipt) && File.ReadAllText(dst) == "external", "external change lost");
+    }
+    finally { Directory.Delete(dir, true); }
+    return Task.CompletedTask;
 });
 await Run("recover an interrupted swap without overwriting an unrelated file", () =>
 {

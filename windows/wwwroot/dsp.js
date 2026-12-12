@@ -702,7 +702,7 @@ const Dsp = {
     // 進階 comes with 設定 → 音訊 → 進階 DSP (De-Asspy); off, the card is the 15 sliders
     const advOk = !!App.settings.advancedDsp, view = advOk ? this.eqView() : 'basic';
     const eqMod = Object.entries(MikuExt.dsp).find(([, m]) => typeof m.eq === 'function');
-    const allPresets = [...BUILTIN_PRESETS.map(p => ({ name: p.name, builtin: true, preampDb: 0, bands: p.bands.map(([type, fc, gain, q]) => ({ on: true, type, fc, gain, q })) })), ...(App.settings.presets || [])];
+    const allPresets = [...BUILTIN_PRESETS.map(p => ({ name: p.name, builtin: true, bands: p.bands.map(([type, fc, gain, q]) => ({ on: true, type, fc, gain, q })) })), ...(App.settings.presets || [])];
     // The built-in presets are chips in the card, where they always were (12-02: 「平直溫暖這些選項一樣放在原本的地方」):
     // they cannot be replaced. The dropdown beside the title holds the user's own saves only: pick one, 新增存檔 (always
     // a new one, 「這裡應該是新增新的設定」「不是蓋掉原本的」), and for the one picked 覆蓋 / rename / delete.
@@ -712,10 +712,11 @@ const Dsp = {
       if (!c.bands.length) c.bands = defaultBands();
       c.presetName = p.name; this.eqPicked = p.name; this.setOwn(p.builtin ? '' : p.name);
       c.presetStrength = 100;
-      // Zero is a valid gain. Older saves did not distinguish auto from manual zero.
-      if (Number.isFinite(p.preampDb)) c.preampDb = p.preampDb;
-      if (typeof p.autoPreamp === 'boolean') c.autoPreamp = p.autoPreamp;
-      else if (!p.builtin && p.preampDb) c.autoPreamp = false;
+      // Built-ins change the curve only. Legacy saves without a mode use automatic headroom.
+      if (!p.builtin) {
+        c.autoPreamp = p.autoPreamp !== false;
+        if (Number.isFinite(p.preampDb)) c.preampDb = p.preampDb;
+      }
       c.eqOn = true; this.sel = 0; this.eqUndo = null;
       // a module's bands saved with the preset (a preset without them: none; its other choices stay as they are)
       for (const [id, m] of this.eqExts()) this.extApply(id, m, p.ext && p.ext[id]);

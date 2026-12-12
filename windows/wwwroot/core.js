@@ -852,6 +852,9 @@ const App = {
       const had = Lib.loaded ? Lib.allTracks.length : -1;
       const oldIds = had > 0 ? new Set(Lib.allTracks.map(t => t.id)) : null;
       await Lib.load();
+      // The queue event carries IDs only. Refresh visible rows after the new metadata is available.
+      Queue._meta?.clear();
+      Queue.render();
       this.redrawTrack(); // the track objects were rebuilt: redraw the now-playing bar with the new ones
       // music copied into a library folder while MIKU is open (the host's folder watcher): say so; a scan shows its own progress
       // switching between 本地 and 遠端 swaps the whole library: that isn't new music (most of the old songs are gone)
@@ -2395,6 +2398,7 @@ const Queue = {
         m.title = r ? (r.title || r.Title || '') : T('（找不到這首歌）');
         m.artist = r ? (r.artist || r.Artist || '') : '';
       }).catch(() => { m.title = T('（找不到這首歌）'); }).then(() => {
+        if (meta.get(id) !== m || Lib.trackById.has(id) || Lib.away.has(id)) return;
         for (const el of document.querySelectorAll(`.qrow[data-id="${CSS.escape(id)}"]`)) { el.querySelector('.t').textContent = m.title; el.querySelector('.a').textContent = m.artist; }
       });
       return m;

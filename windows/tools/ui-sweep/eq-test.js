@@ -222,9 +222,14 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
     await page.waitForTimeout(300);
     const l0 = await lg(), m0 = await lgMenu(); await page.keyboard.press('Escape'); await page.waitForTimeout(250);
     await page.click('.dsp-card[data-key="eq"] .dsp-builtins .chip[data-name="溫暖"]'); await page.waitForTimeout(300);
+    await page.evaluate(() => { Dsp.cfg.autoPreamp = false; Dsp.cfg.preampDb = -5; });
     const l1 = await lg(), m1 = await lgMenu();
     await lgPick();
     const l2 = await lg();
+    check(await page.evaluate(() => Dsp.cfg.autoPreamp === true), 'legacy EQ save restores automatic headroom in ' + view);
+    await page.evaluate(() => { App.settings.presets[0].autoPreamp = false; Dsp.cfg.preampDb = -5; Dsp.render(); });
+    await lgMenu(); await lgPick();
+    check(await page.evaluate(() => Dsp.cfg.autoPreamp === false && Dsp.cfg.preampDb === 0), 'saved manual zero still restores in ' + view);
     // …as after a restart (what was picked last is remembered), and the built-in again
     await page.evaluate(() => { Dsp.eqOwn = undefined; Dsp.render(); }); await page.waitForTimeout(200);
     const l3 = await lg();
@@ -258,13 +263,15 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
     pick(0); const light = gains();
     pick(1); const half = gains();
     pick(2); const back = gains();
-    Dsp.cfg.preampDb = 3.2;
+    Dsp.cfg.autoPreamp = false; Dsp.cfg.preampDb = -5;
     document.querySelector('.dsp-builtins [data-name="平直"]').click();
-    const zero = Dsp.cfg.preampDb;
+    const flat = Dsp.cfg.preampDb;
     document.querySelector('.dsp-builtins [data-name="低頻增強"]').click();
-    return { zero, exact: full.every((v,i) => back[i] === v && Math.abs(light[i] - v/4) <= .051 && Math.abs(half[i] - v/2) <= .051) };
+    const kept = flat === -5 && !Dsp.cfg.autoPreamp && Dsp.cfg.preampDb === -5;
+    Dsp.set(c => { c.autoPreamp = true; c.preampDb = 0; });
+    return { kept, exact: full.every((v,i) => back[i] === v && Math.abs(light[i] - v/4) <= .051 && Math.abs(half[i] - v/2) <= .051) };
   });
-  check(level.zero === 0 && level.exact, 'preset restores zero preamp; strength always uses the original curve', JSON.stringify(level));
+  check(level.kept && level.exact, 'built-ins keep manual preamp; strength always uses the original curve', JSON.stringify(level));
   await page.waitForTimeout(300);
   // keys and a double-click
   await page.focus('.geq-track:nth-child(1)').catch(() => {});
@@ -691,6 +698,16 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   check(short.row && short.names && short.vals && short.strip <= 64 && short.note && short.tracks && short.h >= 150 && short.thumbs && short.labels && short.zero && short.chips && short.fade && use3.calls === 'toggle,next,seek' && use3.open === 'dsp' && use3.full,
     '980x640, 放大 on the EQ: one row of stages, every fader, handle, label and 全部歸零 in view without scrolling; the bar works', JSON.stringify({ ...short, ...use3 }));
   await resize(1280, 900);
+  await page.evaluate(() => {
+    const t = Mock.library().tracks[0];
+    App.queue = { ids: [t[0]], index: 0 };
+    Drawer.toggle('queue');
+    const saved = Mock.call;
+    Mock.call = (m, a, send) => { Mock.call = saved; t[1] = 'Updated queued title'; send({ ev: 'library', d: {} }); return Promise.resolve(); };
+    Host.call('simulateLibraryEdit');
+  });
+  const refreshed = await page.waitForFunction(() => document.querySelector('#queue-body .qrow .t')?.textContent === 'Updated queued title', null, { timeout: 3000 }).catch(() => null);
+  check(!!refreshed, 'visible queue updates when only the library metadata changes');
   if (errs.length) { bad++; console.log('FAIL page errors:\n  ' + [...new Set(errs)].join('\n  ')); }
   await b.close();
   console.log(bad ? `FAIL ${bad}` : 'PASS');

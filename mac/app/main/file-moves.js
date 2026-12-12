@@ -38,6 +38,7 @@ function copyExclusive(from, to, p, journal) {
     const filled = fs.lstatSync(to, { bigint: true });
     if (target.size !== before.size || filled.size !== before.size || filled.ino !== target.ino || filled.dev !== target.dev) throw busy();
     const after = fs.fstatSync(input, { bigint: true }), named = fs.lstatSync(from, { bigint: true });
+    if (p.receipt) p.published = stampOf(target);
     if (before.size !== after.size || before.mtimeNs !== after.mtimeNs || before.ctimeNs !== after.ctimeNs || named.ino !== before.ino || named.dev !== before.dev) throw busy();
   } catch (e) {
     if (created) p.extra.push(to); // uncertain/partial copies never replace their surviving source
@@ -50,10 +51,10 @@ function copyExclusive(from, to, p, journal) {
 
 // The first record describes the entire batch. Extra records identify files
 // made by copying on volumes without hard links, before the source is removed.
+function stampOf(s) { return [s.ino, s.birthtimeNs, s.size, s.mtimeNs].join('/'); }
 function stamp(file) {
   try {
-    const s = fs.lstatSync(file, { bigint: true });
-    return [s.ino, s.birthtimeNs, s.size, s.mtimeNs].join('/');
+    return stampOf(fs.lstatSync(file, { bigint: true }));
   } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
 }
 function logMove(journal, record, create = false) {
@@ -63,6 +64,8 @@ function logMove(journal, record, create = false) {
 }
 function transfer(p, to, journal) {
   const from = p.at;
+  // Capture the identity before publication. A later occupant of this name must never be removed.
+  if (p.receipt) p.published = stamp(from);
   try { fs.linkSync(from, to); }
   catch (e) {
     if (!['ENOTSUP', 'EOPNOTSUPP', 'EPERM', 'EXDEV', 'EMLINK'].includes(e.code)) throw e;
@@ -188,6 +191,7 @@ function moveFiles(files, dir) {
     if (park) for (const p of plan) move(p, p.tmp);
     for (const p of plan) move(p, p.to);
     if (journal) fs.unlinkSync(journal);
+    if (plan.some(p => p.receipt)) return plan.map(p => p.published);
   } catch (e) {
     // Undo committed destinations first; otherwise restoring a swap could collide.
     for (const p of plan) if (p.at === p.to) {
@@ -209,17 +213,24 @@ function moveFilesAsync(files, dir) {
   return new Promise((resolve, reject) => {
     let answered = false;
     const worker = new Worker(__filename, { workerData: { mikuMoves: files, dir } });
-    worker.once('message', r => { answered = true; r.error ? reject(Object.assign(new Error(r.error.message), r.error)) : resolve(r.errors); });
+    worker.once('message', r => { answered = true; r.error ? reject(Object.assign(new Error(r.error.message), r.error)) : resolve(r.result); });
     worker.once('error', reject);
     worker.once('exit', code => { if (!answered) reject(new Error('檔案處理程式已中止')); });
   });
 }
 if (!isMainThread && workerData && 'mikuMoves' in workerData) {
   try {
-    if (workerData.mikuMoves) moveFiles(workerData.mikuMoves, workerData.dir);
-    parentPort.postMessage({ errors: workerData.mikuMoves ? [] : recoverMoves(workerData.dir) });
+    const result = workerData.mikuMoves ? moveFiles(workerData.mikuMoves, workerData.dir) : recoverMoves(workerData.dir);
+    parentPort.postMessage({ result });
   }
   catch (e) { parentPort.postMessage({ error: { message: e.message, code: e.code, stack: e.stack } }); }
 }
 
-module.exports = { moveFiles, moveFilesAsync, recoverMoves };
+function stillPublished(final, expected) { return !!expected && stamp(final) === expected; }
+function undoPublish(source, final, expected) {
+  if (!stamp(source) || !stillPublished(final, expected)) return false;
+  fs.unlinkSync(final);
+  return true;
+}
+
+module.exports = { moveFiles, moveFilesAsync, recoverMoves, stillPublished, undoPublish };

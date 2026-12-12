@@ -28,14 +28,67 @@ internal static class FileMoves
     [DllImport("kernel32.dll")]
     static extern bool GetFileInformationByHandle(SafeFileHandle file, out FileIdentity info);
 
-    static string Identity(string path)
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    static extern bool GetVolumeInformationByHandleW(SafeFileHandle file, IntPtr volumeName, uint volumeNameSize,
+        IntPtr serial, IntPtr maxComponent, IntPtr flags, System.Text.StringBuilder fileSystem, uint fileSystemSize);
+
+    static bool StableIndex(SafeFileHandle handle)
+    {
+        var name = new System.Text.StringBuilder(64);
+        return GetVolumeInformationByHandleW(handle, IntPtr.Zero, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero,
+            name, (uint)name.Capacity) && name.ToString().Equals("NTFS", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // NTFS may transfer the former name's creation time during a swap.
+    // Also accept the first journal format, ignoring only those two fields.
+    internal static string NormalizeIdentity(string id)
+    {
+        var fields = id.Split('/');
+        return fields.Length == 8 ? string.Join("/", fields[0], fields[1], fields[2], fields[5], fields[6], fields[7]) : id;
+    }
+
+    static string Identity(FileStream file, bool journal)
+    {
+        if (OperatingSystem.IsWindows() && (!journal || StableIndex(file.SafeFileHandle)) &&
+            GetFileInformationByHandle(file.SafeFileHandle, out var i) && (i.IndexHigh != 0 || i.IndexLow != 0))
+            return $"{i.Volume}/{i.IndexHigh}/{i.IndexLow}/{i.WriteHigh}/{i.WriteLow}/{file.Length}";
+        // FAT and exFAT indices can change across a rename. Hash only when a durable index is unavailable.
+        file.Position = 0;
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(file));
+    }
+
+    static string Identity(string path, bool journal = true)
     {
         if (!File.Exists(path)) return null;
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        if (OperatingSystem.IsWindows() && GetFileInformationByHandle(file.SafeFileHandle, out var i)
-            && (i.IndexHigh != 0 || i.IndexLow != 0))
-            return $"{i.Volume}/{i.IndexHigh}/{i.IndexLow}/{i.CreatedHigh}/{i.CreatedLow}/{i.WriteHigh}/{i.WriteLow}/{file.Length}";
-        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(file));
+        return Identity(file, journal);
+    }
+
+    // Capture the file through its open handle across the move. Never assume a path still belongs to us.
+    internal static string Publish(string staging, string final)
+    {
+        using var file = new FileStream(staging, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        File.Move(staging, final);
+        return Identity(file, false);
+    }
+
+    internal static bool StillPublished(string final, string expected) =>
+        expected != null && Identity(final, false) == expected;
+
+    internal static bool UndoPublish(string source, string final, string staging, string expected)
+    {
+        if (expected == null || !File.Exists(source) || !File.Exists(final)) return false;
+        using var file = new FileStream(final, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        if (Identity(file, false) != expected) return false;
+        File.Move(final, staging);
+        // On FAT the directory entry can change again during rollback. Compare with the live handle.
+        if (Identity(staging, false) == Identity(file, false) && File.Exists(source))
+        {
+            File.Delete(staging);
+            return true;
+        }
+        File.Move(staging, final);
+        return false;
     }
 
     // A crash can leave any mix of source, parked and final names. Locate
@@ -57,8 +110,9 @@ internal static class FileMoves
                         || Path.GetDirectoryName(r.From) != Path.GetDirectoryName(r.To)
                         || !Path.GetFileName(r.Temp).StartsWith("MIKU.miku-rename-", StringComparison.Ordinal))
                         throw new InvalidDataException(journal);
+                    var expected = NormalizeIdentity(r.Id);
                     var at = new[] { r.From, r.Temp, r.To }.Distinct(StringComparer.OrdinalIgnoreCase)
-                        .SingleOrDefault(f => Identity(f) == r.Id);
+                        .SingleOrDefault(f => Identity(f) == expected);
                     if (at == null || !claimed.Add(at)) throw new IOException("Missing or ambiguous file: " + r.From);
                     plan.Add(new Entry { From = r.From, To = r.To, Temp = r.Temp, At = at });
                 }

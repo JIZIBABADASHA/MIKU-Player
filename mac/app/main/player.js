@@ -21,7 +21,14 @@ class Player extends EventEmitter {
     this.asking = false;
     this.playing = null;            // the track playing now, reported ('played') once it is left
     this.playingSource = null;
-    engine.peekNext = () => this.peekNext();
+    // Only an engine request can make a preload stale. Host queries must not overwrite its snapshot.
+    this.preload = null;
+    engine.peekNext = () => {
+      const next = this.peekNext();
+      if (!next) this.preload = null;
+      else if (!this.preload || this.preload.id !== next.id) this.preload = { ...next };
+      return next;
+    };
     engine.on('trackStarted', t => this.onGapless(t));
     engine.on('ended', () => this.onEnded());
   }
@@ -47,6 +54,7 @@ class Player extends EventEmitter {
     return t && t.codec === 'CD' && this.cd && !this.cd.isReady(t) ? null : t;
   }
   onGapless(t) {
+    this.preload = null;
     this.left(this.playing ? this.playing.duration || 0 : 0, false, false);
     this.started(t);
     if (!(this.s.repeat === 'one' && this.current && this.current.id === t.id)) {
@@ -370,7 +378,20 @@ class Player extends EventEmitter {
   validate() {
     // A refresh of unrelated metadata must not discard a decoder or a radio response.
     if (this.queue.every(id => this.lib.getTrack(id)) &&
-        (!this.unshuffled || this.unshuffled.every(id => this.lib.getTrack(id)))) return;
+        (!this.unshuffled || this.unshuffled.every(id => this.lib.getTrack(id)))) {
+      const old = this.preload;
+      if (old) {
+        const next = this.peekNext();
+        if (!next || ['id', 'path', 'mtime', 'size', 'title', 'artist', 'album', 'albumId', 'codec', 'duration',
+          'start', 'length', 'sampleRate', 'channels', 'bits', 'rgTrack', 'rgAlbum', 'rgTrackPeak', 'rgAlbumPeak']
+          .some(key => old[key] !== next[key])) {
+          this.preload = null;
+          this.engine.invalidateNext();
+        }
+      }
+      return;
+    }
+    this.preload = null;
     const cur = this.index >= 0 && this.index < this.queue.length ? this.queue[this.index] : null;
     const beforeCurrent = this.queue.slice(0, Math.max(0, this.index)).filter(id => this.lib.getTrack(id)).length;
     if (cur && !this.lib.getTrack(cur)) this.loadVersion++;

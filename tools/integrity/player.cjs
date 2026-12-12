@@ -164,3 +164,18 @@ test('unchanged queue keeps its preload and accepts in-flight radio after a meta
   tracks.delete('B'); p.validate();
   assert.equal(invalidated, 2); assert.equal(p.peekNext().id, 'C');
 });
+
+test('refresh only invalidates changed next-track metadata', async () => {
+  const { player: p, engine: e, tracks, settings } = make();
+  await p.playList(['A', 'B', 'C'], 0, false);
+  let n = 0;
+  e.invalidateNext = () => n++;
+  const saved = settings.queue, next = e.peekNext();
+  tracks.get('C').title = 'new title'; p.validate();
+  assert.equal(n, 0);
+  next.rgTrack = -3; p.validate(); p.validate();
+  assert.equal(n, 1); assert.equal(saved, settings.queue);
+  e.peekNext();
+  tracks.set('B', { ...next, mtime: 17, title: 'new file' }); p.validate();
+  assert.equal(n, 2); assert.equal(e.peekNext().mtime, 17);
+});

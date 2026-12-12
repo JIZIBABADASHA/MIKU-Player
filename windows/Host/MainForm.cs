@@ -1491,7 +1491,7 @@ public sealed class MainForm : Form
                 _engine.Stop();
                 await Task.Delay(250);   // let a decoder / ffmpeg reading the file let go of it
             }
-            else if (_engine.PeekNext?.Invoke() is { } upcoming && paths.Contains(upcoming.Path)) _engine.InvalidateNext();
+            else if (_player.PeekNext() is { } upcoming && paths.Contains(upcoming.Path)) _engine.InvalidateNext();
 
             try
             {
@@ -1691,11 +1691,16 @@ public sealed class MainForm : Form
             {
                 using var edit = await _lib.BeginEdit(cts.Token);
                 cts.Token.ThrowIfCancellationRequested();
+                var published = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 // Publish only completed files. Never index partial outputs during a long conversion.
                 foreach (var it in converted.ToArray())
                 {
                     if (string.Equals(it.Src.Path, it.Final, StringComparison.OrdinalIgnoreCase)) continue;
-                    try { File.Move(it.Target, it.Final); }
+                    try
+                    {
+                        if (cue != null) File.Move(it.Target, it.Final);
+                        else published[it.Final] = FileMoves.Publish(it.Target, it.Final);
+                    }
                     catch (Exception ex)
                     {
                         converted.Remove(it);
@@ -1709,7 +1714,7 @@ public sealed class MainForm : Form
                 bool touches = cur != null && !cur.IsLive && leaving.Contains(cur.Path);
                 bool wasPlaying = false; double pos = 0;
                 if (touches) { wasPlaying = _engine.IsPlaying; pos = _engine.Position; _engine.Stop(); await Task.Delay(250); }
-                else if (_engine.PeekNext?.Invoke() is { } upcoming && leaving.Contains(upcoming.Path)) _engine.InvalidateNext();
+                else if (_player.PeekNext() is { } upcoming && leaving.Contains(upcoming.Path)) _engine.InvalidateNext();
                 var moved = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 var albums = converted.Select(i => i.Src.AlbumId).Distinct().ToList();
                 if (cue != null)
@@ -1730,6 +1735,8 @@ public sealed class MainForm : Form
                     {
                         try
                         {
+                            if (published.TryGetValue(it.Final, out var expected) && !FileMoves.StillPublished(it.Final, expected))
+                                throw new IOException("轉換檔案已變動，保留原檔");
                             AudioConverter.Recycle(it.Src.Path);
                             if (string.Equals(it.Src.Path, it.Final, StringComparison.OrdinalIgnoreCase)) File.Move(it.Target, it.Final);
                             else moved[it.Src.Path] = it.Final;
@@ -1738,10 +1745,24 @@ public sealed class MainForm : Form
                         }
                         catch (Exception ex)
                         {
-                            // Only clean our staging file if the original still exists.
-                            if (File.Exists(it.Src.Path)) { try { File.Delete(it.Target); } catch { } }
-                            failed.Add(new { file = Path.GetFileName(it.Src.Path), error = ex is IOException ? "檔案正在被其他程式使用：" + ex.Message : ex.Message });
-                            Post("convertProgress", new { id = it.Id, state = "fail", error = ex.Message });
+                            string error = ex.Message;
+                            if (published.TryGetValue(it.Final, out var receipt))
+                            {
+                                // Keep any uncertain copy outside the routine staging cleanup.
+                                string undo = it.Target + ".undo";
+                                try
+                                {
+                                    if (!FileMoves.UndoPublish(it.Src.Path, it.Final, undo, receipt))
+                                        error += "（請確認轉換檔案 " + it.Final + "）";
+                                }
+                                catch (Exception rollback)
+                                {
+                                    error += "（無法撤回 " + (File.Exists(undo) ? undo : it.Final) + "）";
+                                    Log.Error("Convert rollback", rollback);
+                                }
+                            }
+                            failed.Add(new { file = Path.GetFileName(it.Src.Path), error });
+                            Post("convertProgress", new { id = it.Id, state = "fail", error });
                             Log.Error("Convert replace " + it.Src.Path, ex);
                         }
                     }

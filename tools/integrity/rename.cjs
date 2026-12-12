@@ -255,15 +255,22 @@ for (const phase of ['linked', 'parked', 'half-swapped', 'copied', 'partial-copy
   assert.deepEqual(fs.readdirSync(journal), []);
 });
 
-for (const scenario of ['export', 'cancel while scanning', 'collision', 'replace']) test('convert: ' + scenario, async t => {
+for (const scenario of ['export', 'cancel while scanning', 'collision', 'replace', 'busy', 'changed', 'missing']) test('convert: ' + scenario, async t => {
   const { dir, file, cx } = sandbox(t);
   const track = { id: 'a', path: file('a.flac'), albumId: 'al' };
   fs.writeFileSync(track.path, 'original');
   let began = 0, trashed = 0, editing, reserved;
   const lib = { progress: { scanning: false }, getTrack: () => track, beginEdit() { began++; }, async rereadAlbum() {} };
-  Object.assign(cx, { lib, tagsBusy: new Set(), AbortController, setTimeout, ff: { Ffmpeg: { path: 'stub' } },
+  const { moveFilesAsync, stillPublished, undoPublish } = require(path.join(checkout, 'mac/app/main/file-moves.js'));
+  const blocked = ['busy', 'changed', 'missing'].includes(scenario);
+  Object.assign(cx, { lib, moveFilesAsync, stillPublished, undoPublish, tagsBusy: new Set(), AbortController, setTimeout, ff: { Ffmpeg: { path: 'stub' } },
     L: a => a.ids, engine: {}, player: { peekNext: () => null }, S: { folders: [] }, moveTrackIds() {},
-    shell: { async trashItem() { trashed++; } },
+    shell: { async trashItem(src) {
+      trashed++;
+      if (scenario === 'changed') fs.writeFileSync(file('a.wav'), 'modified by someone else');
+      if (scenario === 'missing') fs.unlinkSync(src);
+      if (blocked) throw new Error('recycling failed');
+    } },
     Converter: { options: () => ({}), ext: () => '.wav', safeName: x => x, async convert(src, target) {
       editing = lib.editing();
       reserved = vm.runInContext('convertInputs.has(' + JSON.stringify(src.path.toLowerCase()) + ')', cx);
@@ -278,13 +285,32 @@ for (const scenario of ['export', 'cancel while scanning', 'collision', 'replace
   const result = await cx.convertJobRun({ ids: ['a'], mode: scenario === 'export' ? 'export' : 'replace', dir });
   assert.equal(editing, false); assert.equal(reserved, scenario !== 'export');
   assert.equal(lib.editing(), false); assert.equal(vm.runInContext('convertInputs.size', cx), 0);
-  assert.equal(began, Number(['replace', 'collision'].includes(scenario)));
-  assert.equal(trashed, Number(scenario === 'replace'));
+  assert.equal(began, Number(blocked || ['replace', 'collision'].includes(scenario)));
+  assert.equal(trashed, Number(blocked || scenario === 'replace'));
   assert.equal(result.cancelled, scenario === 'cancel while scanning');
   assert.equal(result.done, Number(['export', 'replace'].includes(scenario)));
-  assert.equal(result.failed.length, Number(scenario === 'collision'));
-  assert.equal(fs.readFileSync(track.path, 'utf8'), 'original');
+  assert.equal(result.failed.length, Number(blocked || scenario === 'collision'));
+  if (scenario !== 'missing') assert.equal(fs.readFileSync(track.path, 'utf8'), 'original');
   assert.ok(!fs.readdirSync(dir).some(f => f.endsWith('.miku-new')));
-  if (result.cancelled) assert.ok(!fs.existsSync(file('a.wav')));
+  if (result.cancelled || scenario === 'busy') assert.ok(!fs.existsSync(file('a.wav')));
+  else if (scenario === 'changed') {
+    assert.equal(fs.readFileSync(file('a.wav'), 'utf8'), 'modified by someone else');
+    assert.match(result.failed[0].error, /a.wav/);
+  }
   else assert.equal(fs.readFileSync(file('a.wav'), 'utf8'), scenario === 'collision' ? 'external' : 'converted');
+});
+
+test('conversion rollback on a volume without hard links checks the copied file identity', t => {
+  const { file } = sandbox(t);
+  const { moveFiles, stillPublished, undoPublish } = require(path.join(checkout, 'mac/app/main/file-moves.js'));
+  const source = file('song.flac'), from = file('tmp.miku-new'), to = file('song.wav');
+  fs.writeFileSync(source, 'song'); fs.writeFileSync(from, 'converted');
+  const link = fs.linkSync;
+  fs.linkSync = () => { throw Object.assign(new Error(), { code: 'ENOTSUP' }); };
+  t.after(() => { fs.linkSync = link; });
+  const [receipt] = moveFiles([{ from, to, receipt: true }]);
+  assert.ok(stillPublished(to, receipt));
+  assert.ok(undoPublish(source, to, receipt));
+  assert.equal(fs.existsSync(to), false);
+  assert.equal(fs.readFileSync(source, 'utf8'), 'song');
 });

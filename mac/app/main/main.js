@@ -25,7 +25,7 @@ const { LyricsService } = require('./lyrics');
 const { AudioEngine } = require('./audio');
 const { OutputTarget } = require('./output-target');
 const { Player } = require('./player');
-const { moveFiles, moveFilesAsync } = require('./file-moves');
+const { moveFiles, moveFilesAsync, stillPublished, undoPublish } = require('./file-moves');
 const renameDir = path.join(AppPaths.Root, 'rename-journal');
 const { RemoteServer } = require('./remote');
 const { RemoteLibrary } = require('./remote-library');
@@ -943,7 +943,10 @@ async function convertJobRun(a, cue) {
       publishingConversion = true;
       lib.beginEdit();
       const publish = converted.filter(it => it.src.path.toLowerCase() !== it.final.toLowerCase());
-      try { await moveFilesAsync(publish.map(it => ({ from: it.target, to: it.final }))); }
+      try {
+        const receipts = await moveFilesAsync(publish.map(it => ({ from: it.target, to: it.final, receipt: !cue })));
+        if (receipts) publish.forEach((it, i) => { it.published = receipts[i]; });
+      }
       catch (e) {
         for (const it of converted) post('convertProgress', { id: it.id, state: 'fail', error: e.message });
         failed.push({ file: path.basename(publish[0].final), error: e.message });
@@ -967,15 +970,24 @@ async function convertJobRun(a, cue) {
       } else {
         for (const it of converted) {
           try {
+            if (it.published && !stillPublished(it.final, it.published)) throw new Error('轉換檔案已變動，保留原檔');
             await shell.trashItem(it.src.path);
             if (it.src.path.toLowerCase() === it.final.toLowerCase()) await moveFilesAsync([{ from: it.target, to: it.final }]);
             else moved[it.src.path] = it.final;
             done++;
             post('convertProgress', { id: it.id, state: 'done' });
           } catch (e) {
-            if (fs.existsSync(it.src.path)) { try { fs.unlinkSync(it.target); } catch { } }
-            failed.push({ file: path.basename(it.src.path), error: e.message });
-            post('convertProgress', { id: it.id, state: 'fail', error: e.message });
+            let error = e.message;
+            if (it.published) {
+              try {
+                if (!undoPublish(it.src.path, it.final, it.published)) error += '（請確認轉換檔案 ' + it.final + '）';
+              } catch (rollback) {
+                error += '（無法撤回 ' + it.final + '）';
+                Log.error('Convert rollback', rollback);
+              }
+            }
+            failed.push({ file: path.basename(it.src.path), error });
+            post('convertProgress', { id: it.id, state: 'fail', error });
             Log.error('Convert replace ' + it.src.path, e);
           }
         }
@@ -1900,10 +1912,11 @@ app.whenReady().then(async () => {
   // library.json (tens of MB in a large library) is read while the window opens; the modules read the library as they
   // start, so they and the playback core (a module's) come after it; the page's requests wait for that (startup)
   const loading = (async () => {
-    if (fs.existsSync(renameDir)) {
-      try { for (const error of await moveFilesAsync(null, renameDir)) Log.error('Recover rename', new Error(error)); }
-      catch (e) { Log.error('Recover rename', e); }
-    }
+    try {
+      if ((await fs.promises.readdir(renameDir)).some(name => /^rename-[a-f0-9-]+\.jsonl$/.test(name))) {
+        for (const error of await moveFilesAsync(null, renameDir)) Log.error('Recover rename', new Error(error));
+      }
+    } catch (e) { if (e.code !== 'ENOENT') Log.error('Recover rename', e); }
     await lib.load();
   })().catch(e => Log.error('Load library', e));
   // what 設定 → 其他 → 更新與擴充套件 staged for this start (updater.js)
