@@ -127,6 +127,19 @@ public sealed class PlaybackChain : IWaveProvider
         }
     }
 
+    /// <summary>
+    /// A load or seek has been written to the device but is not heard yet: what still plays out until it starts is the
+    /// sound it replaces, not a track change.
+    /// </summary>
+    public bool ReplacedAfter(long playedFrames)
+    {
+        lock (_lock)
+        {
+            foreach (var s in _segments) if (s.FromSeek && s.StartFrame > playedFrames) return true;
+            return false;
+        }
+    }
+
     public int Read(byte[] buffer, int offset, int count)
     {
         int frames = count / WaveFormat.BlockAlign;

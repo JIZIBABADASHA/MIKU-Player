@@ -1143,7 +1143,12 @@ public sealed class AudioEngine : IAudioEngine
         {
             long played = PlayedFrames();
             WatchExclusiveClock(played);
-            var (aud, _) = c.SegmentAt(Math.Max(0, played - c.Dsp.Latency));   // (HeardFrames)
+            long heard = Math.Max(0, played - c.Dsp.Latency);   // (HeardFrames)
+            var (aud, _) = c.SegmentAt(heard);
+            // Skipping from a song that started gaplessly: the new one is written after what the device still holds, so
+            // for a moment the old song's segment is the one heard. Followed then (LoadCore cleared _lastAudible), it set
+            // Track back to the old song and moved the queue back to it: the bar kept the old title while the new song played.
+            if (c.ReplacedAfter(heard)) aud = null;
             if (aud != null && !ReferenceEquals(aud, _lastAudible))
             {
                 _lastAudible = aud;
