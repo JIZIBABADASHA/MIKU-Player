@@ -76,6 +76,9 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Type: filesandordirs; Name: "{app}\wwwroot"
 Type: files; Name: "{app}\*.dll"
 Type: files; Name: "{app}\*.pdb"
+; copies of the interface kept by hand before an earlier update (wwwroot-backup-*, wwwroot.bak-*.zip)
+Type: filesandordirs; Name: "{app}\wwwroot-backup*"
+Type: files; Name: "{app}\wwwroot.bak*"
 
 [Files]
 Source: "dist\MIKU\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -137,10 +140,27 @@ begin
   end;
 end;
 
+// a module folder left empty by a module that was removed (RemoveDir leaves a folder with files alone)
+procedure DropEmptyModuleDirs();
+var r: TFindRec; ext: String;
+begin
+  ext := ExpandConstant('{app}\ext\');
+  if FindFirst(ext + '*', r) then
+  try
+    repeat
+      if ((r.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0) and (r.Name <> '.') and (r.Name <> '..') then
+        RemoveDir(ext + r.Name);
+    until not FindNext(r);
+  finally
+    FindClose(r);
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var code: Integer;
 begin
   if CurStep = ssInstall then DropOldFiles();
+  if CurStep = ssPostInstall then DropEmptyModuleDirs();
   if CurStep = ssPostInstall then
     SaveStringToFile(ExpandConstant('{app}\language.txt'), MikuLang(), False);
   if (CurStep = ssPostInstall) and (not WizardSilent) and (not HasWebView2()) then

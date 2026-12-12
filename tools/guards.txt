@@ -295,3 +295,4 @@ upd-drop-W        | windows/Host/Updater.cs           | DropUsedInstallers\(\);
 upd-drop-M        | mac/app/main/updater.js           | this\.dropUsedInstallers\(\);
 inst-manifest-W   | windows/installer.iss             | if CurStep = ssInstall then DropOldFiles\(\);
 pkg-upgrade-M     | mac/build/make_pkg.py             | <bundle id="{BUNDLE_ID}"/>
+inst-backups-W    | windows/installer.iss             | Name: "\{app\}\\wwwroot-backup\*"
