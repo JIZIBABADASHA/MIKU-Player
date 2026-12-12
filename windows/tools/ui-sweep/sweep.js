@@ -4,7 +4,7 @@
  *
  *   node sweep.js --root ../../wwwroot --out /tmp/sweep [--engine webkit|chromium] [--themes poster,gold] [--scen np,home]
  *                 scenarios: home album set homemw homeradio np np2 npnl npmw npradio npplain npplainmw (= all);
- *                 --scen pages: mwtitle albumshort albums artists tracks artist playlists folders favorites search setaudio setlib setkeys setother
+ *                 --scen pages: mwtitle albumshort albums artists tracks artist playlists folders favorites search setaudio setlib setkeys setother ytmusic
  *                 (mw = a MoodWave channel, radio = a MoodWave station, plain = lyrics without timing)
  *                 [--workers 3] [--shots fail|sheet|all|png] [--platform mac|windows] [--mw path/to/moodchannels.css]
  *                 [--dpr 1]   (--shots png: every combination as a lossless PNG, for diff.py)
@@ -86,6 +86,7 @@ const PAGES = {
   albums: { hash: '#/albums' }, artists: { hash: '#/artists' }, tracks: { hash: '#/tracks' }, artist: { hash: '#/artist/' + encodeURIComponent('DECO*27') },
   playlists: { hash: '#/playlists' }, folders: { hash: '#/folders' }, favorites: { hash: '#/favorites' }, search: { hash: '#/search/' + encodeURIComponent('ハッピー') },
   setaudio: { hash: '#/settings/audio' }, setlib: { hash: '#/settings/library' }, setkeys: { hash: '#/settings/keys' }, setother: { hash: '#/settings/other' },
+  ytmusic: { hash: '#/ytmusic' },   // YouTube Music's bar (back / forward / reload, the chips, its own output picker on Windows)
 };
 const ALL = Object.assign({}, SCEN, PAGES);
 const scen = (arg('scen', 'all') === 'all' ? Object.keys(SCEN) : arg('scen') === 'pages' ? Object.keys(PAGES) : arg('scen').split(',')).map(n => Object.assign({ name: n }, ALL[n]));

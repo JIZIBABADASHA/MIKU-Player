@@ -15,7 +15,9 @@ const MIN_HELD = 2.5;   // the held button is the theme's own primary button (�
 const lum = ([r, g, b]) => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
 const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
 (async () => {
-  const b = await pw[engine].launch();
+  // (where Playwright's own Chromium is not installed, the system's Chrome: the same fallback as sweep.js)
+  const launch = e => pw[e].launch(e === 'chromium' && fs.existsSync('/usr/bin/google-chrome') ? { executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--font-render-hinting=none'] } : {});
+  const b = await launch(engine);
   const helper = await (await b.newContext()).newPage();   // decodes the screenshots (no image library here)
   const page = await (await b.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 })).newPage();
   page.on('pageerror', e => console.log('pageerror', e.message));
@@ -34,17 +36,38 @@ const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) +
   const themes = await page.evaluate(() => { App.renderSignal = () => { }; return Theme.list.map(t => t.id); });
   const kinds = ['q-lossless', 'q-lossless dsp', 'q-bitperfect hires', 'q-bitperfect dsd', 'q-lossless upsample', 'q-low'];
   const bad = []; let n = 0;
+  // wait until what is measured has settled: every transition and finite animation on the text, its boxes and the bar
+  // behind it has ended (a theme switch fades colours and backdrops; a fixed 200 ms caught some badges halfway, so a
+  // run failed now and then on a badge that reads fine). A theme's own endless effects elsewhere don't count.
+  const settle = sel => page.waitForFunction(sel => {
+    const el = document.querySelector(sel), bar = document.querySelector('#bar'); getComputedStyle(el).color;
+    return !document.getAnimations().some(a => {
+      const t = a.effect && a.effect.target, e = t && (t.element || t);
+      if (a.playState !== 'running' || !e || !isFinite(a.effect.getComputedTiming().endTime)) return false;
+      return e.contains(el) || el.contains(e) || (bar && bar.contains(e)) || (el.closest('#dsp') && el.closest('#dsp').contains(e));
+    });
+  }, sel, { polling: 50, timeout: 8000 }).then(() => page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))))
+    .catch(() => console.log('(' + sel + ' still animating after 8 s)'));
   const measure = async (tag, sel = '#b-sigtxt', min = MIN) => {
     // the text's box and colour; then the same place with the text not painted
     const info = await page.evaluate(sel => {
-      const s = document.querySelector(sel), cs = getComputedStyle(s), rg = document.createRange(), fill = cs.webkitTextFillColor;
+      const s = document.querySelector(sel);
+      // the badge's endless decorations (the rare badges' foil sheen sweeping across, their glow) held at the start of
+      // their loop: the text is read on the badge at rest, the same every run, not wherever the sheen happens to be
+      // (the bar's badge is stepped at 24 fps by the page itself, effects.js IdleFx: its steps are taken out for the
+      // moment, or the next one moved the sheen back over the text, 2.7:1 in a random theme each run)
+      const steps = typeof IdleFx !== 'undefined' && IdleFx.steps instanceof Map ? IdleFx.steps : new Map();
+      window.__held = document.getAnimations().filter(a => { const t = a.effect && a.effect.target, e = t && (t.element || t);
+        return e && (e.contains(s) || s.contains(e)) && !isFinite(a.effect.getComputedTiming().endTime); }).map(a => [a, a.playState, a.currentTime, steps.has(a)]);
+      for (const [a] of window.__held) { steps.delete(a); a.pause(); a.currentTime = 0; }
+      const cs = getComputedStyle(s), rg = document.createRange(), fill = cs.webkitTextFillColor;
       rg.selectNodeContents(s);
       const r = rg.getBoundingClientRect();
       s.style.webkitTextFillColor = 'transparent'; s.style.textShadow = 'none';
       return { color: fill && fill !== 'currentcolor' ? fill : cs.color, r: { x: r.x, y: r.y, width: r.width, height: r.height } };
     }, sel);
     const b64 = (await page.screenshot({ clip: info.r })).toString('base64');
-    await page.evaluate(sel => { const s = document.querySelector(sel); s.style.webkitTextFillColor = ''; s.style.textShadow = ''; }, sel);
+    await page.evaluate(sel => { const s = document.querySelector(sel); s.style.webkitTextFillColor = ''; s.style.textShadow = ''; for (const [a, st, t, stepped] of window.__held || []) { a.currentTime = t; if (stepped) IdleFx.steps.set(a, performance.now() - t); else if (st === 'running') a.play(); } }, sel);
     const px = await helper.evaluate(async b64 => {
       const im = new Image(); im.src = 'data:image/png;base64,' + b64; await im.decode();
       const c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
@@ -67,7 +90,7 @@ const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) +
         await page.evaluate(k => { const el = document.querySelector('#b-sig'); el.className = 'sig'; el.offsetWidth; el.className = 'sig ' + k; document.querySelector('#b-sigtxt').textContent = 'FLAC 24/96'; }, k);
         await page.mouse.move(300, 300);
         // (the low quality alarm: its dark red comes on after the 0.6 s shake, app.css low-alarm)
-        await page.waitForTimeout(!lite && k === 'q-low' ? 800 : 200);
+        await settle('#b-sigtxt');
         await measure(`${th}/${mode} ${k}${lite ? ' (lite)' : ''}`);
       }
     }
@@ -80,7 +103,7 @@ const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) +
   for (const th of themes) for (const mode of ['day', 'night']) {
     await page.evaluate(([t, m]) => Theme.set(t, m), [th, mode]); await page.waitForTimeout(450);
     const at = await page.evaluate(() => { const r = document.querySelector('#dsp .dsp-ab').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
-    await page.mouse.move(at.x, at.y); await page.mouse.down(); await page.waitForTimeout(400);
+    await page.mouse.move(at.x, at.y); await page.mouse.down(); await settle('#dsp .dsp-ab');
     await measure(`${th}/${mode} 按住聽原音 held`, '#dsp .dsp-ab', MIN_HELD);
     await page.mouse.up(); await page.mouse.move(5, 5); await page.waitForTimeout(150);
   }
