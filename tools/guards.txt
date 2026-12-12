@@ -212,7 +212,7 @@ prodsp-mac-cmake   | De-Asspy/miku/pack-mac.sh | command -v cmake >/dev/null 2>&
 prodsp-mac-must   | mac/build/build.sh | MIKU_ALLOW_NO_PRODSP
 dsp-space-cues     | De-Asspy/native/prodsp_space.h | const double own = bandLag\(p->h\(d, 0\), p->h\(d, 1\), p->len, rate\);
 dsp-space-presets  | De-Asspy/web/prodsp.js | const SPACE_PRESETS = \[
-dsp-side-col-css   | windows/wwwroot/app.css | #dsp:not\(\.full\) \.dsp-group, #dsp:not\(\.full\) \.dsp-tips \{ display: none; \}
+dsp-side-col-css   | windows/wwwroot/app.css | #dsp:not\(\.full\) \.dsp-group \{ display: none; \}
 dsp-side-col-css2  | windows/wwwroot/app.css | #dsp:not\(\.full\) \.dsp-status \.dsp-chain \{ flex-direction: column;
 dsp-side-open      | windows/wwwroot/dsp.js | : \(\) => this\.setFull\(true, x\.key\);
 dsp-side-morph     | windows/wwwroot/dsp.js | if \(was\) this\.morph\(was, on\);

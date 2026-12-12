@@ -8,7 +8,6 @@
 .te-foot { flex: none; display: flex; align-items: center; gap: 10px; padding: 12px 20px 16px; border-top: 1px solid var(--line); }
 .te-info { flex: 1; min-width: 0; color: var(--text-3); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .te-foot .btn:disabled { opacity: .45; pointer-events: none; box-shadow: none; }
-.te-scrim.saving .te-body, .te-scrim.saving .modal-head .icon-btn { pointer-events: none; opacity: .6; }
 .pop.te-pop { z-index: 260; }
 
 /* cover + album fields */

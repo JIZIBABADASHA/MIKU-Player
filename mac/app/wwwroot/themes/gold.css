@@ -1,8 +1,6 @@
 /* MIKU theme 'gold': its :root[data-theme] rules (shared rules: themes/common.css). Only the current theme's file is
    loaded (themes.js Theme.sheet). A selector must start with :root[data-theme...] to belong here. */
 
-:root[data-theme="gold"] .tp-opt.on { background: var(--gd-plaque); color: var(--gd-ink); box-shadow: var(--gd-plaque-sh); font-weight: 750; }
-
 /* ═════════════════════════════ 暴發戶黃金（gold）· 整個介面都是金子 ═════════════════════════════
    第二版：上一版「太優雅了」，這一版故意俗到底——整個介面金光閃閃，越金越好。
    · 頁面是鏡面拋光的黃金：斜斜的大片反光（像鍍金跑車的烤漆），上面貼著一張張金箔（接縫、皺褶），撒滿亮片。
@@ -960,15 +958,6 @@
 :root:root[data-theme="gold"] .rail-head > a, :root:root[data-theme="gold"] .rail-head .more {
   padding: 4px 12px; border-radius: 999px; color: var(--gd-ink); font-weight: 800; background: var(--gd-plaque); box-shadow: var(--gd-plaque-sh);
 }
-
-/* 正在播放整頁也放光芒：從上緣中間的金珠串後面放射出來，在封面和歌詞後面 */
-:root[data-theme="gold"] {
-  --np-veil: var(--gd-glitter) 0 0 / 150px 150px, repeating-conic-gradient(from 0deg at 50% -6%, rgba(255,255,236,.3) 0deg 3.5deg, rgba(255,255,236,0) 5deg 12deg), var(--gd-leaf) 0 0 / 144px 144px, var(--gd-polish-a);
-}
-:root[data-theme="gold"]:where([data-mode="night"]) {
-  --np-veil: var(--gd-glitter) 0 0 / 150px 150px, repeating-conic-gradient(from 0deg at 50% -6%, rgba(255,206,110,.12) 0deg 3.5deg, rgba(255,206,110,0) 5deg 12deg), var(--gd-damask) 0 0 / 64px 104px, radial-gradient(120% 95% at 50% 44%, rgba(80,24,36,.4), rgba(46,14,22,.82));
-}
-:root[data-theme="gold"][data-ext-source="moodchannels"]:not(.mc-radio) #bar { --np-veil: var(--gd-glitter) 0 0 / 150px 150px, repeating-conic-gradient(from 0deg at 50% -6%, rgba(255,206,110,.12) 0deg 3.5deg, rgba(255,206,110,0) 5deg 12deg), var(--gd-damask) 0 0 / 64px 104px, radial-gradient(120% 95% at 50% 44%, rgba(80,24,36,.4), rgba(46,14,22,.82)); }
 
 /* 皇冠＋寶石幣這一組在列裡上下置中（整格往下 6px） */
 :root:root[data-theme="gold"] .tracks .row.playing .n { top: 6px; }

@@ -7,62 +7,13 @@
 :root[data-theme="sakura"] #sidebar { position: relative; isolation: isolate; border-right: 1px solid var(--line); }
 :root[data-theme="sakura"] #sidebar::after { content: ""; position: absolute; inset: auto 0 0 0; height: 300px; z-index: -1; pointer-events: none; background: var(--sk-branch) left bottom / 240px 300px no-repeat; }
 
-/* 視窗矮的時候側欄項目會碰到樹枝：樹枝縮小、變淡，字才不會被花擋到 */
-@media (max-height: 900px) {:root[data-theme="sakura"] #sidebar::after { height: 220px; background-size: 176px 220px; opacity: .55; -webkit-mask-image: linear-gradient(180deg, transparent, #000 45%); mask-image: linear-gradient(180deg, transparent, #000 45%); }
-}
-@media (max-height: 760px) {:root[data-theme="sakura"] #sidebar::after { opacity: .3; }
-}
-:root[data-theme="sakura"] .nav a { color: var(--text-2); }
-:root[data-theme="sakura"] .nav a:hover { background: rgba(var(--teal-rgb), .07); color: var(--text); }
-:root[data-theme="sakura"] .nav-label { color: var(--text-3); font-weight: 600; letter-spacing: .14em; }
-:root[data-theme="sakura"] .nav-pill { background: color-mix(in srgb, rgb(var(--teal-rgb)) 13%, var(--bg)); border-radius: 19px; box-shadow: inset 0 0 0 1px rgba(var(--teal-rgb), .2); }
-:root[data-theme="sakura"] .nav-pill::before { left: -3px; top: 50%; bottom: auto; width: 8px; height: 8px; margin-top: -4px; border-radius: 70% 0; background: var(--teal); box-shadow: none; transform: rotate(-45deg); }
-:root[data-theme="sakura"] .nav a.on { color: var(--text-hi); }
-:root[data-theme="sakura"] .nav a.on svg.i { color: var(--teal); }
-
 /* 內容區：右上角飄落的花瓣 */
 :root[data-theme="sakura"] #main { isolation: isolate; }
 :root[data-theme="sakura"] #main::before { content: ""; position: absolute; top: 0; right: 0; width: min(660px, 70%); height: 240px; z-index: -1; pointer-events: none; background: var(--sk-fall) right top / 660px 240px no-repeat; -webkit-mask-image: linear-gradient(90deg, transparent, #000 40%); mask-image: linear-gradient(90deg, transparent, #000 40%); }
-:root[data-theme="sakura"] :is(#topbar.solid, .set-band) { background: rgba(var(--bg-rgb), .86); }
-:root[data-theme="sakura"] .search { background: var(--surface); border: 1px solid var(--line-2); }
-:root[data-theme="sakura"] .search:focus-within { border-color: var(--teal); box-shadow: 0 0 0 3px rgba(var(--teal-rgb), .15); }
-:root[data-theme="sakura"] .round-btn { background: var(--surface); border: 1px solid var(--line-2); }
 :root[data-theme="sakura"] .rail-head h2::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 11px; vertical-align: 1px; border-radius: 70% 0; transform: rotate(-45deg); background: var(--teal); }
 
-/* 卡片 */
-:root[data-theme="sakura"] .card .art { border-radius: 14px; box-shadow: 0 1px 2px rgba(var(--shadow-rgb), calc(.25 * var(--sh))), 0 10px 22px -8px rgba(var(--shadow-rgb), calc(.75 * var(--sh))); }
-:root[data-theme="sakura"] .card:hover .art { box-shadow: 0 0 0 2px var(--teal), 0 16px 32px -8px rgba(var(--teal-rgb), .4); }
-:root[data-theme="sakura"] .card:hover .t1 { color: var(--teal-2); }
-:root[data-theme="sakura"] .card .play { background: var(--play-bg); color: var(--play-ink); box-shadow: 0 8px 20px rgba(var(--teal-rgb), .45); }
-
-/* 按鈕與控制項 */
-:root[data-theme="sakura"] .btn { border-radius: 19px; }
-:root[data-theme="sakura"] .btn.primary { background: var(--play-bg); color: var(--play-ink); border-color: transparent; box-shadow: 0 6px 16px -4px rgba(var(--teal-rgb), .55); }
-:root[data-theme="sakura"] .switch.on { background: var(--teal); }
-:root[data-theme="sakura"] .slider .fill, :root[data-theme="sakura"] .slider:hover .fill { background: linear-gradient(90deg, rgba(var(--teal-rgb), .55), var(--teal)); }
-:root[data-theme="sakura"] .seek .slider .knob, :root[data-theme="sakura"] .np-seek .slider .knob { background: var(--pink); opacity: 1; transform: none; box-shadow: 0 0 0 3px var(--pink-dim), 0 2px 8px var(--pink-line); }
-:root[data-theme="sakura"] .seek .slider .knob { width: 10px; height: 10px; margin: -5px 0 0 -5px; }
-:root[data-theme="sakura"]:where([data-mode="day"]) .eq-handle.sel { color: var(--teal-2); }
-:root[data-theme="sakura"] .chip.on { border-color: var(--teal); color: var(--teal-2); }
-:root[data-theme="sakura"] .badge.hi { background: rgba(var(--teal-rgb), .13); color: var(--teal-2); }
-:root[data-theme="sakura"] .icon-btn.on { color: var(--teal-2); }
-:root[data-theme="sakura"] .icon-btn.fav-on { color: var(--pink); }
-
 /* 列表與面板 */
-:root[data-theme="sakura"] .thead { background: rgba(var(--bg-rgb), .94); }
-:root[data-theme="sakura"] .row:hover { background: rgba(var(--teal-rgb), .06); }
-:root[data-theme="sakura"] .row.playing { background: linear-gradient(90deg, rgba(var(--teal-rgb), .13), rgba(var(--teal-rgb), 0) 70%); }
-:root[data-theme="sakura"] .row.playing .tt div:first-child, :root[data-theme="sakura"] .qrow.cur .t { color: var(--teal-2); }
-:root[data-theme="sakura"] .eq i { background: var(--teal); }
-:root[data-theme="sakura"] .sect { border-radius: 18px; border: 1px solid var(--line); box-shadow: 0 1px 2px rgba(var(--shadow-rgb), calc(.12 * var(--sh))), 0 10px 26px -16px rgba(var(--shadow-rgb), calc(.7 * var(--sh))); }
-:root[data-theme="sakura"] .hero .cover { border-radius: 16px; box-shadow: 0 0 0 4px var(--sk-ring), 0 24px 50px -10px rgba(var(--shadow-rgb), calc(1.1 * var(--sh))); }
-:root[data-theme="sakura"] .hero.artist .cover { border-radius: 50%; }
-:root[data-theme="sakura"] .hero::after { background: linear-gradient(180deg, rgba(var(--bg-rgb), .35), rgba(var(--bg-rgb), .7) 60%, rgba(var(--bg-rgb), 0)); }
 :root[data-theme="sakura"] .hero-bg { -webkit-mask-image: linear-gradient(180deg, #000 45%, transparent 92%); mask-image: linear-gradient(180deg, #000 45%, transparent 92%); }
-:root[data-theme="sakura"] #bar { border-top: 1px solid rgba(var(--teal-rgb), .25); backdrop-filter: none; }
-:root[data-theme="sakura"] .toast { border-left: 3px solid var(--teal); }
-:root[data-theme="sakura"] .toast.err { border-left-color: var(--pink); }
-:root[data-theme="sakura"] ::-webkit-scrollbar-thumb { background-color: rgba(var(--teal-rgb), .22); }
 
 /* 正在播放 */
 :root[data-theme="sakura"] .np-bg .layer.b.on { opacity: 0; }
@@ -70,30 +21,19 @@
 
 /* (not shown: not turning either, see MIKU) */
 :root[data-theme="sakura"] .np-cover { border-radius: 20px; box-shadow: 0 0 0 5px var(--sk-ring), 0 40px 80px -20px rgba(var(--shadow-rgb), calc(1.2 * var(--sh))); }
-:root[data-theme="sakura"] .np-ctrl .icon-btn.on { color: var(--teal-2); }
 :root[data-theme="sakura"] .pill.on { background: var(--play-bg); color: var(--play-ink); }
 :root[data-theme="sakura"] .ly-line .w { background-image: linear-gradient(90deg, var(--teal-2) 0, var(--teal-2) var(--p, 0%), rgba(var(--np-ink), .38) var(--p, 0%)); }
 
 /* 夜櫻：燈籠的光暈 */
 :root[data-theme="sakura"]:where([data-mode="night"]) .page-head h1 { text-shadow: 0 0 26px rgba(255,143,180,.3); }
-:root[data-theme="sakura"]:where([data-mode="night"]) .nav-pill::before { box-shadow: 0 0 8px rgba(255,143,180,.8); }
-:root[data-theme="sakura"]:where([data-mode="night"]) .card:hover .art { box-shadow: 0 0 0 1px rgba(255,143,180,.6), 0 0 26px rgba(255,143,180,.25), 0 18px 34px -10px rgba(0,0,0,.75); }
 :root[data-theme="sakura"]:where([data-mode="night"]) .hero .cover, :root[data-theme="sakura"]:where([data-mode="night"]) .np-cover { box-shadow: 0 0 0 1px var(--sk-ring), 0 0 70px rgba(255,143,180,.16), 0 34px 80px -18px rgba(0,0,0,.8); }
 :root[data-theme="sakura"][data-ext-source="moodchannels"]:not(.mc-radio) .np-cover { box-shadow: 0 0 0 1px var(--sk-ring), 0 0 70px rgba(255,143,180,.16), 0 34px 80px -18px rgba(0,0,0,.8); }
-:root[data-theme="sakura"]:where([data-mode="night"]) .icon-btn.fav-on { filter: drop-shadow(0 0 6px rgba(255,158,192,.5)); }
-:root[data-theme="sakura"]:where([data-mode="night"]) #bar { box-shadow: 0 -6px 24px rgba(255,143,180,.07); }
-:root[data-theme="sakura"][data-ext-source="moodchannels"]:not(.mc-radio) #bar { box-shadow: 0 -6px 24px rgba(255,143,180,.07); }
 :root[data-theme="sakura"]:where([data-mode="night"]) .ly-line.on { text-shadow: 0 0 22px rgba(255,143,180,.35); }
 :root[data-theme="sakura"][data-ext-source="moodchannels"]:not(.mc-radio) .ly-line.on { text-shadow: 0 0 22px rgba(255,143,180,.35); }
 
 /* 黑膠、櫻花：用通用的樣子（主題色的淡底＋細框），櫻花的按鈕是圓的，分段按鈕也跟著圓 */
 :root[data-theme="sakura"] .seg, :root[data-theme="sakura"] .set-tabs { border-radius: 19px; }
 :root[data-theme="sakura"] .seg button, :root[data-theme="sakura"] .set-tabs button { border-radius: 16px; }
-:root[data-theme="sakura"] .page-head .tools > .btn.small { border-radius: 19px; }
-
-/* 櫻花：右上角的花瓣在工具列後面，按鈕列墊一層實心的底，花瓣不會透到字後面 */
-:root[data-theme="sakura"] .page-head .tools > :is(.seg, .btn.small:not(.primary)) { background: linear-gradient(rgba(var(--ink), .05), rgba(var(--ink), .05)), var(--bg); }
-:root[data-theme="sakura"] .page-head .tools > .btn.small:not(.primary):hover { background: linear-gradient(rgba(var(--ink), .1), rgba(var(--ink), .1)), var(--bg); }
 
 /* ───────────── 3 · 字體：標題用圓體，內文維持原本好讀的字 ─────────────
    ui-rounded 只有 Mac（SF Pro Rounded）有，Windows 會往下用 Segoe UI Variable Display；中日文字都交給正黑體／蘋方。 */

@@ -241,55 +241,7 @@
 [data-theme^="flat"][data-ext-source="moodchannels"]:not(.mc-radio) #np { --bg: #111111; --bg-rgb: 17, 17, 17; --bg-2: #161616; --surface: #1a1a1a; --surface-2: #222222; --surface-3: #2e2e2e; --ink: 240, 240, 236; --line: rgba(255,255,255,.09); --line-2: rgba(255,255,255,.16); --text: #ededea; --text-hi: #ffffff; --text-sub: #bdbdb8; --text-2: #a6a6a1; --text-3: #7a7a74; --teal: #5b7cff; --teal-rgb: 91, 124, 255; --teal-2: #7d97ff; --teal-dim: rgba(91,124,255,.16); --pink: #ff5468; --pink-dim: rgba(255,84,104,.14); --pink-line: rgba(255,84,104,.5); --pink-text: #ff8593; --amber: #f0a020; --on-accent: #ffffff; --play-bg: #f2f2ee; --play-ink: #111111; --knob: #f2f2ee; --knob-off: #111111; --bar-bg: #161616; --pop-bg: #1c1c1c; --drawer-bg: #181818; --toast-bg: #222222; --modal-bg: #1a1a1a; --shadow-rgb: 0, 0, 0; --sh: .6; --ph-s1: 22%; --ph-l1: 26%; --ph-s2: 26%; --ph-l2: 16%; --brand-ink: #f2f2ee; --brand-track: #333333; --hero-dim: .45; --hero-op: .35; --app-bg: #111111; --sidebar-bg: #161616; }
 [data-theme^="flat"][data-ext-source="moodchannels"]:not(.mc-radio) #bar { --bg: #111111; --bg-rgb: 17, 17, 17; --bg-2: #161616; --surface: #1a1a1a; --teal: #5b7cff; --teal-rgb: 91, 124, 255; --teal-2: #7d97ff; --teal-dim: rgba(91,124,255,.16); --pink: #ff5468; --pink-dim: rgba(255,84,104,.14); --pink-line: rgba(255,84,104,.5); --pink-text: #ff8593; --amber: #f0a020; --on-accent: #ffffff; --play-bg: #f2f2ee; --play-ink: #111111; --knob: #f2f2ee; --knob-off: #111111; --bar-bg: #161616; --pop-bg: #1c1c1c; --drawer-bg: #181818; --toast-bg: #222222; --modal-bg: #1a1a1a; --shadow-rgb: 0, 0, 0; --sh: .6; --np-base: #0d0d0d; --np-ink: 240, 240, 236; --np-pill-ink: #111111; --np-dim: .42; --np-veil: linear-gradient(90deg, rgba(17,17,17,.78), rgba(17,17,17,.9)); --ph-s1: 22%; --ph-l1: 26%; --ph-s2: 26%; --ph-l2: 16%; --brand-ink: #f2f2ee; --brand-track: #333333; --hero-dim: .45; --hero-op: .35; --app-bg: #111111; --sidebar-bg: #161616; }
 
-/* ───────────────────── 5 · 霓虹賽博（電光青 × 洋紅） ───────────────────── */
-[data-theme="neon"] {
-  --bg: #07060e; --bg-rgb: 7, 6, 14; --bg-2: #0b0a16;
-  --surface: #0f0d1d; --surface-2: #171430; --surface-3: #241f47;
-  --ink: 200, 190, 255; --line: rgba(160,140,255,.12); --line-2: rgba(160,140,255,.22);
-  --text: #ecebff; --text-hi: #fff; --text-sub: #bdb7ea; --text-2: #a39dd2; --text-3: #6d6799;
-  --teal: #00f0ff; --teal-rgb: 0, 240, 255; --teal-2: #7ff8ff; --teal-dim: rgba(0,240,255,.12);
-  --pink: #ff2bd6; --pink-dim: rgba(255,43,214,.15); --pink-line: rgba(255,43,214,.6); --pink-text: #ff7ee6;
-  --amber: #ffe14d; --on-accent: #00161a;
-  --play-bg: transparent; --play-ink: #00f0ff; --knob: #fff; --knob-off: #6d6799;
-  --bar-bg: linear-gradient(180deg, rgba(15,12,32,.96), rgba(8,7,16,.98)); --pop-bg: rgba(14,12,30,.97); --drawer-bg: rgba(10,9,22,.97); --toast-bg: rgba(14,12,30,.98); --modal-bg: #0d0b1c;
-  --shadow-rgb: 0, 0, 0; --sh: 1;
-  --np-base: #05040b; --np-ink: 236, 235, 255; --np-pill-ink: #07060e; --np-dim: .4;
-  --np-veil: linear-gradient(180deg, rgba(7,6,14,.2), rgba(7,6,14,.75)), repeating-linear-gradient(0deg, rgba(0,0,0,.18) 0 1px, transparent 1px 3px);
-  --ph-s1: 70%; --ph-l1: 22%; --ph-s2: 80%; --ph-l2: 10%;
-  --brand-ink: #ecebff; --brand-track: #241f47;
-  --hero-dim: .45;
-  --grid: linear-gradient(rgba(255,43,214,.07) 1px, transparent 1px) 0 0 / 44px 44px, linear-gradient(90deg, rgba(0,240,255,.055) 1px, transparent 1px) 0 0 / 44px 44px;
-  --app-bg: radial-gradient(900px 500px at 75% 115%, rgba(255,43,214,.22), transparent 60%), radial-gradient(700px 420px at 10% -10%, rgba(0,240,255,.12), transparent 60%), var(--grid), #07060e;
-  --sidebar-bg: linear-gradient(180deg, rgba(0,240,255,.06), transparent 30%), #08070f;
-  --font-display: "Segoe UI Variable Display", "Bahnschrift", "Microsoft JhengHei UI", system-ui, sans-serif;
-  --mono: "Cascadia Mono", "Cascadia Code", Consolas, "Microsoft JhengHei UI", monospace;
-  color-scheme: dark;
-}
-[data-theme="neon"][data-ext-source="moodchannels"]:not(.mc-radio) #np { --bg: #07060e; --bg-rgb: 7, 6, 14; --bg-2: #0b0a16; --surface: #0f0d1d; --surface-2: #171430; --surface-3: #241f47; --ink: 200, 190, 255; --line: rgba(160,140,255,.12); --line-2: rgba(160,140,255,.22); --text: #ecebff; --text-hi: #fff; --text-sub: #bdb7ea; --text-2: #a39dd2; --text-3: #6d6799; --teal: #00f0ff; --teal-rgb: 0, 240, 255; --teal-2: #7ff8ff; --teal-dim: rgba(0,240,255,.12); --pink: #ff2bd6; --pink-dim: rgba(255,43,214,.15); --pink-line: rgba(255,43,214,.6); --pink-text: #ff7ee6; --amber: #ffe14d; --on-accent: #00161a; --play-bg: transparent; --play-ink: #00f0ff; --knob: #fff; --knob-off: #6d6799; --bar-bg: linear-gradient(180deg, rgba(15,12,32,.96), rgba(8,7,16,.98)); --pop-bg: rgba(14,12,30,.97); --drawer-bg: rgba(10,9,22,.97); --toast-bg: rgba(14,12,30,.98); --modal-bg: #0d0b1c; --shadow-rgb: 0, 0, 0; --sh: 1; --ph-s1: 70%; --ph-l1: 22%; --ph-s2: 80%; --ph-l2: 10%; --brand-ink: #ecebff; --brand-track: #241f47; --hero-dim: .45; --grid: linear-gradient(rgba(255,43,214,.07) 1px, transparent 1px) 0 0 / 44px 44px, linear-gradient(90deg, rgba(0,240,255,.055) 1px, transparent 1px) 0 0 / 44px 44px; --app-bg: radial-gradient(900px 500px at 75% 115%, rgba(255,43,214,.22), transparent 60%), radial-gradient(700px 420px at 10% -10%, rgba(0,240,255,.12), transparent 60%), var(--grid), #07060e; --sidebar-bg: linear-gradient(180deg, rgba(0,240,255,.06), transparent 30%), #08070f; --mono: "Cascadia Mono", "Cascadia Code", Consolas, "Microsoft JhengHei UI", monospace; }
-[data-theme="neon"][data-ext-source="moodchannels"]:not(.mc-radio) #bar { --bg: #07060e; --bg-rgb: 7, 6, 14; --bg-2: #0b0a16; --surface: #0f0d1d; --teal: #00f0ff; --teal-rgb: 0, 240, 255; --teal-2: #7ff8ff; --teal-dim: rgba(0,240,255,.12); --pink: #ff2bd6; --pink-dim: rgba(255,43,214,.15); --pink-line: rgba(255,43,214,.6); --pink-text: #ff7ee6; --amber: #ffe14d; --on-accent: #00161a; --play-bg: transparent; --play-ink: #00f0ff; --knob: #fff; --knob-off: #6d6799; --bar-bg: linear-gradient(180deg, rgba(15,12,32,.96), rgba(8,7,16,.98)); --pop-bg: rgba(14,12,30,.97); --drawer-bg: rgba(10,9,22,.97); --toast-bg: rgba(14,12,30,.98); --modal-bg: #0d0b1c; --shadow-rgb: 0, 0, 0; --sh: 1; --np-base: #05040b; --np-ink: 236, 235, 255; --np-pill-ink: #07060e; --np-dim: .4; --np-veil: linear-gradient(180deg, rgba(7,6,14,.2), rgba(7,6,14,.75)), repeating-linear-gradient(0deg, rgba(0,0,0,.18) 0 1px, transparent 1px 3px); --ph-s1: 70%; --ph-l1: 22%; --ph-s2: 80%; --ph-l2: 10%; --brand-ink: #ecebff; --brand-track: #241f47; --hero-dim: .45; --grid: linear-gradient(rgba(255,43,214,.07) 1px, transparent 1px) 0 0 / 44px 44px, linear-gradient(90deg, rgba(0,240,255,.055) 1px, transparent 1px) 0 0 / 44px 44px; --app-bg: radial-gradient(900px 500px at 75% 115%, rgba(255,43,214,.22), transparent 60%), radial-gradient(700px 420px at 10% -10%, rgba(0,240,255,.12), transparent 60%), var(--grid), #07060e; --sidebar-bg: linear-gradient(180deg, rgba(0,240,255,.06), transparent 30%), #08070f; --mono: "Cascadia Mono", "Cascadia Code", Consolas, "Microsoft JhengHei UI", monospace; }
-
-/* 霓虹賽博・日：白天的實驗室，淡紫白底與網格，青色與洋紅改成看得清楚的深一階 */
-[data-theme="neon"]:where([data-mode="day"]) {
-  --bg: #f3f1fb; --bg-rgb: 243, 241, 251; --bg-2: #eeebf9;
-  --surface: #ffffff; --surface-2: #ebe7f8; --surface-3: #dcd6f2;
-  --ink: 40, 24, 110; --line: rgba(80,60,180,.12); --line-2: rgba(80,60,180,.22);
-  --text: #1c1440; --text-hi: #0c0626; --text-sub: #3e3570; --text-2: #544a86; --text-3: #7d74ad;
-  --teal: #00b4cc; --teal-rgb: 0, 180, 204; --teal-2: #008aa0; --teal-dim: rgba(0,180,204,.12);
-  --pink: #f01fc4; --pink-dim: rgba(240,31,196,.12); --pink-line: rgba(240,31,196,.55); --pink-text: #c40d9e;
-  --amber: #e0a800; --on-accent: #ffffff;
-  --play-bg: transparent; --play-ink: #00a6bd; --knob: #1c1440; --knob-off: #ffffff;
-  --bar-bg: linear-gradient(180deg, rgba(255,255,255,.96), rgba(244,241,252,.98)); --pop-bg: rgba(255,255,255,.97); --drawer-bg: rgba(250,249,255,.97); --toast-bg: rgba(255,255,255,.98); --modal-bg: #ffffff;
-  --shadow-rgb: 60, 40, 140; --sh: .4;
-  --np-base: #efecfa; --np-ink: 28, 20, 64; --np-pill-ink: #ffffff; --np-dim: 1.1;
-  --np-veil: linear-gradient(180deg, rgba(243,241,251,.6), rgba(243,241,251,.86)), repeating-linear-gradient(0deg, rgba(80,60,180,.05) 0 1px, transparent 1px 3px);
-  --ph-s1: 70%; --ph-l1: 82%; --ph-s2: 75%; --ph-l2: 70%;
-  --brand-ink: #1c1440; --brand-track: #dcd6f2;
-  --hero-dim: 1.15; --hero-op: .45;
-  --grid: linear-gradient(rgba(240,31,196,.08) 1px, transparent 1px) 0 0 / 44px 44px, linear-gradient(90deg, rgba(0,180,204,.09) 1px, transparent 1px) 0 0 / 44px 44px;
-  --app-bg: radial-gradient(900px 500px at 75% 115%, rgba(240,31,196,.14), transparent 60%), radial-gradient(700px 420px at 10% -10%, rgba(0,180,204,.14), transparent 60%), var(--grid), #f3f1fb;
-  --sidebar-bg: linear-gradient(180deg, rgba(0,180,204,.08), transparent 30%), #faf9ff;
-  color-scheme: light;
-}
+/* ───────────────────── 5 · 霓虹賽博（電光青 × 洋紅）：色彩在「霓虹賽博（neon）· 賽博龐克 HUD」那一節 ───────────────────── */
 
 /* ───────────────────── 6 · 和紙（米白紙感 · 藍染 × 朱印） ───────────────────── */
 [data-theme="washi"] {
@@ -314,8 +266,6 @@
   --font-display: "Yu Mincho", "游明朝", "YuMincho", "Noto Serif JP", "Noto Serif TC", "PMingLiU", "MS Mincho", serif;
   color-scheme: light;
 }
-[data-theme="washi"][data-ext-source="moodchannels"]:not(.mc-radio) #np { --bg: #f2ebdf; --bg-rgb: 242, 235, 223; --bg-2: #ebe2d2; --surface: #faf6ee; --surface-2: #e9e0cf; --surface-3: #d9cdb8; --ink: 52, 40, 30; --line: rgba(70,50,30,.10); --line-2: rgba(70,50,30,.17); --text: #2a241f; --text-hi: #14100c; --text-sub: #5a4f45; --text-2: #6a5e52; --text-3: #9a8c7c; --teal: #2f4b80; --teal-rgb: 47, 75, 128; --teal-2: #223a66; --teal-dim: rgba(47,75,128,.10); --pink: #c4432c; --pink-dim: rgba(196,67,44,.10); --pink-line: rgba(196,67,44,.45); --pink-text: #a83521; --amber: #b07a1f; --on-accent: #f8f2e7; --play-bg: #2f4b80; --play-ink: #f8f2e7; --knob: #2f4b80; --knob-off: #fffaf1; --bar-bg: rgba(245,239,228,.94); --pop-bg: rgba(251,247,240,.98); --drawer-bg: rgba(250,246,238,.98); --toast-bg: #2a241f; --modal-bg: #faf6ee; --shadow-rgb: 80, 55, 30; --sh: .45; --ph-s1: 26%; --ph-l1: 74%; --ph-s2: 30%; --ph-l2: 60%; --brand-ink: #2a241f; --brand-track: #d9cdb8; --hero-dim: 1.1; --hero-op: .45; --paper: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .25 0 0 0 0 .15 0 0 0 .13 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); --app-bg: var(--paper), radial-gradient(1200px 700px at 80% -10%, #f9f4eb, transparent 60%), radial-gradient(900px 600px at 10% 110%, #ebe1cf, transparent 60%), #f2ebdf; --sidebar-bg: var(--paper), linear-gradient(180deg, #ebe1cf, #e6dbc7); }
-[data-theme="washi"][data-ext-source="moodchannels"]:not(.mc-radio) #bar { --bg: #f2ebdf; --bg-rgb: 242, 235, 223; --bg-2: #ebe2d2; --surface: #faf6ee; --teal: #2f4b80; --teal-rgb: 47, 75, 128; --teal-2: #223a66; --teal-dim: rgba(47,75,128,.10); --pink: #c4432c; --pink-dim: rgba(196,67,44,.10); --pink-line: rgba(196,67,44,.45); --pink-text: #a83521; --amber: #b07a1f; --on-accent: #f8f2e7; --play-bg: #2f4b80; --play-ink: #f8f2e7; --knob: #2f4b80; --knob-off: #fffaf1; --bar-bg: rgba(245,239,228,.94); --pop-bg: rgba(251,247,240,.98); --drawer-bg: rgba(250,246,238,.98); --toast-bg: #2a241f; --modal-bg: #faf6ee; --shadow-rgb: 80, 55, 30; --sh: .45; --np-base: #efe7da; --np-ink: 42, 36, 31; --np-pill-ink: #f8f2e7; --np-dim: 1.05; --np-veil: linear-gradient(90deg, rgba(242,235,223,.80), rgba(242,235,223,.90)), var(--paper); --ph-s1: 26%; --ph-l1: 74%; --ph-s2: 30%; --ph-l2: 60%; --brand-ink: #2a241f; --brand-track: #d9cdb8; --hero-dim: 1.1; --hero-op: .45; --paper: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .25 0 0 0 0 .15 0 0 0 .13 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); --app-bg: var(--paper), radial-gradient(1200px 700px at 80% -10%, #f9f4eb, transparent 60%), radial-gradient(900px 600px at 10% 110%, #ebe1cf, transparent 60%), #f2ebdf; --sidebar-bg: var(--paper), linear-gradient(180deg, #ebe1cf, #e6dbc7); }
 
 /* 和紙・夜：藍染的夜，月白色的字，紙紋淡淡留著，朱印亮一些 */
 [data-theme="washi"]:where([data-mode="night"]) {
@@ -513,7 +463,6 @@
 .vrec-lbl b { position: absolute; left: 0; right: 0; bottom: 20%; font-size: 3.4cqw; font-weight: 600; letter-spacing: .04em; opacity: .9; }
 .vrec-lbl i { position: absolute; left: 50%; top: 50%; width: 7%; height: 7%; min-width: 4px; min-height: 4px; margin: -3.5% 0 0 -3.5%; border-radius: 50%; background: #0c0a08; box-shadow: 0 0 0 2px rgba(255,255,255,.25); }
 .vrec-lbl::after { content: ""; position: absolute; left: 50%; top: 58%; width: 26%; height: 2px; margin-left: -13%; background: rgba(255,246,234,.55); border-radius: 1px; }
-.vrec-fly { position: fixed; z-index: 120; pointer-events: none; }
 .hero > .vrec-ret { position: absolute; z-index: 2; pointer-events: none; }
 
 /* ── turntable ── */
@@ -715,14 +664,8 @@
 .tp-screen[data-theme="pop"] .tp-cards i { box-shadow: 0 0 0 1px var(--pop-line), 2px 2px 0 var(--pop-shadow); }
 .tp-screen[data-theme="terminal"] .tp-side i.on { box-shadow: var(--tm-glow-box); }
 
-/* 白天：主色和淡字在粉彩底上太淺，加深一點 */
-[data-theme="glass"]:where([data-mode="day"]) { --teal: #3366dd; --teal-rgb: 51, 102, 221; --teal-2: #2550c0; --text-3: #5a6386; }
-
 /* 白天：最淡的字（側欄數字、時間）在米色紙上太淡，加深一點 */
 [data-theme="washi"]:where(:not([data-mode="night"])) { --text-3: #857767; }
-
-/* 白天：亮青色上的字一律用深色（等化器圓點、按鈕） */
-[data-theme="neon"]:where([data-mode="day"]) { --on-accent: #0c0626; }
 
 /* 白天：最淡的字在鼠尾草綠上太淡，加深一點 */
 [data-theme="vinyl"]:where(:not([data-mode="night"])) { --text-3: #6d7f72; }
@@ -737,10 +680,6 @@
 }
 [data-theme="wood"][data-ext-source="moodchannels"]:not(.mc-radio) #np { --np-filter: blur(70px) saturate(.7) sepia(.5) brightness(var(--np-dim)); }
 [data-theme="wood"][data-ext-source="moodchannels"]:not(.mc-radio) #bar { --np-filter: blur(70px) saturate(.7) sepia(.5) brightness(var(--np-dim)); --np-veil: radial-gradient(120% 95% at 50% 44%, rgba(90,52,22,.14), rgba(20,12,6,.82)); }
-[data-theme="wood"]:where([data-mode="day"]) {
-  --np-filter: blur(70px) saturate(.7) sepia(.45) brightness(var(--np-dim));
-  --np-veil: radial-gradient(120% 95% at 50% 44%, rgba(246,236,218,.38), rgba(236,222,198,.86));
-}
 
 /* 終端機・夜：封面變成單色的磷光綠，加上掃描線和螢幕四角的暗角 */
 [data-theme="terminal"] {
@@ -762,8 +701,6 @@
   --np-filter: blur(54px) saturate(.85) brightness(var(--np-dim));
   --np-veil: var(--paper), var(--paper), linear-gradient(90deg, rgba(242,235,223,.38), rgba(242,235,223,.62));
 }
-[data-theme="washi"][data-ext-source="moodchannels"]:not(.mc-radio) #np { --np-filter: blur(54px) saturate(.85) brightness(var(--np-dim)); }
-[data-theme="washi"][data-ext-source="moodchannels"]:not(.mc-radio) #bar { --np-filter: blur(54px) saturate(.85) brightness(var(--np-dim)); --np-veil: var(--paper), var(--paper), linear-gradient(90deg, rgba(242,235,223,.38), rgba(242,235,223,.62)); }
 [data-theme="washi"]:where([data-mode="night"]) {
   --np-filter: blur(54px) saturate(.8) brightness(var(--np-dim));
   --np-veil: var(--paper), var(--paper), linear-gradient(90deg, rgba(21,26,39,.4), rgba(21,26,39,.66));
@@ -790,7 +727,6 @@
 
 /* ═════════════════════════════ 霓虹賽博・日：深色的側欄 ═════════════════════════════
    白天的內容區是淡紫白，側欄留著夜版的深色和發光的選單，像實驗室牆上的霓虹招牌。 */
-[data-theme="neon"]:where([data-mode="day"]) { --sidebar-bg: linear-gradient(180deg, rgba(0,240,255,.08), transparent 30%), #12102a; }
 .tp-screen[data-theme="neon"][data-mode="day"] .tp-side { --ink: 200, 190, 255; --brand-ink: #ecebff; --teal: #00f0ff; border-right-color: rgba(0,240,255,.45); }
 .tp-screen[data-theme^="flat"] .tp-side i.on { height: 6px; }
 
@@ -809,15 +745,12 @@
 }
 #np.nolyrics .np-wrap::before { opacity: 0; }
 [data-theme="miku"] { --np-calm: rgba(241,250,250,.66); }
-[data-theme="miku"][data-ext-source="moodchannels"]:not(.mc-radio) #np { --np-calm: rgba(241,250,250,.66); }
-[data-theme="miku"][data-ext-source="moodchannels"]:not(.mc-radio) #bar { --np-calm: rgba(241,250,250,.66); }
 [data-theme="miku"]:where([data-mode="night"]) { --np-calm: rgba(4,14,16,.5); }
 [data-theme="miku"][data-ext-source="moodchannels"]:not(.mc-radio) #np { --np-calm: rgba(4,14,16,.5); }
 [data-theme="miku"][data-ext-source="moodchannels"]:not(.mc-radio) #bar { --np-calm: rgba(4,14,16,.5); }
 [data-theme="wood"] { --np-calm: rgba(15,10,6,.5); }
 [data-theme="wood"][data-ext-source="moodchannels"]:not(.mc-radio) #np { --np-calm: rgba(15,10,6,.5); }
 [data-theme="wood"][data-ext-source="moodchannels"]:not(.mc-radio) #bar { --np-calm: rgba(15,10,6,.5); }
-[data-theme="wood"]:where([data-mode="day"]) { --np-calm: rgba(238,226,204,.62); }
 [data-theme="glass"] { --np-calm: rgba(10,14,40,.42); }
 [data-theme="glass"][data-ext-source="moodchannels"]:not(.mc-radio) #np { --np-calm: rgba(10,14,40,.42); }
 [data-theme="glass"][data-ext-source="moodchannels"]:not(.mc-radio) #bar { --np-calm: rgba(10,14,40,.42); }
@@ -826,34 +759,14 @@
 [data-theme^="flat"]:where([data-mode="night"]) { --np-calm: rgba(17,17,17,.5); }
 [data-theme^="flat"][data-ext-source="moodchannels"]:not(.mc-radio) #np { --np-calm: rgba(17,17,17,.5); }
 [data-theme^="flat"][data-ext-source="moodchannels"]:not(.mc-radio) #bar { --np-calm: rgba(17,17,17,.5); }
-[data-theme="neon"] { --np-calm: rgba(7,6,14,.62); }
-[data-theme="neon"][data-ext-source="moodchannels"]:not(.mc-radio) #np { --np-calm: rgba(7,6,14,.62); }
-[data-theme="neon"][data-ext-source="moodchannels"]:not(.mc-radio) #bar { --np-calm: rgba(7,6,14,.62); }
-[data-theme="neon"]:where([data-mode="day"]) { --np-calm: rgba(243,241,251,.74); }
 [data-theme="washi"] { --np-calm: rgba(242,235,223,.72); }
-[data-theme="washi"][data-ext-source="moodchannels"]:not(.mc-radio) #np { --np-calm: rgba(242,235,223,.72); }
-[data-theme="washi"][data-ext-source="moodchannels"]:not(.mc-radio) #bar { --np-calm: rgba(242,235,223,.72); }
 [data-theme="washi"]:where([data-mode="night"]) { --np-calm: rgba(21,26,39,.66); }
 [data-theme="washi"][data-ext-source="moodchannels"]:not(.mc-radio) #np { --np-calm: rgba(21,26,39,.66); }
 [data-theme="washi"][data-ext-source="moodchannels"]:not(.mc-radio) #bar { --np-calm: rgba(21,26,39,.66); }
-[data-theme="vinyl"] { --np-calm: rgba(227,232,220,.62); }
-[data-theme="vinyl"][data-ext-source="moodchannels"]:not(.mc-radio) #np { --np-calm: rgba(227,232,220,.62); }
-[data-theme="vinyl"][data-ext-source="moodchannels"]:not(.mc-radio) #bar { --np-calm: rgba(227,232,220,.62); }
-[data-theme="vinyl"]:where([data-mode="night"]) { --np-calm: rgba(21,27,23,.55); }
-[data-theme="vinyl"][data-ext-source="moodchannels"]:not(.mc-radio) #np { --np-calm: rgba(21,27,23,.55); }
-[data-theme="vinyl"][data-ext-source="moodchannels"]:not(.mc-radio) #bar { --np-calm: rgba(21,27,23,.55); }
-[data-theme="sakura"] { --np-calm: rgba(251,243,244,.72); }
-[data-theme="sakura"]:where([data-mode="night"]) { --np-calm: rgba(23,19,37,.62); }
-[data-theme="sakura"][data-ext-source="moodchannels"]:not(.mc-radio) #np { --np-calm: rgba(23,19,37,.62); }
-[data-theme="sakura"][data-ext-source="moodchannels"]:not(.mc-radio) #bar { --np-calm: rgba(23,19,37,.62); }
 [data-theme="terminal"] { --np-calm: rgba(1,4,2,.62); }
 [data-theme="terminal"][data-ext-source="moodchannels"]:not(.mc-radio) #np { --np-calm: rgba(1,4,2,.62); }
 [data-theme="terminal"][data-ext-source="moodchannels"]:not(.mc-radio) #bar { --np-calm: rgba(1,4,2,.62); }
-[data-theme="terminal"]:where([data-mode="day"]) { --np-calm: rgba(251,251,246,.84); }
 [data-theme="pop"] { --np-calm: rgba(255,253,246,.88); }
-[data-theme="pop"]:where([data-mode="night"]) { --np-calm: rgba(22,21,27,.86); }
-[data-theme="pop"][data-ext-source="moodchannels"]:not(.mc-radio) #np { --np-calm: rgba(22,21,27,.86); }
-[data-theme="pop"][data-ext-source="moodchannels"]:not(.mc-radio) #bar { --np-calm: rgba(22,21,27,.86); }
 
 /* ═════════════════════════════ 分頁列、工具列、下拉選單：跟著主題走 ═════════════════════════════
    設定頁上方的分頁列（音訊／曲庫／外觀…）原本每個主題都一樣；這裡讓它和同一個主題的分段按鈕（.seg）長得一樣。
@@ -874,9 +787,6 @@
    原本整片背景都是網點，字直接疊在上面，看久了眼花。現在字都在實心的底上，網點變成漫畫的「漸層網點」：
    從角落往內越來越小，最後消失。側欄在下面的角、內容區在右上角（搜尋列和工具列後面）、正在播放在左上角。 */
 [data-theme="pop"] { --pop-tone: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Ccircle cx='234' cy='60' r='0.5'/%3E%3Ccircle cx='246' cy='60' r='0.5'/%3E%3Ccircle cx='258' cy='60' r='0.5'/%3E%3Ccircle cx='270' cy='60' r='0.6'/%3E%3Ccircle cx='282' cy='60' r='0.6'/%3E%3Ccircle cx='294' cy='60' r='0.6'/%3E%3Ccircle cx='204' cy='72' r='0.5'/%3E%3Ccircle cx='216' cy='72' r='0.6'/%3E%3Ccircle cx='228' cy='72' r='0.6'/%3E%3Ccircle cx='240' cy='72' r='0.6'/%3E%3Ccircle cx='252' cy='72' r='0.7'/%3E%3Ccircle cx='264' cy='72' r='0.7'/%3E%3Ccircle cx='276' cy='72' r='0.7'/%3E%3Ccircle cx='288' cy='72' r='0.8'/%3E%3Ccircle cx='300' cy='72' r='0.8'/%3E%3Ccircle cx='174' cy='84' r='0.5'/%3E%3Ccircle cx='186' cy='84' r='0.5'/%3E%3Ccircle cx='198' cy='84' r='0.6'/%3E%3Ccircle cx='210' cy='84' r='0.7'/%3E%3Ccircle cx='222' cy='84' r='0.7'/%3E%3Ccircle cx='234' cy='84' r='0.8'/%3E%3Ccircle cx='246' cy='84' r='0.8'/%3E%3Ccircle cx='258' cy='84' r='0.9'/%3E%3Ccircle cx='270' cy='84' r='0.9'/%3E%3Ccircle cx='282' cy='84' r='0.9'/%3E%3Ccircle cx='294' cy='84' r='0.9'/%3E%3Ccircle cx='156' cy='96' r='0.5'/%3E%3Ccircle cx='168' cy='96' r='0.6'/%3E%3Ccircle cx='180' cy='96' r='0.6'/%3E%3Ccircle cx='192' cy='96' r='0.7'/%3E%3Ccircle cx='204' cy='96' r='0.8'/%3E%3Ccircle cx='216' cy='96' r='0.9'/%3E%3Ccircle cx='228' cy='96' r='0.9'/%3E%3Ccircle cx='240' cy='96' r='1.0'/%3E%3Ccircle cx='252' cy='96' r='1.0'/%3E%3Ccircle cx='264' cy='96' r='1.1'/%3E%3Ccircle cx='276' cy='96' r='1.1'/%3E%3Ccircle cx='288' cy='96' r='1.1'/%3E%3Ccircle cx='300' cy='96' r='1.1'/%3E%3Ccircle cx='150' cy='108' r='0.5'/%3E%3Ccircle cx='162' cy='108' r='0.6'/%3E%3Ccircle cx='174' cy='108' r='0.7'/%3E%3Ccircle cx='186' cy='108' r='0.8'/%3E%3Ccircle cx='198' cy='108' r='0.9'/%3E%3Ccircle cx='210' cy='108' r='1.0'/%3E%3Ccircle cx='222' cy='108' r='1.1'/%3E%3Ccircle cx='234' cy='108' r='1.1'/%3E%3Ccircle cx='246' cy='108' r='1.2'/%3E%3Ccircle cx='258' cy='108' r='1.2'/%3E%3Ccircle cx='270' cy='108' r='1.3'/%3E%3Ccircle cx='282' cy='108' r='1.3'/%3E%3Ccircle cx='294' cy='108' r='1.3'/%3E%3Ccircle cx='132' cy='120' r='0.5'/%3E%3Ccircle cx='144' cy='120' r='0.6'/%3E%3Ccircle cx='156' cy='120' r='0.7'/%3E%3Ccircle cx='168' cy='120' r='0.8'/%3E%3Ccircle cx='180' cy='120' r='0.9'/%3E%3Ccircle cx='192' cy='120' r='1.0'/%3E%3Ccircle cx='204' cy='120' r='1.1'/%3E%3Ccircle cx='216' cy='120' r='1.2'/%3E%3Ccircle cx='228' cy='120' r='1.3'/%3E%3Ccircle cx='240' cy='120' r='1.3'/%3E%3Ccircle cx='252' cy='120' r='1.4'/%3E%3Ccircle cx='264' cy='120' r='1.4'/%3E%3Ccircle cx='276' cy='120' r='1.5'/%3E%3Ccircle cx='288' cy='120' r='1.5'/%3E%3Ccircle cx='300' cy='120' r='1.5'/%3E%3Ccircle cx='114' cy='132' r='0.5'/%3E%3Ccircle cx='126' cy='132' r='0.6'/%3E%3Ccircle cx='138' cy='132' r='0.7'/%3E%3Ccircle cx='150' cy='132' r='0.8'/%3E%3Ccircle cx='162' cy='132' r='0.9'/%3E%3Ccircle cx='174' cy='132' r='1.0'/%3E%3Ccircle cx='186' cy='132' r='1.1'/%3E%3Ccircle cx='198' cy='132' r='1.2'/%3E%3Ccircle cx='210' cy='132' r='1.3'/%3E%3Ccircle cx='222' cy='132' r='1.4'/%3E%3Ccircle cx='234' cy='132' r='1.5'/%3E%3Ccircle cx='246' cy='132' r='1.6'/%3E%3Ccircle cx='258' cy='132' r='1.6'/%3E%3Ccircle cx='270' cy='132' r='1.7'/%3E%3Ccircle cx='282' cy='132' r='1.7'/%3E%3Ccircle cx='294' cy='132' r='1.7'/%3E%3Ccircle cx='108' cy='144' r='0.5'/%3E%3Ccircle cx='120' cy='144' r='0.6'/%3E%3Ccircle cx='132' cy='144' r='0.7'/%3E%3Ccircle cx='144' cy='144' r='0.9'/%3E%3Ccircle cx='156' cy='144' r='1.0'/%3E%3Ccircle cx='168' cy='144' r='1.1'/%3E%3Ccircle cx='180' cy='144' r='1.2'/%3E%3Ccircle cx='192' cy='144' r='1.3'/%3E%3Ccircle cx='204' cy='144' r='1.5'/%3E%3Ccircle cx='216' cy='144' r='1.6'/%3E%3Ccircle cx='228' cy='144' r='1.6'/%3E%3Ccircle cx='240' cy='144' r='1.7'/%3E%3Ccircle cx='252' cy='144' r='1.8'/%3E%3Ccircle cx='264' cy='144' r='1.9'/%3E%3Ccircle cx='276' cy='144' r='1.9'/%3E%3Ccircle cx='288' cy='144' r='1.9'/%3E%3Ccircle cx='300' cy='144' r='1.9'/%3E%3Ccircle cx='102' cy='156' r='0.5'/%3E%3Ccircle cx='114' cy='156' r='0.7'/%3E%3Ccircle cx='126' cy='156' r='0.8'/%3E%3Ccircle cx='138' cy='156' r='0.9'/%3E%3Ccircle cx='150' cy='156' r='1.1'/%3E%3Ccircle cx='162' cy='156' r='1.2'/%3E%3Ccircle cx='174' cy='156' r='1.3'/%3E%3Ccircle cx='186' cy='156' r='1.4'/%3E%3Ccircle cx='198' cy='156' r='1.6'/%3E%3Ccircle cx='210' cy='156' r='1.7'/%3E%3Ccircle cx='222' cy='156' r='1.8'/%3E%3Ccircle cx='234' cy='156' r='1.9'/%3E%3Ccircle cx='246' cy='156' r='2.0'/%3E%3Ccircle cx='258' cy='156' r='2.0'/%3E%3Ccircle cx='270' cy='156' r='2.1'/%3E%3Ccircle cx='282' cy='156' r='2.1'/%3E%3Ccircle cx='294' cy='156' r='2.1'/%3E%3Ccircle cx='96' cy='168' r='0.6'/%3E%3Ccircle cx='108' cy='168' r='0.7'/%3E%3Ccircle cx='120' cy='168' r='0.8'/%3E%3Ccircle cx='132' cy='168' r='1.0'/%3E%3Ccircle cx='144' cy='168' r='1.1'/%3E%3Ccircle cx='156' cy='168' r='1.3'/%3E%3Ccircle cx='168' cy='168' r='1.4'/%3E%3Ccircle cx='180' cy='168' r='1.5'/%3E%3Ccircle cx='192' cy='168' r='1.7'/%3E%3Ccircle cx='204' cy='168' r='1.8'/%3E%3Ccircle cx='216' cy='168' r='1.9'/%3E%3Ccircle cx='228' cy='168' r='2.0'/%3E%3Ccircle cx='240' cy='168' r='2.1'/%3E%3Ccircle cx='252' cy='168' r='2.2'/%3E%3Ccircle cx='264' cy='168' r='2.3'/%3E%3Ccircle cx='276' cy='168' r='2.3'/%3E%3Ccircle cx='288' cy='168' r='2.4'/%3E%3Ccircle cx='300' cy='168' r='2.4'/%3E%3Ccircle cx='90' cy='180' r='0.6'/%3E%3Ccircle cx='102' cy='180' r='0.7'/%3E%3Ccircle cx='114' cy='180' r='0.9'/%3E%3Ccircle cx='126' cy='180' r='1.0'/%3E%3Ccircle cx='138' cy='180' r='1.2'/%3E%3Ccircle cx='150' cy='180' r='1.3'/%3E%3Ccircle cx='162' cy='180' r='1.5'/%3E%3Ccircle cx='174' cy='180' r='1.6'/%3E%3Ccircle cx='186' cy='180' r='1.8'/%3E%3Ccircle cx='198' cy='180' r='1.9'/%3E%3Ccircle cx='210' cy='180' r='2.0'/%3E%3Ccircle cx='222' cy='180' r='2.2'/%3E%3Ccircle cx='234' cy='180' r='2.3'/%3E%3Ccircle cx='246' cy='180' r='2.4'/%3E%3Ccircle cx='258' cy='180' r='2.5'/%3E%3Ccircle cx='270' cy='180' r='2.5'/%3E%3Ccircle cx='282' cy='180' r='2.6'/%3E%3Ccircle cx='294' cy='180' r='2.6'/%3E%3Ccircle cx='84' cy='192' r='0.6'/%3E%3Ccircle cx='96' cy='192' r='0.7'/%3E%3Ccircle cx='108' cy='192' r='0.9'/%3E%3Ccircle cx='120' cy='192' r='1.0'/%3E%3Ccircle cx='132' cy='192' r='1.2'/%3E%3Ccircle cx='144' cy='192' r='1.3'/%3E%3Ccircle cx='156' cy='192' r='1.5'/%3E%3Ccircle cx='168' cy='192' r='1.7'/%3E%3Ccircle cx='180' cy='192' r='1.8'/%3E%3Ccircle cx='192' cy='192' r='2.0'/%3E%3Ccircle cx='204' cy='192' r='2.1'/%3E%3Ccircle cx='216' cy='192' r='2.3'/%3E%3Ccircle cx='228' cy='192' r='2.4'/%3E%3Ccircle cx='240' cy='192' r='2.5'/%3E%3Ccircle cx='252' cy='192' r='2.6'/%3E%3Ccircle cx='264' cy='192' r='2.7'/%3E%3Ccircle cx='276' cy='192' r='2.8'/%3E%3Ccircle cx='288' cy='192' r='2.8'/%3E%3Ccircle cx='300' cy='192' r='2.8'/%3E%3Ccircle cx='78' cy='204' r='0.6'/%3E%3Ccircle cx='90' cy='204' r='0.7'/%3E%3Ccircle cx='102' cy='204' r='0.9'/%3E%3Ccircle cx='114' cy='204' r='1.0'/%3E%3Ccircle cx='126' cy='204' r='1.2'/%3E%3Ccircle cx='138' cy='204' r='1.4'/%3E%3Ccircle cx='150' cy='204' r='1.5'/%3E%3Ccircle cx='162' cy='204' r='1.7'/%3E%3Ccircle cx='174' cy='204' r='1.9'/%3E%3Ccircle cx='186' cy='204' r='2.1'/%3E%3Ccircle cx='198' cy='204' r='2.2'/%3E%3Ccircle cx='210' cy='204' r='2.4'/%3E%3Ccircle cx='222' cy='204' r='2.5'/%3E%3Ccircle cx='234' cy='204' r='2.7'/%3E%3Ccircle cx='246' cy='204' r='2.8'/%3E%3Ccircle cx='258' cy='204' r='2.9'/%3E%3Ccircle cx='270' cy='204' r='3.0'/%3E%3Ccircle cx='282' cy='204' r='3.1'/%3E%3Ccircle cx='294' cy='204' r='3.1'/%3E%3Ccircle cx='72' cy='216' r='0.6'/%3E%3Ccircle cx='84' cy='216' r='0.7'/%3E%3Ccircle cx='96' cy='216' r='0.9'/%3E%3Ccircle cx='108' cy='216' r='1.0'/%3E%3Ccircle cx='120' cy='216' r='1.2'/%3E%3Ccircle cx='132' cy='216' r='1.4'/%3E%3Ccircle cx='144' cy='216' r='1.6'/%3E%3Ccircle cx='156' cy='216' r='1.7'/%3E%3Ccircle cx='168' cy='216' r='1.9'/%3E%3Ccircle cx='180' cy='216' r='2.1'/%3E%3Ccircle cx='192' cy='216' r='2.3'/%3E%3Ccircle cx='204' cy='216' r='2.5'/%3E%3Ccircle cx='216' cy='216' r='2.6'/%3E%3Ccircle cx='228' cy='216' r='2.8'/%3E%3Ccircle cx='240' cy='216' r='2.9'/%3E%3Ccircle cx='252' cy='216' r='3.1'/%3E%3Ccircle cx='264' cy='216' r='3.2'/%3E%3Ccircle cx='276' cy='216' r='3.3'/%3E%3Ccircle cx='288' cy='216' r='3.3'/%3E%3Ccircle cx='300' cy='216' r='3.3'/%3E%3Ccircle cx='66' cy='228' r='0.5'/%3E%3Ccircle cx='78' cy='228' r='0.7'/%3E%3Ccircle cx='90' cy='228' r='0.8'/%3E%3Ccircle cx='102' cy='228' r='1.0'/%3E%3Ccircle cx='114' cy='228' r='1.2'/%3E%3Ccircle cx='126' cy='228' r='1.4'/%3E%3Ccircle cx='138' cy='228' r='1.6'/%3E%3Ccircle cx='150' cy='228' r='1.7'/%3E%3Ccircle cx='162' cy='228' r='1.9'/%3E%3Ccircle cx='174' cy='228' r='2.1'/%3E%3Ccircle cx='186' cy='228' r='2.3'/%3E%3Ccircle cx='198' cy='228' r='2.5'/%3E%3Ccircle cx='210' cy='228' r='2.7'/%3E%3Ccircle cx='222' cy='228' r='2.9'/%3E%3Ccircle cx='234' cy='228' r='3.1'/%3E%3Ccircle cx='246' cy='228' r='3.2'/%3E%3Ccircle cx='258' cy='228' r='3.4'/%3E%3Ccircle cx='270' cy='228' r='3.5'/%3E%3Ccircle cx='282' cy='228' r='3.5'/%3E%3Ccircle cx='294' cy='228' r='3.6'/%3E%3Ccircle cx='60' cy='240' r='0.5'/%3E%3Ccircle cx='72' cy='240' r='0.6'/%3E%3Ccircle cx='84' cy='240' r='0.8'/%3E%3Ccircle cx='96' cy='240' r='1.0'/%3E%3Ccircle cx='108' cy='240' r='1.2'/%3E%3Ccircle cx='120' cy='240' r='1.3'/%3E%3Ccircle cx='132' cy='240' r='1.5'/%3E%3Ccircle cx='144' cy='240' r='1.7'/%3E%3Ccircle cx='156' cy='240' r='1.9'/%3E%3Ccircle cx='168' cy='240' r='2.1'/%3E%3Ccircle cx='180' cy='240' r='2.3'/%3E%3Ccircle cx='192' cy='240' r='2.5'/%3E%3Ccircle cx='204' cy='240' r='2.7'/%3E%3Ccircle cx='216' cy='240' r='2.9'/%3E%3Ccircle cx='228' cy='240' r='3.1'/%3E%3Ccircle cx='240' cy='240' r='3.3'/%3E%3Ccircle cx='252' cy='240' r='3.5'/%3E%3Ccircle cx='264' cy='240' r='3.6'/%3E%3Ccircle cx='276' cy='240' r='3.7'/%3E%3Ccircle cx='288' cy='240' r='3.8'/%3E%3Ccircle cx='300' cy='240' r='3.8'/%3E%3Ccircle cx='54' cy='252' r='0.5'/%3E%3Ccircle cx='66' cy='252' r='0.6'/%3E%3Ccircle cx='78' cy='252' r='0.8'/%3E%3Ccircle cx='90' cy='252' r='0.9'/%3E%3Ccircle cx='102' cy='252' r='1.1'/%3E%3Ccircle cx='114' cy='252' r='1.3'/%3E%3Ccircle cx='126' cy='252' r='1.5'/%3E%3Ccircle cx='138' cy='252' r='1.7'/%3E%3Ccircle cx='150' cy='252' r='1.9'/%3E%3Ccircle cx='162' cy='252' r='2.1'/%3E%3Ccircle cx='174' cy='252' r='2.3'/%3E%3Ccircle cx='186' cy='252' r='2.5'/%3E%3Ccircle cx='198' cy='252' r='2.8'/%3E%3Ccircle cx='210' cy='252' r='3.0'/%3E%3Ccircle cx='222' cy='252' r='3.2'/%3E%3Ccircle cx='234' cy='252' r='3.4'/%3E%3Ccircle cx='246' cy='252' r='3.6'/%3E%3Ccircle cx='258' cy='252' r='3.8'/%3E%3Ccircle cx='270' cy='252' r='3.9'/%3E%3Ccircle cx='282' cy='252' r='4.0'/%3E%3Ccircle cx='294' cy='252' r='4.1'/%3E%3Ccircle cx='60' cy='264' r='0.6'/%3E%3Ccircle cx='72' cy='264' r='0.7'/%3E%3Ccircle cx='84' cy='264' r='0.9'/%3E%3Ccircle cx='96' cy='264' r='1.1'/%3E%3Ccircle cx='108' cy='264' r='1.3'/%3E%3Ccircle cx='120' cy='264' r='1.4'/%3E%3Ccircle cx='132' cy='264' r='1.6'/%3E%3Ccircle cx='144' cy='264' r='1.9'/%3E%3Ccircle cx='156' cy='264' r='2.1'/%3E%3Ccircle cx='168' cy='264' r='2.3'/%3E%3Ccircle cx='180' cy='264' r='2.5'/%3E%3Ccircle cx='192' cy='264' r='2.7'/%3E%3Ccircle cx='204' cy='264' r='3.0'/%3E%3Ccircle cx='216' cy='264' r='3.2'/%3E%3Ccircle cx='228' cy='264' r='3.4'/%3E%3Ccircle cx='240' cy='264' r='3.6'/%3E%3Ccircle cx='252' cy='264' r='3.8'/%3E%3Ccircle cx='264' cy='264' r='4.0'/%3E%3Ccircle cx='276' cy='264' r='4.2'/%3E%3Ccircle cx='288' cy='264' r='4.3'/%3E%3Ccircle cx='300' cy='264' r='4.4'/%3E%3Ccircle cx='54' cy='276' r='0.5'/%3E%3Ccircle cx='66' cy='276' r='0.7'/%3E%3Ccircle cx='78' cy='276' r='0.8'/%3E%3Ccircle cx='90' cy='276' r='1.0'/%3E%3Ccircle cx='102' cy='276' r='1.2'/%3E%3Ccircle cx='114' cy='276' r='1.4'/%3E%3Ccircle cx='126' cy='276' r='1.6'/%3E%3Ccircle cx='138' cy='276' r='1.8'/%3E%3Ccircle cx='150' cy='276' r='2.0'/%3E%3Ccircle cx='162' cy='276' r='2.2'/%3E%3Ccircle cx='174' cy='276' r='2.4'/%3E%3Ccircle cx='186' cy='276' r='2.7'/%3E%3Ccircle cx='198' cy='276' r='2.9'/%3E%3Ccircle cx='210' cy='276' r='3.1'/%3E%3Ccircle cx='222' cy='276' r='3.4'/%3E%3Ccircle cx='234' cy='276' r='3.6'/%3E%3Ccircle cx='246' cy='276' r='3.9'/%3E%3Ccircle cx='258' cy='276' r='4.1'/%3E%3Ccircle cx='270' cy='276' r='4.3'/%3E%3Ccircle cx='282' cy='276' r='4.5'/%3E%3Ccircle cx='294' cy='276' r='4.6'/%3E%3Ccircle cx='60' cy='288' r='0.6'/%3E%3Ccircle cx='72' cy='288' r='0.8'/%3E%3Ccircle cx='84' cy='288' r='0.9'/%3E%3Ccircle cx='96' cy='288' r='1.1'/%3E%3Ccircle cx='108' cy='288' r='1.3'/%3E%3Ccircle cx='120' cy='288' r='1.5'/%3E%3Ccircle cx='132' cy='288' r='1.7'/%3E%3Ccircle cx='144' cy='288' r='1.9'/%3E%3Ccircle cx='156' cy='288' r='2.1'/%3E%3Ccircle cx='168' cy='288' r='2.4'/%3E%3Ccircle cx='180' cy='288' r='2.6'/%3E%3Ccircle cx='192' cy='288' r='2.8'/%3E%3Ccircle cx='204' cy='288' r='3.1'/%3E%3Ccircle cx='216' cy='288' r='3.3'/%3E%3Ccircle cx='228' cy='288' r='3.6'/%3E%3Ccircle cx='240' cy='288' r='3.8'/%3E%3Ccircle cx='252' cy='288' r='4.1'/%3E%3Ccircle cx='264' cy='288' r='4.3'/%3E%3Ccircle cx='276' cy='288' r='4.6'/%3E%3Ccircle cx='288' cy='288' r='4.8'/%3E%3Ccircle cx='300' cy='288' r='4.9'/%3E%3Ccircle cx='54' cy='300' r='0.5'/%3E%3Ccircle cx='66' cy='300' r='0.7'/%3E%3Ccircle cx='78' cy='300' r='0.8'/%3E%3Ccircle cx='90' cy='300' r='1.0'/%3E%3Ccircle cx='102' cy='300' r='1.2'/%3E%3Ccircle cx='114' cy='300' r='1.4'/%3E%3Ccircle cx='126' cy='300' r='1.6'/%3E%3Ccircle cx='138' cy='300' r='1.8'/%3E%3Ccircle cx='150' cy='300' r='2.0'/%3E%3Ccircle cx='162' cy='300' r='2.3'/%3E%3Ccircle cx='174' cy='300' r='2.5'/%3E%3Ccircle cx='186' cy='300' r='2.7'/%3E%3Ccircle cx='198' cy='300' r='3.0'/%3E%3Ccircle cx='210' cy='300' r='3.2'/%3E%3Ccircle cx='222' cy='300' r='3.5'/%3E%3Ccircle cx='234' cy='300' r='3.7'/%3E%3Ccircle cx='246' cy='300' r='4.0'/%3E%3Ccircle cx='258' cy='300' r='4.2'/%3E%3Ccircle cx='270' cy='300' r='4.5'/%3E%3Ccircle cx='282' cy='300' r='4.8'/%3E%3Ccircle cx='294' cy='300' r='5.1'/%3E%3C/svg%3E"); --pop-tone-c: rgba(17,17,17,.13); --pop-tone-side: rgba(17,17,17,.15); --pop-tone-np: rgba(17,17,17,.18); }
-[data-theme="pop"]:where([data-mode="night"]) { --pop-tone-c: rgba(255,210,63,.15); --pop-tone-side: rgba(255,210,63,.17); --pop-tone-np: rgba(255,210,63,.2); }
-[data-theme="pop"][data-ext-source="moodchannels"]:not(.mc-radio) #np { --pop-tone-c: rgba(255,210,63,.15); --pop-tone-side: rgba(255,210,63,.17); --pop-tone-np: rgba(255,210,63,.2); }
-[data-theme="pop"][data-ext-source="moodchannels"]:not(.mc-radio) #bar { --pop-tone-c: rgba(255,210,63,.15); --pop-tone-side: rgba(255,210,63,.17); --pop-tone-np: rgba(255,210,63,.2); }
 
 /* ═════════════════════════════ 再兩個新主題：復古海報、巡音 ═════════════════════════════ */
 /* ───────────────────── 11 · 復古海報（日：米色印刷紙 · 夜：墨黑印刷紙） ─────────────────────
@@ -1023,23 +933,9 @@
 /* ═════════════════════════════ 第四輪：普普 ═════════════════════════════
    正在播放整面都是漫畫網點，但字一律放在實心的漫畫格上（歌名到播放鍵一格、歌詞一格），角落的按鈕是實心的貼紙；
    開關：關是灰底、白色圓鈕加黑框，開是黃底、黑色圓鈕；夜版的底色提亮成帶紫的深灰，字更亮。 */
-/* 夜：底色從近黑提亮，字更亮（參考玻璃夜的亮度） */
-[data-theme="pop"]:where([data-mode="night"]) {
-  --bg: #25242d; --bg-rgb: 37, 36, 45; --bg-2: #292831;
-  --surface: #2c2b35; --surface-2: #35343f; --surface-3: #43424e;
-  --text: #fdfaf2; --text-hi: #ffffff; --text-sub: #e8e4d8; --text-2: #d6d2c6; --text-3: #bbb7ab;
-  --knob-off: #25242d;
-  --bar-bg: #201f27; --pop-bg: #2f2e38; --drawer-bg: #2a2933; --toast-bg: #2f2e38; --modal-bg: #2c2b35;
-  --np-base: #1b1a21; --brand-track: #43424e;
-  --pop-panel: #2c2b35;
-}
-[data-theme="pop"][data-ext-source="moodchannels"]:not(.mc-radio) #np { --bg: #25242d; --bg-rgb: 37, 36, 45; --bg-2: #292831; --surface: #2c2b35; --surface-2: #35343f; --surface-3: #43424e; --text: #fdfaf2; --text-hi: #ffffff; --text-sub: #e8e4d8; --text-2: #d6d2c6; --text-3: #bbb7ab; --knob-off: #25242d; --bar-bg: #201f27; --pop-bg: #2f2e38; --drawer-bg: #2a2933; --toast-bg: #2f2e38; --modal-bg: #2c2b35; --brand-track: #43424e; --pop-panel: #2c2b35; }
-[data-theme="pop"][data-ext-source="moodchannels"]:not(.mc-radio) #bar { --bg: #25242d; --bg-rgb: 37, 36, 45; --bg-2: #292831; --surface: #2c2b35; --knob-off: #25242d; --bar-bg: #201f27; --pop-bg: #2f2e38; --drawer-bg: #2a2933; --toast-bg: #2f2e38; --modal-bg: #2c2b35; --np-base: #1b1a21; --brand-track: #43424e; --pop-panel: #2c2b35; }
 
 /* 正在播放：整面漫畫網點（封面的顏色在網點下面淡淡透出來），角落的網點漸層拿掉 */
 [data-theme="pop"] { --np-veil: radial-gradient(rgba(17,17,17,.14) 1.5px, transparent 2.1px) 0 0 / 13px 13px, linear-gradient(90deg, rgba(255,253,246,.62), rgba(255,253,246,.8)); }
-[data-theme="pop"]:where([data-mode="night"]) { --np-veil: radial-gradient(rgba(255,210,63,.17) 1.5px, transparent 2.1px) 0 0 / 13px 13px, radial-gradient(120% 90% at 30% 40%, rgba(37,36,45,.45), rgba(37,36,45,.86)); }
-[data-theme="pop"][data-ext-source="moodchannels"]:not(.mc-radio) #bar { --np-veil: radial-gradient(rgba(255,210,63,.17) 1.5px, transparent 2.1px) 0 0 / 13px 13px, radial-gradient(120% 90% at 30% 40%, rgba(37,36,45,.45), rgba(37,36,45,.86)); }
 
 /* ═════════════════════════════ 極簡平面（flat）· 瑞士國際主義海報 ═════════════════════════════
    像一張瑞士風格（International Typographic Style）的海報：白紙、黑字、一個鈷藍色塊。
@@ -2022,8 +1918,6 @@
   --vy-groove: rgba(28,41,34,.075);  /* 角落溝紋的線色 */
   --vy-rim: #3a352f;                 /* 黑膠最外圈的亮邊 */
 }
-[data-theme="vinyl"][data-ext-source="moodchannels"]:not(.mc-radio) #np { --bg: #e5eadd; --bg-rgb: 229, 234, 221; --bg-2: #dce2d3; --surface: #fbf7eb; --surface-2: #dfe5d5; --surface-3: #cdd6c2; --ink: 28, 41, 34; --line: rgba(28,41,34,.12); --line-2: rgba(28,41,34,.24); --text: #1c2922; --text-hi: #101913; --text-sub: #34463b; --text-2: #46574c; --text-3: #526458; --teal: #b64f1f; --teal-rgb: 182, 79, 31; --teal-2: #983f15; --teal-dim: rgba(182,79,31,.13); --pink: #d9a521; --pink-dim: rgba(217,165,33,.2); --pink-line: rgba(217,165,33,.65); --pink-text: #7f5c06; --amber: #d9a521; --on-accent: #fff8ee; --play-bg: #b64f1f; --play-ink: #fff8ee; --knob: #171513; --knob-off: #171513; --bar-bg: linear-gradient(180deg, #f3f0e3, #e9e8da); --pop-bg: #fbf7eb; --drawer-bg: #f8f4e7; --toast-bg: #1c2922; --modal-bg: #fbf7eb; --app-bg: var(--grain), radial-gradient(1100px 600px at 88% -12%, rgba(217,165,33,.16), transparent 60%), radial-gradient(900px 500px at -10% 112%, rgba(208,97,46,.10), transparent 60%), #e5eadd; --sidebar-bg: var(--grain), linear-gradient(180deg, #1f2c25, #18231d); --vy-paper: #fbf7eb; --vy-sel-ink: #fbf7eb; --vy-label-ink: #fff8ee; }
-[data-theme="vinyl"][data-ext-source="moodchannels"]:not(.mc-radio) #bar { --bg: #e5eadd; --bg-rgb: 229, 234, 221; --bg-2: #dce2d3; --surface: #fbf7eb; --teal: #b64f1f; --teal-rgb: 182, 79, 31; --teal-2: #983f15; --teal-dim: rgba(182,79,31,.13); --pink: #d9a521; --pink-dim: rgba(217,165,33,.2); --pink-line: rgba(217,165,33,.65); --pink-text: #7f5c06; --amber: #d9a521; --on-accent: #fff8ee; --play-bg: #b64f1f; --play-ink: #fff8ee; --knob: #171513; --knob-off: #171513; --bar-bg: linear-gradient(180deg, #f3f0e3, #e9e8da); --pop-bg: #fbf7eb; --drawer-bg: #f8f4e7; --toast-bg: #1c2922; --modal-bg: #fbf7eb; --np-base: #dbe1d3; --np-ink: 28, 41, 34; --np-pill-ink: #fbf7eb; --np-dim: 1.05; --np-veil: radial-gradient(circle at 30% 50%, rgba(229,234,221,.55), rgba(229,234,221,.9) 70%); --app-bg: var(--grain), radial-gradient(1100px 600px at 88% -12%, rgba(217,165,33,.16), transparent 60%), radial-gradient(900px 500px at -10% 112%, rgba(208,97,46,.10), transparent 60%), #e5eadd; --sidebar-bg: var(--grain), linear-gradient(180deg, #1f2c25, #18231d); --vy-paper: #fbf7eb; --vy-sel-ink: #fbf7eb; --vy-label-ink: #fff8ee; }
 
 /* ───────────── 2 · 色彩（夜）─────────────
    關了燈的聆聽室：深松綠（不再是近黑），面板比牆再亮一階；字是奶油白。
@@ -2060,8 +1954,6 @@
 
 /* 歌詞欄後面那層安靜的底：跟著新底色 */
 [data-theme="vinyl"] { --np-calm: rgba(229,234,221,.72); }
-[data-theme="vinyl"][data-ext-source="moodchannels"]:not(.mc-radio) #np { --np-calm: rgba(229,234,221,.72); }
-[data-theme="vinyl"][data-ext-source="moodchannels"]:not(.mc-radio) #bar { --np-calm: rgba(229,234,221,.72); }
 [data-theme="vinyl"]:where([data-mode="night"]) { --np-calm: rgba(29,42,35,.66); }
 [data-theme="vinyl"][data-ext-source="moodchannels"]:not(.mc-radio) #np { --np-calm: rgba(29,42,35,.66); }
 [data-theme="vinyl"][data-ext-source="moodchannels"]:not(.mc-radio) #bar { --np-calm: rgba(29,42,35,.66); }
