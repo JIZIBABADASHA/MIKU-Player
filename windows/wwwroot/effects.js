@@ -30,6 +30,22 @@ const PageEffects = {
   /** Mac app: scrolling is left to macOS (trackpad momentum, its own wheel behaviour), so nothing is ever eased on top. */
   get nativeScroll() { return !!window.mikuHost; },
   reduced(kind) { return (kind === 'scroll' && this.nativeScroll) || (this.enabled && this.prefs['lite_' + kind] !== '0'); },
+  /** Drawn without a GPU (turned off, or a software renderer): asked once, with a WebGL context let go at once. */
+  softGpu() {
+    if (this._softGpu == null) {
+      this._softGpu = false;
+      try {
+        const gl = document.createElement('canvas').getContext('webgl');
+        if (!gl) this._softGpu = true;
+        else {
+          const ext = gl.getExtension('WEBGL_debug_renderer_info'), name = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '';
+          this._softGpu = /swiftshader|llvmpipe|software|basic render/i.test(name);
+          const lose = gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext();
+        }
+      } catch { }
+    }
+    return this._softGpu;
+  },
 
   boot() {
     try { this.prefs = JSON.parse(localStorage.getItem(this.cacheKey) || '{}') || {}; } catch { this.prefs = {}; }
@@ -220,6 +236,10 @@ const IdleFx = {
      second. (Blinking its opacity instead moved the cursor to a layer of its own, and the line above was drawn a
      fraction of a pixel differently.) */
   steppedLoops: new Set(['gd2-rays', 'tm-cur-blink']),
+  /* Stepped loops that only switch between a few looks, by the name of their keyframes, with the part of a cycle each
+     look lasts (終端機's cursor: shown / hidden, step-end at half a cycle). They are set only when the look changes:
+     setting the same look again was a style pass for nothing, 24 a second. */
+  discrete: new Map([['tm-cur-blink', .5]]),
   /* Loops on <body> that the open now-playing page covers like the library (drawn under the page, not over it).
      Not while the bar is called back up (bar-peek): the page is cut short there, and what is behind the bar shows. */
   backdropLoops: new Set(['gd2-rays']),
@@ -325,7 +345,16 @@ const IdleFx = {
         // Chromium (the Mac build) reading one after another's was set brought the style up to date as well, about
         // 125 style passes a second for four loops; read first, a step is one pass.
         for (const a of this.steps.keys()) if (a.currentTime === null) this.steps.delete(a);
-        for (const [a, t0] of this.steps) { try { a.currentTime = now - t0; } catch (e) { this.steps.delete(a); } }
+        for (const [a, t0] of this.steps) {
+          const part = this.discrete.get(a.animationName);
+          if (part) {
+            const tm = a._tm || (a._tm = a.effect.getTiming()), t = now - t0 - (+tm.delay || 0);
+            const k = t0 + ':' + (t < 0 ? -1 : Math.floor(t / (+tm.duration * part)));
+            if (a._k === k) continue;
+            a._k = k;
+          }
+          try { a.currentTime = now - t0; } catch (e) { this.steps.delete(a); }
+        }
         // a draw that asked to go with a step (the progress bar: App.frame), from half a step before it is due
         if (this.due && now >= this.due.at - 500 / this.fps) { const f = this.due.fn; this.due = null; f(); }
         if (!this.steps.size) this.clock();

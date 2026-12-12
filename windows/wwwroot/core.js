@@ -181,6 +181,9 @@ function fillArt(box, kind, id, size, label, opts = {}) {
   // otherwise stayed in memory for as long as its picture was shown, one for every cover on screen.
   img.onload = () => {
     img.onload = img.onerror = null;
+    // the box was filled again meanwhile (the bar, the next song's cover): this late picture of the last one must not
+    // clear the new placeholder's colour
+    if (img.parentNode !== box) return;
     // cached pictures appear instantly; only slow loads fade in
     if (performance.now() - t0 < 120) img.style.transition = 'none';
     img.classList.add('ok'); ph.remove(); box.style.background = '';
@@ -497,11 +500,15 @@ const Lib = {
     const noteCv = name => { const b = cvBase(name); if (!b) return; const k = norm(b), f = cvForms.get(k) || cvForms.set(k, { base: b, full: new Set() }).get(k); f.full.add(name); };
     for (const al of albums) al.artists.forEach(noteCv);
     for (const t of tracks) t.artists.forEach(noteCv);
+    // the names, by their folded form, worked out once (each voice actor's name folded every name again: with
+    // thousands of artists, seconds of a library load). A name join() adds is a base whose form is its own cvForms key.
+    const byNorm = new Map();
+    for (const n of artistMap.keys()) { const k = norm(n); (byNorm.get(k) || byNorm.set(k, []).get(k)).push(n); }
     for (const [k, f] of cvForms) {
       if (f.full.size !== 1) continue;   // the same name with two voice actors: two characters
       const full = [...f.full][0], ar = artistMap.get(full);
       if (!ar || links[full] === '') continue;
-      for (const n of new Set([f.base, ...[...artistMap.keys()].filter(n => norm(n) === k)])) if (links[n] !== '') join(n, ar);
+      for (const n of new Set([f.base, ...(byNorm.get(k) || [])])) if (links[n] !== '') join(n, ar);
     }
     for (const [name, to] of Object.entries(links)) { const ar = to && artistMap.get(to); if (ar && name !== to) join(name, ar); }
   },
@@ -837,7 +844,13 @@ const App = {
     // phone remote: show the pairing code a phone asked for, and keep favourites in sync with it
     Host.on('remotePair', p => toast(T`「${p.name}」要求用手機遙控 MIKU，配對碼：${p.code}`, { ms: 180000 }));
     Host.on('remotePaired', p => toast(T`「${p.name}」已配對，可以用手機遙控了`));
-    Host.on('favs', f => { this.favs = new Set(f || []); this.renderFav(); });
+    Host.on('favs', f => {
+      const was = this.favs;
+      this.favs = new Set(f || []);
+      this.renderFav();
+      // the host's answer to a heart clicked here lists what is already drawn: nothing else to do
+      if (this.favs.size !== was.size || [...this.favs].some(id => !was.has(id))) Views.favsChanged(was);
+    });
     Host.on('scan', p => this.scan(p));
     Host.on('fullscreen', ({ on }) => this.syncFullscreen(on));
     Host.on('library', async () => {
@@ -1325,6 +1338,17 @@ function xToDb(x) { return x <= 0 ? -80 : x < VOL_KNEE ? -60 + x / VOL_KNEE * 30
 function volToX(db) { return db < -30 ? (db + 60) / 30 * VOL_KNEE : dbToX(db); }
 function xToVol(v) { return v < VOL_KNEE ? Math.max(-80, -60 + v / VOL_KNEE * 30) : xToDb(v); }
 function dbToX(db) { return db <= -79.5 ? 0 : db < -30 ? Math.max(0.004, (db + 60) / 30 * VOL_KNEE) : VOL_KNEE + (db + 30) / 30 * (1 - VOL_KNEE); }
+
+/** The nearest element around `t` that scrolls up / down (the wheel's smooth scrolling, smooth.js, and dragging a list,
+ *  dragscroll.js), or null. */
+function scrollerOf(t) {
+  for (let el = t; el && el !== document.documentElement; el = el.parentElement) {
+    if (el.scrollHeight <= el.clientHeight + 1) continue;
+    const oy = getComputedStyle(el).overflowY;
+    if (oy === 'auto' || oy === 'scroll') return el;
+  }
+  return null;
+}
 
 function scrollTop(el) {
   if (PageEffects.reduced('scroll')) { el.scrollTop = 0; return; }
@@ -1865,7 +1889,8 @@ const SigCard = {
    * patterns.
    */
   prime() {
-    if (this.primedAll || this.calm() || PageEffects.reduced('card')) return;
+    // (no GPU: there are no shaders to warm up, and drawing the seven backs for 1.5 s only kept the CPU busy)
+    if (this.primedAll || this.calm() || PageEffects.reduced('card') || PageEffects.softGpu()) return;
     if (document.hidden) { document.addEventListener('visibilitychange', () => this.prime(), { once: true }); return; }
     this.primedAll = true;
     const sg = { codec: 'FLAC', sourceBits: 16, sourceRate: 44100, dspSummary: '', dsdLabel: 'DSD64' };

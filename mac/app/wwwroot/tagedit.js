@@ -24,7 +24,7 @@ const TagEditor = {
       for (const k of ['year', 'track', 'disc']) orig[k] = t[k] ? String(t[k]) : '';
       return { id: t.id, file: t.file, path: t.path, dur: t.dur, codec: t.codec, writable: t.writable, orig, cur: { ...orig } };
     });
-    this.s = { al, data, rows, sel: new Set(), cover: null, view: 'edit', search: null, release: null, saving: false };
+    this.s = { al, data, rows, sel: new Set(), cover: null, view: 'edit', search: null, release: null };
     this.build();
   },
 
@@ -53,7 +53,7 @@ const TagEditor = {
     this.el = scrim;
     OverlayHistory.push(this._close = fromPop => this.close(fromPop));
     YT.sync();
-    this.offProgress = this.offProgress || (Host.on('tagsProgress', p => this.progress(p)), Host.on('fpProgress', p => this.identProgress(p)), true);
+    this.offProgress = this.offProgress || (Host.on('fpProgress', p => this.identProgress(p)), true);
     this.render();
   },
 
@@ -86,7 +86,6 @@ const TagEditor = {
   tryClose() {
     if (!this.el) return;
     if (ArtPicker.el) { ArtPicker.close(); return; }
-    if (this.s.saving) return;
     if (this.s.view !== 'edit') { this.s.view = this.s.view === 'release' ? (this.s.releaseFrom || 'search') : 'edit'; this.render(); return; }
     if (this.dirty() && !(this.closeArmed && performance.now() - this.closeArmed < 4000)) {
       this.closeArmed = performance.now();
@@ -99,16 +98,16 @@ const TagEditor = {
   close(fromPop) {
     if (!this.el) return false;
     // the mouse back button inside a sub-page (search results, an album's details, identify, rename): one page back, not closed
-    if (fromPop === true && !this.s.saving && this.s.view !== 'edit') {
+    if (fromPop === true && this.s.view !== 'edit') {
       this.s.view = this.s.view === 'release' ? (this.s.releaseFrom || 'search') : 'edit';
       this.render();
       OverlayHistory.push(this._close);
       return false;
     }
-    // the mouse back button: stay open while writing, and ask once before dropping unsaved changes
-    if (fromPop === true && (this.s.saving || (this.dirty() && !(this.closeArmed && performance.now() - this.closeArmed < 4000)))) {
+    // the mouse back button: ask once before dropping unsaved changes
+    if (fromPop === true && this.dirty() && !(this.closeArmed && performance.now() - this.closeArmed < 4000)) {
       OverlayHistory.push(this._close);
-      if (!this.s.saving) { this.closeArmed = performance.now(); toast(T('還有未儲存的修改。再按一次返回就會放棄這些修改。')); }
+      this.closeArmed = performance.now(); toast(T('還有未儲存的修改。再按一次返回就會放棄這些修改。'));
       return false;
     }
     Popover.close();
@@ -247,10 +246,10 @@ const TagEditor = {
     const coverIds = cover ? new Set(this.coverRows().map(r => r.id)) : new Set();
     const files = new Set([...this.changes().map(c => c.id), ...coverIds, ...ren.map(x => x.id)]).size;
     if (this.saveBtn) {
-      this.saveBtn.disabled = !files || this.s.saving;
+      this.saveBtn.disabled = !files;
       this.saveBtn.innerHTML = icon('check') + `<span>${files ? T`儲存到 ${files} 個檔案` : T('沒有修改')}</span>`;
     }
-    if (this.footInfo && !this.s.saving) {
+    if (this.footInfo) {
       const parts = [];
       if (n) parts.push(T`${n} 首有修改`);
       if (cover) parts.push((cover.mode === 'remove' ? T('移除封面') : T('更換封面')) + (this.s.sel.size ? T`（選取的 ${coverIds.size} 首）` : ''));
@@ -865,14 +864,9 @@ const TagEditor = {
   },
 
   /* ───────── saving ───────── */
-  progress(p) {
-    if (p.job || !this.el || !this.s || !this.s.saving || !this.footInfo) return;   // (p.job: a cover written in the background)
-    this.footInfo.textContent = T`寫入中… ${p.done} / ${p.total}　${p.file || ''}`;
-  },
-
   async save() {
     const s = this.s;
-    if (!this.el || s.saving || s.view !== 'edit') return;
+    if (!this.el || s.view !== 'edit') return;
     const tracks = this.changes(), rename = this.renames();
     if (!tracks.length && !s.cover && !rename.length) { toast(T('沒有修改')); return; }
     const clash = this.renamePlan().find(p => p.problem);

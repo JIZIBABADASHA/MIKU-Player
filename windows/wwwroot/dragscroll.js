@@ -65,14 +65,6 @@ const Fling = {
   const SKIP = 'input, textarea, select, [contenteditable], [draggable], canvas, .slider, [role="slider"], .eq-graph, .eq-handle, .geq, .pq-graph, .te, #nav, #bar, #np, .msel-menu, .scroll-bubble';
   let d = null, stopGlide = () => {};
 
-  function scroller(t) {
-    for (let el = t; el && el !== document.documentElement; el = el.parentElement) {
-      if (el.scrollHeight <= el.clientHeight + 1) continue;
-      const oy = getComputedStyle(el).overflowY;
-      if (oy === 'auto' || oy === 'scroll') return el;
-    }
-    return null;
-  }
   const halt = () => stopGlide();
 
   addEventListener('pointerdown', e => {
@@ -83,7 +75,7 @@ const Fling = {
     const us = getComputedStyle(t).userSelect;
     // selectable text: left to the selection, except the names (TextPick, textpick.js), which still scroll up / down
     if ((us === 'text' || us === 'all') && !(typeof TextPick !== 'undefined' && TextPick.blank(t))) return;
-    const el = scroller(t);
+    const el = scrollerOf(t);
     if (!el) return;
     // the scrollbar: the press is on the scroller itself, outside its content box
     if (t === el) { const r = el.getBoundingClientRect(); if (e.clientX - r.left >= el.clientLeft + el.clientWidth) return; }

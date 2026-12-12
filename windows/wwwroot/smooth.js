@@ -18,15 +18,6 @@
     active.clear();
   }
 
-  function scroller(t) {
-    for (let el = t; el && el !== document.documentElement; el = el.parentElement) {
-      if (el.scrollHeight <= el.clientHeight + 1) continue;
-      const oy = getComputedStyle(el).overflowY;
-      if (oy === 'auto' || oy === 'scroll') return el;
-    }
-    return null;
-  }
-
   function isMouseWheel(e) {
     if (e.deltaMode === 1 || e.deltaMode === 2) return true;          // line / page units
     return !e.deltaX;                                   // any vertical wheel input (some mice send small or high-res deltas)
@@ -49,7 +40,7 @@
   addEventListener('wheel', e => {
     if (e.defaultPrevented || e.ctrlKey || e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
     if (!isMouseWheel(e)) return;
-    const el = scroller(e.target);
+    const el = scrollerOf(e.target);
     if (!el) return;
     e.preventDefault();
 

@@ -293,7 +293,8 @@ const Settings = {
       const ab = section(T('關於'));
       ab.append(field('MIKU', T`macOS 版 ${App.version || '1.0'} · FFmpeg ${App.ffmpeg ? T('已就緒') : T('未找到')}`, h('button', { class: 'btn small ghost', onclick: () => Host.call('devtools') }, T('開發者工具'))));
       ext('about', ab);   // modules' rows (a playback core's version …)
-      ab.append(field(T('快捷鍵'), T('空白鍵 播放/暫停 · ←/→ 快轉 5 秒 · ⌘↑/↓ 音量 · L 歌詞 · Q 佇列 · D DSP · M 靜音 · ⌘F 搜尋 · ⌘[ / ⌘] 上一頁 / 下一頁 · ⌃⌘F 全螢幕'), null));
+      ab.append(field(T('快捷鍵'), Keys.summary(T('空白鍵 播放/暫停 · ←/→ 快轉 5 秒 · ⌘↑/↓ 音量 · L 歌詞 · Q 佇列 · D DSP · M 靜音 · ⌘F 搜尋 · ⌘[ / ⌘] 上一頁 / 下一頁 · ⌃⌘F 全螢幕'),
+        ['playPause', 'seekFwd', 'seekBack', 'volUp', 'volDown', 'nowPlaying', 'queue', 'dsp', 'mute', 'search', 'back', 'forward', 'fullscreen']), null));
     }
 
     ext(tab, root);   // blocks added by extension modules at the end of the tab (MikuExt.addSettings)

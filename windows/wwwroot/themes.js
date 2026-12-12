@@ -38,6 +38,7 @@ const Theme = {
   modes: [['day', T('日'), 'sun'], ['night', T('夜'), 'moon']],
   cur: null,
   mode: null,
+  applying: null,   // [id, mode] of apply() until it is shown
   key: 'miku.theme',
   modeKey: 'miku.mode',
 
@@ -78,9 +79,12 @@ const Theme = {
   set(id, mode) {
     [id, mode] = this.resolve(id, mode);
     this.want = id;
+    // the newest request wins, its mode too (gold 日 then gold 夜 while gold's sheet loaded: the two waits could end in
+    // either order, and 日 was shown last)
+    const req = this.req = {};
     const link = document.getElementById('theme-css');
     if (link && link.dataset.theme === id) return Promise.resolve(this.show(id, mode));
-    return this.sheet(id).then(() => { if (this.want === id) this.show(id, mode); });
+    return this.sheet(id).then(() => { if (this.req === req) this.show(id, mode); });
   },
   show(id, mode) {
     this.cur = id; this.mode = mode;
@@ -96,11 +100,24 @@ const Theme = {
 
   /** Switches theme and / or mode with a cross-fade and saves them to the app settings. */
   apply(id, mode) {
-    [id, mode] = this.resolve(id || this.cur, mode || this.mode);
-    if (id === this.cur && mode === this.mode) return;
-    // the cards and the 日 / 夜 switch change together with the page: a view transition runs this a frame later
-    const run = () => this.set(id, mode).then(() => this.paint());
-    if (document.startViewTransition && !PageEffects.reduced('page') && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(run);
+    // measured against the theme last asked for, while it is still on its way (its sheet loading, or the view
+    // transition not yet run): gold and straight back to miku ended on gold, as miku was still the one shown
+    const [wid, wmode] = this.applying || [this.cur, this.mode];
+    [id, mode] = this.resolve(id || wid, mode || wmode);
+    if (id === wid && mode === wmode) return;
+    const want = this.applying = [id, mode];
+    // the cards and the 日 / 夜 switch change together with the page: a view transition runs this a frame later (one
+    // asked for again meanwhile: only the newest is shown)
+    const run = () => this.applying !== want ? undefined : this.set(id, mode).then(() => {
+      if (this.applying === want) this.applying = null;
+      this.paint();
+    });
+    if (document.startViewTransition && !PageEffects.reduced('page') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      // a click while the last one still runs skips that transition: its promises reject ("Transition was skipped"),
+      // which is expected, not an error
+      const vt = document.startViewTransition(run), quiet = () => { };
+      vt.ready.catch(quiet); vt.finished.catch(quiet); vt.updateCallbackDone.catch(quiet);
+    }
     else run();
     try { if (typeof App !== 'undefined' && App.settings) { setUiPref('theme', id); setUiPref('themeMode', mode); } } catch (e) { }
   },
@@ -226,7 +243,7 @@ const Theme = {
     const mode = h('div', { class: 'seg theme-mode' });
     for (const [v, label, ic] of this.modes) {
       const b = h('button', { 'data-v': v, title: label, html: icon(ic) + `<span>${label}</span>` });
-      b.onclick = () => this.apply(this.cur, v);
+      b.onclick = () => this.apply(null, v);
       mode.append(b);
     }
     const sect = h('div', { class: 'sect theme-sect' },
@@ -253,7 +270,7 @@ const Theme = {
         const b = h('button', { class: 'tp-opt', 'data-id': t.id, title: t.name + ' · ' + t.en });
         b.innerHTML = `<span class="tp-sw tp-screen" data-theme="${t.id}" data-mode="${this.mode}" aria-hidden="true"><i class="s"></i><i class="b"></i><i class="a"></i></span>`
           + `<span class="tp-name">${t.name}</span>`;
-        b.onclick = () => { this.apply(t.id, this.mode); this.peek(null); };
+        b.onclick = () => { this.apply(t.id, null); this.peek(null); };
         b.onpointerenter = () => this.peek(t.id);
         b.onfocus = () => { if (b.matches(':focus-visible')) this.peek(t.id); };
         items.append(b);

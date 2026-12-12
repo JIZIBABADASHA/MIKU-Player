@@ -810,7 +810,7 @@ const Views = {
     const seed = App.shuffleSeed;
     rail('最近聆聽', recentAlbums().slice(0, 24), ['全部', () => Nav.push({ v: 'recent' })]);
     rail('最近加入', Lib.albumsBy('added').slice(0, 24), ['全部', () => { Nav.stacks.albums.forEach(e => Nav.destroy(e)); Nav.stacks.albums = [{ v: 'albums', sort: 'added' }]; Nav.go('albums'); }]);
-    rail('我的最愛', [...new Set([...App.favs].map(id => Lib.trackById.get(id)?.album).filter(Boolean))].slice(0, 24), ['全部', () => Nav.push({ v: 'favs' })]);
+    rail('我的最愛', App.favAlbums(App.favs), ['全部', () => Nav.push({ v: 'favs' })]);
     rail('高解析度', seed.filter(a => a.hi).slice(0, 24));
     rail('隨機探索', seed.filter(a => !a.hi).slice(0, 24), ['換一批', () => { App.shuffleSeed = null; Nav.rebuild(Nav.top); }]);
     if (!App.artistPick) App.artistPick = shuffleArr(Lib.artists.filter(a => a.albums.length > 1)).slice(0, 20);
@@ -1736,7 +1736,13 @@ const App = {
       Nav.rebuildAll(['queue']);
     }
     else if (ev === 'error') toast(d.message, true);
-    else if (ev === 'favs') { this.favs = new Set(d || []); NP.update(); }
+    else if (ev === 'favs') {
+      const was = this.favs;
+      this.favs = new Set(d || []);
+      NP.update();
+      // the computer's answer to this phone's own heart lists what is already drawn
+      if (this.favs.size !== was.size || [...this.favs].some(id => !was.has(id))) this.favsChanged(was);
+    }
     else if (ev === 'playlists') {
       const l = Array.isArray(d) ? d : [];
       if (JSON.stringify(l) === JSON.stringify(this.playlists)) return;   // this phone's own change, already drawn
@@ -1864,9 +1870,19 @@ const App = {
     });
   },
 
+  /** 首頁's 我的最愛 row: the albums of the favourite songs (an album once). */
+  favAlbums(favs) { return [...new Set([...favs].map(id => Lib.trackById.get(id)?.album).filter(Boolean))].slice(0, 24); },
+  /** The favourites changed: 我的最愛 is drawn again, and 首頁 when its 我的最愛 row lists other albums now. */
+  favsChanged(was) {
+    const home = this.favAlbums(was).map(a => a.id).join() !== this.favAlbums(this.favs).map(a => a.id).join();
+    Nav.rebuildAll(home ? ['favs', 'home'] : ['favs']);
+  },
+
   async setFav(id, on) {
+    const was = new Set(this.favs);
     on ? this.favs.add(id) : this.favs.delete(id);
     NP.update();
+    this.favsChanged(was);
     await call('fav', { id, on });
     toast(on ? '已加入我的最愛' : '已從我的最愛移除');
   },

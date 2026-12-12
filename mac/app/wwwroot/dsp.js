@@ -352,19 +352,8 @@ const Dsp = {
   lowMotion() {
     try { if (localStorage.getItem('miku.dsp.still') === '1') return true; } catch { }
     // drawn without a GPU (turned off, or a software renderer): every frame of motion re-blurs the drawer's glass on the
-    // CPU, so it stays still from the start. Asked once (a WebGL context, let go at once).
-    if (this.softGpu == null) {
-      this.softGpu = false;
-      try {
-        const gl = document.createElement('canvas').getContext('webgl');
-        if (!gl) this.softGpu = true;
-        else {
-          const ext = gl.getExtension('WEBGL_debug_renderer_info'), name = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '';
-          this.softGpu = /swiftshader|llvmpipe|software|basic render/i.test(name);
-          const lose = gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext();
-        }
-      } catch { }
-    }
+    // CPU, so it stays still from the start (this.softGpu: the eq-test sets it)
+    if (this.softGpu == null) this.softGpu = PageEffects.softGpu();
     return this.softGpu;
   },
   watchFrames() {
@@ -412,7 +401,7 @@ const Dsp = {
       const one = x.key === 'eq' || x.key === 'loud' || x.key === 'cf', lack = x.key === 'out' ? '' : this.lacks(x.key === 'fx' ? 'stage' : x.key);
       const on = live && mine.length > 0;
       const strip1 = t => t.replace(new RegExp('^(' + x.name + '|De-Asspy)[：:·\\s]*'), '');
-      const now = x.key === 'loud' ? `${Math.round(c.loudness ?? 50)}%` : mine.map(y => strip1(y.text)).filter(Boolean).join('、') || T('作用中');
+      const now = x.key === 'loud' ? `${Math.round(c.loudness ?? 50)}%` : mine.map(y => strip1(y.text)).filter(Boolean).join(T('、')) || T('作用中');
       // switched off (進階效果 / 輸出: nothing of theirs is on; a module's own switches: syncNodes), the master off, or the core does not play it
       const offNow = { eq: !c.eqOn, loud: !c.loudnessOn, cf: !(c.crossfeed && c.crossfeed.on), fx: !mine.length, out: !mine.length && !c.limiter }[x.key];
       const dark = !live || !!lack || !!offNow;
@@ -423,7 +412,7 @@ const Dsp = {
       const go = big ? () => this.setFullSel(x.key) : () => this.setFull(true, x.key);
       const cls = 'dsp-node' + (on ? ' on' : dark ? ' dark' : ' idle') + (lack ? ' unsup' : '') + (sel === x.key ? ' sel' : '')
         + (this.flipped && this.flipped.key === x.key ? (this.flipped.on ? ' lit-up' : ' dim-down') : '');
-      const node = h(go ? 'button' : 'div', { class: cls, role: 'listitem', title: x.name + '：' + what, 'data-stage': x.key },
+      const node = h(go ? 'button' : 'div', { class: cls, role: 'listitem', title: T`${x.name}：${what}`, 'data-stage': x.key },
         stageIcon(x.icon || x.key),
         h('span', { class: 'dsp-node-h' }, h('i', null, x.no), h('b', null, x.name)), h('small', null, what));
       // a double-click switches it (12-01: 「卡片點兩下可以開關」): on a card with a switch the single click waits a moment
@@ -499,11 +488,6 @@ const Dsp = {
         const sm = node.querySelector('small'); if (sm) sm.textContent = T('關閉', 'off');
       }
     }
-  },
-  /** A module's group, shown (its stage has no card of MIKU's). */
-  jumpGroup(id) {
-    const el = $('#dsp-body').querySelector(`.dsp-ext[data-ext="${id}"] .dsp-group-h`);
-    if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   },
   /** 放大: under the order only the picked stage's settings (MIKU's card, or a module's whole group); the small switches
    * wired to the cards' own. */
@@ -889,7 +873,7 @@ const Dsp = {
     if (cfg.mono) { width.classList.add('dsp-dim'); width.title = T('單聲道開著時不作用'); }
     const ms = v => `${(+v).toFixed(1)} ms`;
     const chNow = this.chItems();
-    mikuCards.push(card(live && chNow.length > 0, chNow.length ? T`聲道：${chNow.join('、')}` : T('聲道'), null,
+    mikuCards.push(card(live && chNow.length > 0, chNow.length ? T`聲道：${chNow.join(T('、'))}` : T('聲道'), null,
       h('div', { class: 'dsp-row dsp-slide' }, h('span', { class: 'dsp-lbl' }, T('左右平衡')), bal, h('span', { class: 'dsp-val' }, ...(([a, b]) => [a, balV, b])(bal.steppers()))),
       width,
       opt(T('單聲道'), T('左右混成一個聲道，適合只戴一耳或單顆喇叭'), !!cfg.mono, c => { c.mono = !c.mono; }),
@@ -1375,7 +1359,6 @@ const Dsp = {
     toast(said || T('已儲存預設「') + name + T('」'));
   },
 
-  presetMenu(name, anchor) { menu(this.presetItems(name, anchor, true), anchor); },
   /** A saved EQ preset's actions in the presets' dropdown: overwrite (when the EQ differs), rename, delete (undo in the toast). */
   presetItems(name, anchor, changed) {
     const save = list => { App.settings.presets = list; Host.call('presets', list); this.render(); };
