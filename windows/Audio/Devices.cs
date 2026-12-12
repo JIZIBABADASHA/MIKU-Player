@@ -27,8 +27,6 @@ public sealed class DeviceCaps
     /// <summary>rate → supported exclusive sample formats (stereo)</summary>
     public Dictionary<int, List<SampleFormat>> Exclusive { get; set; } = new();
     public bool HardwareVolume { get; set; }
-    public double VolMinDb { get; set; }
-    public double VolMaxDb { get; set; }
     /// <summary>Probed while another program was playing on the device: the driver then only reports the format
     /// that program is using (e.g. 44.1 kHz only), so this result is incomplete and must be probed again later.</summary>
     public bool Partial { get; set; }
@@ -184,8 +182,6 @@ public static class Devices
         {
             var vol = device.AudioEndpointVolume;
             caps.HardwareVolume = ((int)vol.HardwareSupport & 1) != 0;
-            caps.VolMinDb = vol.VolumeRange.MinDecibels;
-            caps.VolMaxDb = vol.VolumeRange.MaxDecibels;
         }
         catch { }
         caps.Partial = busyBy != null;
@@ -199,6 +195,19 @@ public static class Devices
     /// <summary>Name of another process with an active (playing) audio session on the device, or null.</summary>
     static string OthersActive(MMDevice device)
     {
+        foreach (var (name, pid, playing) in OtherSessions(device))
+            if (playing) return name ?? "pid " + pid;
+        return null;
+    }
+
+    /// <summary>
+    /// The audio sessions of other processes on the device (not MIKU, not system sounds, not expired), in order: the
+    /// process' name (null when it can't be asked), its id, and whether the session is playing. A device that can't be
+    /// asked any more gives what was read so far (logged as <paramref name="logAs"/>).
+    /// </summary>
+    internal static List<(string Name, uint Pid, bool Playing)> OtherSessions(MMDevice device, string logAs = null)
+    {
+        var list = new List<(string, uint, bool)>();
         try
         {
             var mgr = device.AudioSessionManager;
@@ -208,14 +217,17 @@ public static class Devices
             for (int i = 0; i < s.Count; i++)
             {
                 var c = s[i];
-                if (c.State != NAudio.CoreAudioApi.Interfaces.AudioSessionState.AudioSessionStateActive) continue;
+                var state = c.State;
+                if (state == AudioSessionState.AudioSessionStateExpired) continue;
                 uint pid = c.GetProcessID;
                 if (pid == 0 || pid == self) continue;
-                try { return System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { return "pid " + pid; }
+                string name;
+                try { name = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { name = null; }
+                list.Add((name, pid, state == AudioSessionState.AudioSessionStateActive));
             }
         }
-        catch { }
-        return null;
+        catch (Exception ex) { if (logAs != null) Log.Error(logAs, ex); }
+        return list;
     }
 
     public static List<string> AsioDrivers()

@@ -27,6 +27,10 @@ public interface IAudioEngine : IDisposable
     Track Track { get; }
     bool IsPlaying { get; }
     bool IsLoaded { get; }
+    /// <summary>A load is running. While it runs, Pause / Resume only set how it ends (paused or playing).</summary>
+    bool IsLoading => false;
+    /// <summary>Playing, or loading a track that will play (IsPlaying is false while a load reopens the output).</summary>
+    bool PlayIntended => IsPlaying;
     DeviceCaps Caps { get; }
     double Position { get; }
 

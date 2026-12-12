@@ -174,7 +174,8 @@ public sealed class Player
         {
             // an audio CD: the track is read into the cache first (playback starts once enough of it is there)
             try { await CdService.Instance.Prepare(t); }
-            catch (Exception ex) { Error?.Invoke(ex.Message); NowChanged?.Invoke(); return; }
+            catch (Exception ex) { if (Current != t) return; Error?.Invoke(ex.Message); NowChanged?.Invoke(); return; }
+            if (Current != t) return;   // another track was chosen while this one was read from the disc
         }
         if (RemoteLibrary.Instance?.IsRemote(t) == true)
         {
@@ -299,12 +300,14 @@ public sealed class Player
         Engine.InvalidateNext();
         Persist();
         QueueChanged?.Invoke();
-        return Load(Current, 0, Engine.IsPlaying || Engine.Track == null);
+        // PlayIntended: a Next while the last one still loads (IsPlaying is false then) keeps playing
+        return Load(Current, 0, Engine.PlayIntended || Engine.Track == null);
     }
 
     public Task Previous()
     {
-        if (Engine.Position > 3 && Engine.Track != null) return Engine.SeekAsync(0);
+        // back to the start of the song playing; while another one loads, Position is still the old song's
+        if (Engine.Position > 3 && Engine.Track != null && Engine.Track.Id == Current?.Id) return Engine.SeekAsync(0);
         lock (_lock)
         {
             if (_queue.Count == 0) return Task.CompletedTask;
@@ -315,14 +318,16 @@ public sealed class Player
         Engine.InvalidateNext();
         Persist();
         QueueChanged?.Invoke();
-        return Load(Current, 0, Engine.IsPlaying || Engine.Track == null, back: true);
+        return Load(Current, 0, Engine.PlayIntended || Engine.Track == null, back: true);
     }
 
     public Task Toggle()
     {
-        if (Engine.IsLoaded)
+        // while a load runs, Pause / Resume set how it ends: the track it loads, at its place (the engine's track and
+        // the saved resume position are still the old song's then)
+        if (Engine.IsLoaded || Engine.IsLoading)
         {
-            if (Engine.IsPlaying) Engine.Pause(); else Engine.Resume();
+            if (Engine.PlayIntended) Engine.Pause(); else Engine.Resume();
             return Task.CompletedTask;
         }
         var t = Current;
@@ -379,7 +384,7 @@ public sealed class Player
         if (wasCurrent)
         {
             var t = Current;
-            if (t != null) _ = Load(t, 0, Engine.IsPlaying);
+            if (t != null) _ = Load(t, 0, Engine.PlayIntended);
             else { Left(Engine.Position, true, false); Engine.Stop(); }
         }
         // the queue may now end with the track playing: a module going on with it is asked at once (a track it had

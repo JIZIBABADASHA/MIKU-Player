@@ -216,7 +216,6 @@ public static class GrowingFiles
     }
     /// <summary>The length the file will have, or 0 when it is not being written.</summary>
     public static long Total(string path) => _files.TryGetValue(path, out var e) ? e.Total : 0;
-    public static long Got(string path) => _files.TryGetValue(path, out var e) ? System.Threading.Interlocked.Read(ref e.Got) : -1;
 
     /// <summary>Waits until the file holds <paramref name="end"/> bytes, it is complete, or nothing came for 30 s.</summary>
     public static void Wait(string path, long end)

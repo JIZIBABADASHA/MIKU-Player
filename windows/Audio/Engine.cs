@@ -58,7 +58,6 @@ public sealed class SignalInfo
     public string Quantization { get; set; }
     public bool? EventDriven { get; set; }
     public int SourceChannels { get; set; }
-    public bool SourceFloatingPoint { get; set; }
     public bool OutputFloatingPoint { get; set; }
 }
 
@@ -97,8 +96,14 @@ public sealed class AudioEngine : IAudioEngine
     /// silent): exclusive mode plays on them in shared mode, so switching to such a device still makes sound.</summary>
     readonly HashSet<string> _noExclusive = new();
     long _clockFrames = -1;           // exclusive-output clock watchdog: last position seen
-    DateTime _clockMovedAt;           // when it last moved
+    int _clockStillTicks;             // monitor ticks since it last moved (ticks, not wall time: a sleep / wake is not a stall)
     bool _clockStallHandled;
+    const int ClockStallTicks = 63;   // ≈ 2.5 s of 40 ms monitor ticks
+    int _loading;                     // LoadAsync calls in flight
+    volatile bool _wantPlay;          // the listener's last choice: play (a load with play, Resume) or not (Pause, Stop, a paused load)
+    int _nextGen;                     // bumped by InvalidateNext: a gapless pre-load started before it is dropped
+    /// <summary>Track and _lastAudible change together with the chain's segments: the monitor and a load never interleave there.</summary>
+    readonly object _followLock = new();
 
     public Func<Track> PeekNext { get; set; }
     /// <summary>Asks other audio inside MIKU (the YouTube Music page) to let go of the DAC before a local track opens it.</summary>
@@ -117,6 +122,10 @@ public sealed class AudioEngine : IAudioEngine
     public bool LastFailureWasDevice { get; private set; }
     public Track Track { get; private set; }
     public bool IsPlaying => _out != null && _out.PlaybackState == PlaybackState.Playing && !_paused;
+    /// <summary>A load is running (the output may be closed meanwhile).</summary>
+    public bool IsLoading => Volatile.Read(ref _loading) > 0;
+    /// <summary>Playing, or a load running that will play (IsPlaying is false while it reopens the output).</summary>
+    public bool PlayIntended => IsPlaying || (IsLoading && _wantPlay);
     public bool IsLoaded => _out != null && _chain != null;
     public DeviceCaps Caps => _caps;
 
@@ -191,24 +200,29 @@ public sealed class AudioEngine : IAudioEngine
     /// </summary>
     async Task DeviceLostAsync(object output, Exception error = null)
     {
-        var t = Track;
-        double pos = SafePosition();
-        bool wasPlaying = !_paused && _out != null;
-        string id = _deviceId, name = _caps?.Name ?? "輸出裝置";
+        Track t; double pos; bool wasPlaying, pending; int version; string id, name;
         await _gate.WaitAsync();
         try
         {
             if (output != null && !ReferenceEquals(output, _out)) return;   // already replaced by a newer output
+            // read under the gate: a load that ran meanwhile changed the track
+            t = Track; pos = SafePosition(); wasPlaying = !_paused && _out != null;
+            id = _deviceId; name = _caps?.Name ?? "輸出裝置";
+            // another track chosen (or Stop) and waiting for the gate: that request opens the device, not the old track
+            version = Volatile.Read(ref _loadVersion);
+            pending = _activeVersion != version;
             TearDown();
             ReleaseDevice();
             if (t != null) { Track = t; _pausedAt = t.IsLive ? 0 : Math.Max(0, pos); _paused = true; Signal = null; }
+            if (!pending) _wantPlay = false;
         }
         finally { _gate.Release(); }
+        if (pending) { Changed?.Invoke(); return; }
         bool stillThere = Devices.IsActive(id);
         if (t != null && wasPlaying && stillThere && AllowRecovery())
         {
             Log.Info($"Output stopped but {name} is still there: reopening at {pos:0.00}s");
-            await LoadAsync(t, t.IsLive ? 0 : pos, true);
+            await LoadAsync(t, t.IsLive ? 0 : pos, true, version);
             return;
         }
         if (t != null && wasPlaying)
@@ -233,7 +247,7 @@ public sealed class AudioEngine : IAudioEngine
     (OutputPlan, SourcePlan) BuildPlan(Track t, bool forceShared)
     {
         _liveDesired = t.IsLive; // live YouTube audio stays at 48 kHz, no upsampling
-        var sp = new SourcePlan { SourceRate = t.SampleRate };
+        var sp = new SourcePlan { SourceRate = DecodedRate(t) };
         if (t.IsDsd)
         {
             try { sp.Dsd = DsdInfo.Read(t.Path); } catch (Exception ex) { Log.Error("DSD header", ex); }
@@ -272,14 +286,21 @@ public sealed class AudioEngine : IAudioEngine
         // exclusive
         if (sp.Dsd != null && _s.DsdFor("exclusive") == "dop" && !sp.Dsd.Compressed && sp.Dsd.Channels == 2)
         {
-            int dopRate = DopSource.DopRate(sp.Dsd);
-            var f = _caps.BestFormat(dopRate, needInteger24: true);
-            if (f != null)
+            // 「DAC 最高 DSD 取樣倍率」: some drivers take DSD rates their DAC can't play without an error, so above it: PCM
+            int limit = _s.DsdLimit();
+            if (limit > 0 && sp.Dsd.Multiple > limit)
+                sp.Note = $"DSD{sp.Dsd.Multiple} 超過設定的 DAC 最高 DSD 取樣倍率（DSD{limit}），改為轉 PCM 播放。";
+            else
             {
-                sp.Dop = true;
-                return (new OutputPlan("exclusive", _deviceId, null, dopRate, 2, f.Value, true, bufferMs), sp);
+                int dopRate = DopSource.DopRate(sp.Dsd);
+                var f = _caps.BestFormat(dopRate, needInteger24: true);
+                if (f != null)
+                {
+                    sp.Dop = true;
+                    return (new OutputPlan("exclusive", _deviceId, null, dopRate, 2, f.Value, true, bufferMs), sp);
+                }
+                sp.Note = $"DAC 目前沒有回報支援 {dopRate / 1000.0:0.#} kHz 24-bit，無法以 DoP 輸出，改為轉 PCM 播放。";
             }
-            sp.Note = $"DAC 目前沒有回報支援 {dopRate / 1000.0:0.#} kHz 24-bit，無法以 DoP 輸出，改為轉 PCM 播放。";
         }
         var supported = _caps.Rates.ToList();
         int source = sp.Dsd != null ? _s.DsdPcmRate : (sp.SourceRate > 0 ? sp.SourceRate : 44100);
@@ -342,6 +363,22 @@ public sealed class AudioEngine : IAudioEngine
             return int.TryParse(s.Trim().Split('\n')[0].Trim(), out int r) ? r : 0;
         }
         catch { return 0; }
+    }
+
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> OggRates = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The rate FFmpeg decodes the track at. Opus always decodes at 48 kHz, but the library may hold the rate the file was
+    /// made from (TagLib reads Opus' input rate, e.g. 44.1 kHz): played at that rate without resampling it ran about 8 %
+    /// slow. An .ogg may hold Opus too: asked once per file (Vorbis keeps its own rate).
+    /// </summary>
+    static int DecodedRate(Track t)
+    {
+        if (t.IsLive || t.IsDsd) return t.SampleRate;
+        if (t.Codec == "OPUS") return 48000;
+        if (t.Codec == "OGG" && t.SampleRate != 48000 && t.Path != null && !t.Path.Contains("://"))
+            return OggRates.GetOrAdd(t.Path, p => ProbeRate(p) is > 0 and var r ? r : t.SampleRate);
+        return t.SampleRate;
     }
 
     readonly Dictionary<string, List<int>> _asioRates = new();
@@ -421,41 +458,69 @@ public sealed class AudioEngine : IAudioEngine
 
     // ───────────────────────────── transport ─────────────────────────────
 
-    public async Task LoadAsync(Track t, double seek, bool play)
+    public Task LoadAsync(Track t, double seek, bool play) => LoadAsync(t, seek, play, -1);
+
+    /// <param name="expect">≥ 0: an automatic reload (device change, new output settings) of what was loaded as request
+    /// <paramref name="expect"/>; skipped when the listener asked for something newer meanwhile (that request opens the device).</param>
+    async Task LoadAsync(Track t, double seek, bool play, int expect)
     {
-        int version = Interlocked.Increment(ref _loadVersion);
-        LastFailureWasDevice = false;
-        Loading?.Invoke(t);
-        if (play && !t.IsLive && ReleaseOthers != null)
-        {
-            try { await Task.WhenAny(ReleaseOthers(), Task.Delay(1500)); } catch (Exception ex) { Log.Error("ReleaseOthers", ex); }
-        }
-        await _gate.WaitAsync();
+        int version;
+        if (expect < 0) version = Interlocked.Increment(ref _loadVersion);
+        else if (Interlocked.CompareExchange(ref _loadVersion, expect + 1, expect) == expect) version = expect + 1;
+        else { Changed?.Invoke(); return; }
+        _wantPlay = play;
+        Interlocked.Increment(ref _loading);
+        Changed?.Invoke();   // the bar shows at once whether this will play (PlayIntended)
         try
         {
-            if (version != Volatile.Read(ref _loadVersion)) return; // superseded by a newer request
-            _activeVersion = version;
-            await Task.Run(() => LoadCore(t, seek, play));
+            LastFailureWasDevice = false;
+            Loading?.Invoke(t);
+            if (play && !t.IsLive && ReleaseOthers != null)
+            {
+                try { await Task.WhenAny(ReleaseOthers(), Task.Delay(1500)); } catch (Exception ex) { Log.Error("ReleaseOthers", ex); }
+            }
+            await _gate.WaitAsync();
+            try
+            {
+                if (version != Volatile.Read(ref _loadVersion)) return; // superseded by a newer request
+                _activeVersion = version;
+                await Task.Run(() =>
+                {
+                    // Pause / Play pressed while this waited: the listener's latest choice wins (Player.Toggle during a load)
+                    bool p = _wantPlay;
+                    LoadCore(t, seek, p);
+                    if (!p && _wantPlay && !Superseded) LoadCore(t, seek, true);
+                });
+            }
+            catch (OperationCanceledException)
+            {
+                Log.Info("Load superseded while opening the output");
+                TearDown();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Load " + (t.IsLive ? "YouTube" : t.Path), ex);
+                LastFailureWasDevice = IsDeviceError(ex) || ex.Message.Contains("無法開啟") || ex.Message.Contains("獨佔模式");
+                TearDown();
+                // a device that failed (removed meanwhile, invalidated…) is opened afresh next time
+                if (LastFailureWasDevice) ReleaseDevice();
+                Track = t;
+                Signal = null;
+                _wantPlay = false;
+                // keep the place, so Play tries again from there
+                if (!t.IsLive) { _pausedAt = Math.Max(0, seek); _paused = true; }
+                Failed?.Invoke(ex.Message);
+            }
+            finally { _gate.Release(); }
         }
-        catch (OperationCanceledException)
+        finally
         {
-            Log.Info("Load superseded while opening the output");
-            TearDown();
+            // Play pressed after the load had already chosen to stay paused: play now
+            bool resume = Interlocked.Decrement(ref _loading) == 0 && _wantPlay && _paused && Track != null
+                          && version == Volatile.Read(ref _loadVersion);
+            Changed?.Invoke();
+            if (resume) Resume();
         }
-        catch (Exception ex)
-        {
-            Log.Error("Load " + (t.IsLive ? "YouTube" : t.Path), ex);
-            LastFailureWasDevice = IsDeviceError(ex) || ex.Message.Contains("無法開啟") || ex.Message.Contains("獨佔模式");
-            TearDown();
-            // a device that failed (removed meanwhile, invalidated…) is opened afresh next time
-            if (LastFailureWasDevice) ReleaseDevice();
-            Track = t;
-            Signal = null;
-            // keep the place, so Play tries again from there
-            if (!t.IsLive) { _pausedAt = Math.Max(0, seek); _paused = true; }
-            Failed?.Invoke(ex.Message);
-        }
-        finally { _gate.Release(); Changed?.Invoke(); }
     }
 
     /// <summary>Set while a newer request (or Stop) has replaced the one being opened.</summary>
@@ -553,10 +618,16 @@ public sealed class AudioEngine : IAudioEngine
                 OpenOutput(plan);
                 plan = _plan; // ASIO may select a different output sample format.
             }
-            Track = t;
-            _lastAudible = null;
-            _preloadTriedFor = null;
-            var dead = _chain.SetSource(src, fromSeek: true);
+            List<PcmSource> dead;
+            // with the monitor's follow (Monitor): in between, it could take the old song's gapless segment for a track
+            // change and set Track back to it while the new song plays
+            lock (_followLock)
+            {
+                Track = t;
+                _lastAudible = null;
+                _preloadTriedFor = null;
+                dead = _chain.SetSource(src, fromSeek: true);
+            }
             foreach (var d in dead) d.Dispose();
             src = null;
             ApplyVolume();
@@ -565,9 +636,23 @@ public sealed class AudioEngine : IAudioEngine
             if (OnFallbackDevice && Signal != null && plan.Mode != "asio")
                 Signal.Note = "找不到選定的輸出裝置，暫時改用系統預設輸出；裝置接回後會自動切回。" + (Signal.Note == null ? "" : " " + Signal.Note);
             _wasapiStopped = false;
+            _clockFrames = -1; _clockStillTicks = 0; _clockStallHandled = false;
+            if (!_wantPlay)
+            {
+                // Pause pressed while it loaded: it is ready, paused at the start, and Play starts it from there
+                _pausedAt = seek;
+                _paused = true;
+                if (_out is not AsioOut)
+                {
+                    try { _out.Stop(); } catch (Exception ex) { Log.Error("Pause after load", ex); }
+                    _wasapiFrameBase = _chain.FramesOut;
+                    _wasapiStopped = true;
+                }
+                else if (_out.PlaybackState == PlaybackState.Playing) { try { _out.Pause(); } catch (Exception ex) { Log.Error("Pause after load", ex); } }
+                return;
+            }
             _pausedAt = null;
             _paused = false;
-            _clockFrames = -1; _clockMovedAt = DateTime.UtcNow; _clockStallHandled = false;
             _out.Play();
             WakeMonitor();
         }
@@ -681,7 +766,7 @@ public sealed class AudioEngine : IAudioEngine
         }
         w.PlaybackStopped += OnStopped;
         _out = w; _chain = c; _plan = plan;
-        if (plan.Dop) EnterDopVolume(); else LeaveDopVolume();
+        if (!plan.Dop) LeaveDopVolume();   // (DoP's hardware volume is set by ApplyVolume once the source is attached)
     }
 
     /// <summary>Other processes that have audio sessions on the device (excluding MIKU and system sounds).</summary>
@@ -690,31 +775,18 @@ public sealed class AudioEngine : IAudioEngine
         external = false;
         var names = new List<string>();
         var active = new List<string>();
-        try
+        foreach (var (n, _, playing) in Devices.OtherSessions(device, "Holders"))
         {
-            var mgr = device.AudioSessionManager;
-            mgr.RefreshSessions();
-            var s = mgr.Sessions;
-            int self = Environment.ProcessId;
-            for (int i = 0; i < s.Count; i++)
-            {
-                var c = s[i];
-                if (c.State == NAudio.CoreAudioApi.Interfaces.AudioSessionState.AudioSessionStateExpired) continue;
-                uint pid = c.GetProcessID;
-                if (pid == 0 || pid == self) continue;
-                string name;
-                try { name = Process.GetProcessById((int)pid).ProcessName; } catch { continue; }
-                string lower = name.ToLowerInvariant();
-                if (lower.StartsWith("msedgewebview2")) { names.Add("YouTube 頁面"); continue; }
-                if (lower.Contains("raat") || lower.Contains("roon")) name = "Roon（" + name + "）";
-                // An *inactive* session (e.g. an idle RAATServer) is only registered on the device, it doesn't hold it.
-                // Counting it as a holder cut the wait to 400 ms, so MIKU gave up before its own previous stream
-                // (YouTube ↔ album switch, 48 ↔ 44.1 kHz) was released and the load failed.
-                if (c.State == NAudio.CoreAudioApi.Interfaces.AudioSessionState.AudioSessionStateActive) { external = true; active.Add(name); }
-                names.Add(name);
-            }
+            if (n == null) continue;
+            string name = n, lower = n.ToLowerInvariant();
+            if (lower.StartsWith("msedgewebview2")) { names.Add("YouTube 頁面"); continue; }
+            if (lower.Contains("raat") || lower.Contains("roon")) name = "Roon（" + name + "）";
+            // An *inactive* session (e.g. an idle RAATServer) is only registered on the device, it doesn't hold it.
+            // Counting it as a holder cut the wait to 400 ms, so MIKU gave up before its own previous stream
+            // (YouTube ↔ album switch, 48 ↔ 44.1 kHz) was released and the load failed.
+            if (playing) { external = true; active.Add(name); }
+            names.Add(name);
         }
-        catch (Exception ex) { Log.Error("Holders", ex); }
         return string.Join("、", (active.Count > 0 ? active : names).Distinct());
     }
 
@@ -722,26 +794,13 @@ public sealed class AudioEngine : IAudioEngine
     static bool OthersOnDevice(MMDevice device, out string names)
     {
         var list = new List<string>();
-        try
+        foreach (var (n, _, _) in Devices.OtherSessions(device, "OthersOnDevice"))
         {
-            var mgr = device.AudioSessionManager;
-            mgr.RefreshSessions();
-            var s = mgr.Sessions;
-            int self = Environment.ProcessId;
-            for (int i = 0; i < s.Count; i++)
-            {
-                var c = s[i];
-                if (c.State == NAudio.CoreAudioApi.Interfaces.AudioSessionState.AudioSessionStateExpired) continue;
-                uint pid = c.GetProcessID;
-                if (pid == 0 || pid == self) continue;
-                string name;
-                try { name = Process.GetProcessById((int)pid).ProcessName; } catch { continue; }
-                string lower = name.ToLowerInvariant();
-                if (lower.StartsWith("msedgewebview2")) continue;
-                list.Add(lower.Contains("raat") || lower.Contains("roon") ? "Roon" : name);
-            }
+            if (n == null) continue;
+            string lower = n.ToLowerInvariant();
+            if (lower.StartsWith("msedgewebview2")) continue;
+            list.Add(lower.Contains("raat") || lower.Contains("roon") ? "Roon" : n);
         }
-        catch (Exception ex) { Log.Error("OthersOnDevice", ex); }
         names = string.Join("、", list.Distinct());
         return list.Count > 0;
     }
@@ -850,16 +909,13 @@ public sealed class AudioEngine : IAudioEngine
     /// <summary>Pause the stream while keeping the initialized output (and the exclusive-mode DAC) open.</summary>
     public void Pause()
     {
+        _wantPlay = false;   // a load running now ends paused (LoadCore)
         var o = _out;
-        if (o == null || _paused) return;
+        if (o == null || _paused) { if (IsLoading) Changed?.Invoke(); return; }
         var c = _chain;
-        if (c != null)
-        {
-            // The DAC may have crossed a gapless boundary since the last 40 ms monitor tick.
-            // Resume must reload the track that was actually audible when Pause was pressed.
-            var (aud, _) = c.SegmentAt(HeardFrames(c));
-            FollowAudibleTrack(aud);
-        }
+        // The DAC may have crossed a gapless boundary since the last 40 ms monitor tick.
+        // Resume must reload the track that was actually audible when Pause was pressed.
+        var started = c != null ? FollowHeard(c) : null;
         _pausedAt = Position;
         _paused = true;
         try
@@ -876,11 +932,15 @@ public sealed class AudioEngine : IAudioEngine
             }
         }
         catch (Exception ex) { Log.Error("Pause", ex); Failed?.Invoke(ex.Message); }
+        if (started != null) TrackStarted?.Invoke(started);
         Changed?.Invoke();
     }
 
     public void Resume()
     {
+        _wantPlay = true;
+        // a load running (another track, a reopened device): it ends playing, and at its own place, not this track's
+        if (IsLoading) { Changed?.Invoke(); return; }
         var t = Track;
         if (_out == null || _wasapiStopped)
         {
@@ -895,16 +955,32 @@ public sealed class AudioEngine : IAudioEngine
         Changed?.Invoke();
     }
 
+    static double ClampPos(double pos, Track t) => Math.Clamp(pos, 0, Math.Max(0, t.Duration - 0.5));
+
     public async Task SeekAsync(double pos)
     {
-        var t = Track;
-        if (t == null || t.IsLive) return;
-        if (_paused) _pausedAt = Math.Clamp(pos, 0, Math.Max(0, t.Duration - 0.5));
-        if (!IsLoaded) { await LoadAsync(t, pos, false); return; }
+        int version = Volatile.Read(ref _loadVersion);
+        var shown = Track;
+        if (shown == null || shown.IsLive) return;
+        if (_paused && !IsLoading) _pausedAt = ClampPos(pos, shown);   // the bar shows it at once
         await _gate.WaitAsync();
         try
         {
-            _activeVersion = Volatile.Read(ref _loadVersion);
+            // another track chosen (or Stop) after this seek: the seek was for what that replaced
+            if (version != Volatile.Read(ref _loadVersion)) return;
+            // read only now: a load that was running when the seek came has replaced the track, and the seek is for that one
+            var t = Track;
+            if (t == null || t.IsLive) return;
+            if (!IsLoaded || _wasapiStopped)
+            {
+                // nothing open, or paused (WASAPI stopped): only the place is kept, Play opens the source there. Decoding
+                // and prefilling now would be thrown away by Resume, which rebuilds the source anyway.
+                _pausedAt = ClampPos(pos, t);
+                _paused = true;
+                return;
+            }
+            if (_paused) _pausedAt = ClampPos(pos, t);
+            _activeVersion = version;
             await Task.Run(() =>
             {
                 var (plan, sp) = BuildPlan(t);
@@ -921,8 +997,9 @@ public sealed class AudioEngine : IAudioEngine
 
     public void Stop()
     {
+        _wantPlay = false;
         // A load still waiting for a busy DAC gives up at its next retry.
-        Interlocked.Increment(ref _loadVersion);
+        int version = Interlocked.Increment(ref _loadVersion);
         if (!_gate.Wait(3000))
         {
             // Stop is called on the UI thread: don't freeze the window behind a device that is slow to open or close.
@@ -931,7 +1008,7 @@ public sealed class AudioEngine : IAudioEngine
             Task.Run(async () =>
             {
                 await _gate.WaitAsync();
-                try { TearDown(); Track = null; Signal = null; _pausedAt = null; }
+                try { _activeVersion = version; TearDown(); Track = null; Signal = null; _pausedAt = null; }
                 catch (Exception ex) { Log.Error("Stop", ex); }
                 finally { _gate.Release(); }
                 Changed?.Invoke();
@@ -939,7 +1016,7 @@ public sealed class AudioEngine : IAudioEngine
             Changed?.Invoke();
             return;
         }
-        try { TearDown(); Track = null; Signal = null; _pausedAt = null; }
+        try { _activeVersion = version; TearDown(); Track = null; Signal = null; _pausedAt = null; }
         finally { _gate.Release(); }
         Changed?.Invoke();
     }
@@ -949,26 +1026,29 @@ public sealed class AudioEngine : IAudioEngine
     {
         // Read what is playing only once the gate is ours: a load still running (new track, device being opened)
         // would otherwise be undone, and the position would lag behind what the old device kept playing.
-        Track t; double pos; bool play;
+        Track t, started = null; double pos; bool play, pending; int version;
         await _gate.WaitAsync();
         try
         {
             var c = _chain;
-            if (c != null && !_paused)
-            {
-                // past a gapless boundary the monitor may not have caught up yet: reopen the track that is audible
-                var (aud, _) = c.SegmentAt(HeardFrames(c));
-                FollowAudibleTrack(aud);
-            }
+            // past a gapless boundary the monitor may not have caught up yet: reopen the track that is audible
+            if (c != null && !_paused) started = FollowHeard(c);
             t = Track; pos = SafePosition(); play = IsPlaying;
+            // another track chosen (or Stop) and waiting for the gate: it opens the device with the new settings, and
+            // reloading the old track here would cancel it (the old song came back)
+            version = Volatile.Read(ref _loadVersion);
+            pending = _activeVersion != version;
             TearDown(); ReleaseDevice();
         }
         finally { _gate.Release(); }
-        if (t != null) await LoadAsync(t, t.IsLive ? 0 : pos, play);
+        if (started != null) TrackStarted?.Invoke(started);
+        if (t != null && !pending) await LoadAsync(t, t.IsLive ? 0 : pos, play, version);
+        else Changed?.Invoke();
     }
 
     public void InvalidateNext()
     {
+        Interlocked.Increment(ref _nextGen);   // a pre-load still decoding is dropped (Preload)
         _preloadTriedFor = null;
         _chain?.ClearNext();
     }
@@ -1024,8 +1104,6 @@ public sealed class AudioEngine : IAudioEngine
             }
         }
     }
-
-    void EnterDopVolume() { /* applied by ApplyVolume after the source is attached */ }
 
     void LeaveDopVolume()
     {
@@ -1127,12 +1205,34 @@ public sealed class AudioEngine : IAudioEngine
     }
 
     bool _endedRaised;
-    void FollowAudibleTrack(Segment aud)
+
+    /// <summary>
+    /// A new segment is heard (under _followLock): a gapless track change makes it the current track. The same track
+    /// again (repeat one) is announced too, so each loop counts as a play. Returns the track to announce with
+    /// TrackStarted once the lock is released, or null.
+    /// </summary>
+    Track FollowAudible(Segment aud)
     {
-        if (aud?.Track == null || aud.FromSeek || ReferenceEquals(aud.Track, Track)) return;
+        if (aud?.Track == null || ReferenceEquals(aud, _lastAudible)) return null;
+        _lastAudible = aud;
+        _endedRaised = false;   // a track is heard again: the end of the queue is announced when it comes
+        if (aud.FromSeek) return null;
+        bool again = ReferenceEquals(aud.Track, Track);
         Track = aud.Track;
-        if (Signal != null) Signal = BuildSignal(aud.Track, null, _plan);
-        TrackStarted?.Invoke(aud.Track);
+        if (!again && Signal != null) Signal = BuildSignal(aud.Track, null, _plan);
+        return aud.Track;
+    }
+
+    /// <summary>Follows what the DAC plays now (Pause, Reconfigure): the monitor may not have caught up with a gapless change.</summary>
+    Track FollowHeard(PlaybackChain c)
+    {
+        lock (_followLock)
+        {
+            if (!ReferenceEquals(c, _chain)) return null;
+            long h = HeardFrames(c);
+            // a load or seek written but not heard yet: what plays until then is the sound it replaces (AU-39)
+            return c.ReplacedAfter(h) ? null : FollowAudible(c.SegmentAt(h).audible);
+        }
     }
 
     void Monitor()
@@ -1144,31 +1244,39 @@ public sealed class AudioEngine : IAudioEngine
             long played = PlayedFrames();
             WatchExclusiveClock(played);
             long heard = Math.Max(0, played - c.Dsp.Latency);   // (HeardFrames)
-            var (aud, _) = c.SegmentAt(heard);
-            // Skipping from a song that started gaplessly: the new one is written after what the device still holds, so
-            // for a moment the old song's segment is the one heard. Followed then (LoadCore cleared _lastAudible), it set
-            // Track back to the old song and moved the queue back to it: the bar kept the old title while the new song played.
-            if (c.ReplacedAfter(heard)) aud = null;
-            if (aud != null && !ReferenceEquals(aud, _lastAudible))
+            Track started = null;
+            bool ended = false;
+            // with LoadCore's track change: in between its Track and its new segment, the old song's gapless segment
+            // was taken for a track change and Track went back to the old song
+            lock (_followLock)
             {
-                _lastAudible = aud;
-                if (aud.Track == null)
+                if (!ReferenceEquals(c, _chain)) return;
+                var (aud, _) = c.SegmentAt(heard);
+                // Skipping from a song that started gaplessly: the new one is written after what the device still holds, so
+                // for a moment the old song's segment is the one heard. Followed then (LoadCore cleared _lastAudible), it set
+                // Track back to the old song and moved the queue back to it: the bar kept the old title while the new song played.
+                if (c.ReplacedAfter(heard)) aud = null;
+                if (aud != null && !ReferenceEquals(aud, _lastAudible))
                 {
-                    if (!_endedRaised) { _endedRaised = true; Ended?.Invoke(); }
-                }
-                else
-                {
-                    _endedRaised = false;
-                    FollowAudibleTrack(aud);
+                    if (aud.Track == null)
+                    {
+                        _lastAudible = aud;
+                        if (!_endedRaised) { _endedRaised = true; ended = true; }
+                    }
+                    else started = FollowAudible(aud);
                 }
             }
+            if (ended) Ended?.Invoke();
+            // a load that came meanwhile has set its own track: the change it replaced is not announced
+            if (started != null && ReferenceEquals(Track, started)) TrackStarted?.Invoke(started);
             // gapless pre-loading once the current decoder has finished reading its file
             var cur = c.Current;
             if (_s.Gapless && !_sharedFallback && cur != null && cur.ProducerFinished && c.Next == null && !ReferenceEquals(_preloadTriedFor, cur))
             {
                 _preloadTriedFor = cur;
+                int gen = Volatile.Read(ref _nextGen);   // before asking: a queue change after this drops the pre-load
                 var next = PeekNext?.Invoke();
-                if (next != null) Task.Run(() => Preload(c, cur, next));
+                if (next != null) Task.Run(() => Preload(c, cur, next, gen));
             }
         }
         catch (Exception ex) { Log.Error("Monitor", ex); }
@@ -1204,9 +1312,10 @@ public sealed class AudioEngine : IAudioEngine
     void WatchExclusiveClock(long played)
     {
         if (_clockStallHandled || _plan?.Mode != "exclusive" || _wasapiStopped || _out is not WasapiOut) return;
-        var now = DateTime.UtcNow;
-        if (played != _clockFrames) { _clockFrames = played; _clockMovedAt = now; return; }
-        if (now - _clockMovedAt < TimeSpan.FromSeconds(2.5)) return;
+        if (played != _clockFrames) { _clockFrames = played; _clockStillTicks = 0; return; }
+        // counted in monitor ticks: wall time also runs while the PC sleeps, and a wake then looked like a stalled clock
+        // (exclusive mode was given up on that DAC for the rest of the session)
+        if (++_clockStillTicks < ClockStallTicks) return;
         _clockStallHandled = true;
         string id = _deviceId;
         if (id == null || !Devices.IsActive(id)) return;   // unplugged: the device-change path handles it
@@ -1215,7 +1324,7 @@ public sealed class AudioEngine : IAudioEngine
         Task.Run(() => ReconfigureAsync()).ContinueWith(t => { if (t.IsFaulted) Log.Error("Shared fallback", t.Exception); });
     }
 
-    void Preload(PlaybackChain c, PcmSource cur, Track next)
+    void Preload(PlaybackChain c, PcmSource cur, Track next, int gen)
     {
         try
         {
@@ -1225,8 +1334,8 @@ public sealed class AudioEngine : IAudioEngine
             if (plan != _plan || !ReferenceEquals(c, _chain)) return;
             var src = CreateSource(next, 0, sp, plan);
             src.WaitPrefill(0.5, 3000);
-            if (ReferenceEquals(c.Current, cur) && ReferenceEquals(c, _chain)) c.SetNext(src);
-            else src.Dispose();
+            // the queue changed, gapless was turned off… (InvalidateNext) while it decoded: not the next one any more
+            if (!c.SetNextIf(src, cur, () => ReferenceEquals(c, _chain) && Volatile.Read(ref _nextGen) == gen)) src.Dispose();
         }
         catch (Exception ex) { Log.Error("Preload", ex); }
     }
@@ -1238,14 +1347,14 @@ public sealed class AudioEngine : IAudioEngine
         if (plan == null) return null;
         var dsd = sp?.Dsd;
         bool isDsd = t.IsDsd;
-        int srcRate = isDsd ? (dsd?.Rate ?? t.SampleRate) : t.SampleRate;
+        int srcRate = isDsd ? (dsd?.Rate ?? t.SampleRate) : DecodedRate(t);
         var info = new SignalInfo
         {
             Codec = t.Codec,
             SourceRate = srcRate,
             SourceBits = isDsd ? 1 : t.Bits,
             Dsd = isDsd,
-            DsdLabel = isDsd && srcRate > 0 ? "DSD" + (srcRate / 44100) : null,
+            DsdLabel = isDsd && srcRate > 0 ? "DSD" + DsdInfo.MultipleOf(srcRate) : null,
             Lossy = t.IsLossy,
             Dop = plan.Dop,
             Resampled = isDsd ? !plan.Dop : plan.Rate != (t.IsLive ? LiveBus.Rate : srcRate),

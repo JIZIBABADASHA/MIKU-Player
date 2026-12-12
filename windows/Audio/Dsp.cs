@@ -301,10 +301,8 @@ public sealed class DspProcessor : IDisposable
         lock (_cfgLock) { _cfg = cfg; Interlocked.Exchange(ref _pending, Build(cfg)); }
     }
     public void SetGain(double linear) => Volatile.Write(ref _target, Math.Max(0, linear));
-    public bool IsActive => _graph.Active || (_stage?.Active ?? false);
     /// <summary>The extension stage's delay in frames (the playback clock subtracts it).</summary>
     public int Latency => _stage?.Latency ?? 0;
-    public bool HasStage => _stage != null;
     /// <summary>A seek or a new track: the stage forgets the history (on the audio thread, at the next buffer).</summary>
     public void ResetStage() { if (_stage != null) _resetStage = true; }
 

@@ -296,3 +296,22 @@ upd-drop-M        | mac/app/main/updater.js           | this\.dropUsedInstallers
 inst-manifest-W   | windows/installer.iss             | if CurStep = ssInstall then DropOldFiles\(\);
 pkg-upgrade-M     | mac/build/make_pkg.py             | <bundle id="{BUNDLE_ID}"/>
 inst-backups-W    | windows/installer.iss             | Name: "\{app\}\\wwwroot-backup\*"
+opus-rate-W        | windows/Audio/Engine.cs           | if \(t\.Codec == "OPUS"\) return 48000;
+opus-scan-W        | windows/Library/Library.cs        | c is TagLib\.Ogg\.Codecs\.Opus\)\) t\.SampleRate = 48000;
+seek-track-W       | windows/Audio/Engine.cs           | version != Volatile\.Read\(ref _loadVersion\)\) return;\s*// read only now[^\n]*\n\s*var t = Track;
+seek-paused-W      | windows/Audio/Engine.cs           | if \(!IsLoaded \|\| _wasapiStopped\)
+prev-restart-W     | windows/Player.cs                 | Engine\.Track\.Id == Current\?\.Id\) return Engine\.SeekAsync\(0\)
+pause-replaced-W   | windows/Audio/Engine.cs           | return c\.ReplacedAfter\(h\) \? null : FollowAudible
+follow-lock-W      | windows/Audio/Engine.cs           | lock \(_followLock\)\s*\{\s*Track = t;
+reload-pending-W   | windows/Audio/Engine.cs           | if \(t != null && !pending\) await LoadAsync\(t, t\.IsLive \? 0 : pos, play, version\);
+preload-gen-W      | windows/Audio/Engine.cs           | Volatile\.Read\(ref _nextGen\) == gen
+gapless-off-W      | windows/Host/MainForm.cs          | nameof\(Settings\.Gapless\) && !_s\.Gapless\) _engine\.InvalidateNext\(\)
+play-intended-W    | windows/Player.cs                 | Load\(Current, 0, Engine\.PlayIntended \|\| Engine\.Track == null\)
+toggle-load-W      | windows/Player.cs                 | if \(Engine\.IsLoaded \|\| Engine\.IsLoading\)
+pause-in-load-W    | windows/Audio/Engine.cs           | if \(!_wantPlay\)\s*\{\s*// Pause pressed while it loaded
+dop-marker-W       | windows/Audio/Chain.cs            | if \(Dop\) StampDop\(work, frames\);
+clock-ticks-W      | windows/Audio/Engine.cs           | \+\+_clockStillTicks < ClockStallTicks
+cd-chosen-W        | windows/Player.cs                 | Prepare\(t\); \}\s*catch[^\n]*\n\s*if \(Current != t\) return;
+max-dsd-W          | windows/Audio/Engine.cs           | sp\.Dsd\.Multiple > limit
+repeat-one-W       | windows/Audio/Engine.cs           | bool again = ReferenceEquals\(aud\.Track, Track\);
+bar-intent-W       | windows/Host/MainForm.cs          | bool playing = _engine\.PlayIntended \|\| sw\?\.Playing == true;

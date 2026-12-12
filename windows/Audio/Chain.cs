@@ -63,7 +63,6 @@ public sealed class PlaybackChain : IWaveProvider
     uint _rng = 0x9E3779B9;
     public long QuantizationClips;
     public long Underruns;
-    public volatile bool Ended;
     /// <summary>The sound being mixed in, if any (set by the host's overlay.play; it outlives a chain that is rebuilt).</summary>
     public static volatile OverlaySound Overlay;
 
@@ -90,7 +89,6 @@ public sealed class PlaybackChain : IWaveProvider
             if (_current != null) dead.Add(_current);
             if (_next != null) dead.Add(_next);
             _current = src; _next = null;
-            Ended = false;
             Dsp.ResetStage();   // a seek or another track: an extension stage's history is not this sound's
             // an end marker not heard yet belongs to what is replaced: left in, it would still raise Ended (a seek
             // or a load while an extension stage's tail plays out after the last track)
@@ -109,6 +107,22 @@ public sealed class PlaybackChain : IWaveProvider
     }
 
     public void ClearNext() => SetNext(null);
+
+    /// <summary>
+    /// A gapless pre-load becomes the next source only while <paramref name="current"/> still plays and
+    /// <paramref name="valid"/> holds (checked under the chain's lock, so a ClearNext can't slip in between).
+    /// </summary>
+    public bool SetNextIf(PcmSource src, PcmSource current, Func<bool> valid)
+    {
+        PcmSource old;
+        lock (_lock)
+        {
+            if (!ReferenceEquals(_current, current) || !valid()) return false;
+            old = _next; _next = src;
+        }
+        old?.Dispose();
+        return true;
+    }
 
     void Trim()
     {
@@ -169,7 +183,6 @@ public sealed class PlaybackChain : IWaveProvider
                     }
                     _current = null;
                     _segments.Add(new Segment { StartFrame = _framesOut + filled, Track = null });
-                    Ended = true;
                     break;
                 }
                 if (got == 0) { Underruns++; break; }
@@ -182,6 +195,7 @@ public sealed class PlaybackChain : IWaveProvider
             else Array.Clear(work, filled * 2, (frames - filled) * 2);
         }
         Dsp.Process(work, frames);
+        if (Dop) StampDop(work, frames);
         // the app's own sound on top (never into DSD: a DoP stream's words must stay as they are)
         var overlay = Overlay;
         bool mixed = overlay != null && !Dop && !overlay.Done;
@@ -195,14 +209,28 @@ public sealed class PlaybackChain : IWaveProvider
         return frames * WaveFormat.BlockAlign;
     }
 
-    bool _silenceToggle;
-    void FillDopSilence(double[] work, int from, int to)
+    /// <summary>DSD silence (0x69 pattern); its DoP markers are set by StampDop.</summary>
+    static void FillDopSilence(double[] work, int from, int to)
     {
-        for (int f = from; f < to; f++)
+        double v = DopSource.ToDouble(0x05, 0x69, 0x69);
+        for (int f = from; f < to; f++) { work[2 * f] = v; work[2 * f + 1] = v; }
+    }
+
+    bool _dopFa;   // the marker of the next DoP frame: 0x05, 0xFA, 0x05 … across the whole stream
+    /// <summary>
+    /// DoP: one marker sequence for the whole stream. Each source and the silence started their own at 0x05, so at a
+    /// seek, a gapless join after an odd number of frames or an underrun the same marker came twice, and the DAC took
+    /// those frames for PCM (a click, or a burst of noise) until the pattern was back. The 16 DSD bits stay as they are.
+    /// </summary>
+    void StampDop(double[] work, int frames)
+    {
+        for (int f = 0; f < frames; f++)
         {
-            double v = DopSource.ToDouble(_silenceToggle ? 0xFA : 0x05, 0x69, 0x69);
-            _silenceToggle = !_silenceToggle;
-            work[2 * f] = v; work[2 * f + 1] = v;
+            int marker = _dopFa ? 0xFA : 0x05;
+            _dopFa = !_dopFa;
+            int l = (int)Math.Round(work[2 * f] * 8388608.0) & 0xFFFF, r = (int)Math.Round(work[2 * f + 1] * 8388608.0) & 0xFFFF;
+            work[2 * f] = DopSource.ToDouble(marker, l >> 8, l & 0xFF);
+            work[2 * f + 1] = DopSource.ToDouble(marker, r >> 8, r & 0xFF);
         }
     }
 

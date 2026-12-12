@@ -2440,7 +2440,7 @@ public sealed class MainForm : Form
         var resampling = _engine.ResamplingMeter();
         var sw = _switching;
         var current = _engine.Track ?? sw?.Track;
-        bool playing = _engine.IsPlaying || sw?.Playing == true;
+        bool playing = _engine.PlayIntended || sw?.Playing == true;   // a load that will play shows as playing (Player.Toggle pauses it)
         bool loaded = _engine.IsLoaded || sw != null;
         var signal = _engine.Signal ?? sw?.Signal;
         if (current?.IsLive == true)
@@ -2568,6 +2568,7 @@ public sealed class MainForm : Form
             if (pi.Name == nameof(Settings.WatchFolders)) _lib.Watch();   // start / stop watching the library folders
             if (pi.Name == nameof(Settings.AutoContinue) && _engine.IsPlaying) _player.EnsureAutoNext();
             if (pi.Name == nameof(Settings.YtOutputMode)) yt = true;
+            if (pi.Name == nameof(Settings.Gapless) && !_s.Gapless) _engine.InvalidateNext();   // a next already pre-loaded no longer joins gaplessly
             // 進階 DSP: De-Asspy is loaded (once) or left out of the chain, and the stream is made again with or without it
             if (pi.Name == nameof(Settings.AdvancedDsp))
             {

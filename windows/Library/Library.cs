@@ -849,6 +849,8 @@ public static class TagReader
                 {
                     t.Duration = props.Duration.TotalSeconds;
                     t.SampleRate = props.AudioSampleRate;
+                    // Opus is always decoded at 48 kHz; TagLib gives the rate the file was made from (often 44.1 kHz)
+                    if (ext == ".opus" || props.Codecs.Any(c => c is TagLib.Ogg.Codecs.Opus)) t.SampleRate = 48000;
                     t.Bits = props.BitsPerSample;
                     t.Channels = props.AudioChannels > 0 ? props.AudioChannels : 2;
                     t.Bitrate = props.AudioBitrate;
@@ -913,7 +915,7 @@ public static class TagReader
     static TagReader() { Encoding.RegisterProvider(CodePagesEncodingProvider.Instance); }
 
     /// <summary>Version of the reading rules; raise it when a change should reach tracks already in the library.</summary>
-    public const int Version = 2;   // 2: ReplayGain peaks
+    public const int Version = 3;   // 2: ReplayGain peaks; 3: Opus at 48 kHz
 
     /// <summary>
     /// Tracks read with older rules whose tags may read differently now: read them again on the next scan even though
@@ -922,10 +924,14 @@ public static class TagReader
     /// before it was decoded as UTF-8 (UTF-8 read as Big5 gives private-use characters, "未来古代楽団" → "?芣?支誨璆賢";
     /// real tags hardly ever have them). Not for a missing album: most WAVs without one simply have no tags.
     /// Version 2: tracks with a ReplayGain gain read before the peaks were (their peaks).
+    /// Version 3: Opus tracks (.opus, or Opus in .ogg) read with the rate the file was made from (now 48 kHz).
     /// </summary>
     public static bool NeedsReread(Track t)
     {
         if (t.ReadVer >= Version) return false;
+        // version 3: Opus (.opus, or inside .ogg) read with the rate it was made from instead of its 48 kHz
+        if (t.Codec is "OPUS" or "OGG" && t.SampleRate != 48000) return true;
+        if (t.ReadVer >= 2) return false;
         // version 2 reads the ReplayGain peaks: tracks with a gain but no peak yet
         if ((t.RgTrack != null && t.RgTrackPeak == null) || (t.RgAlbum != null && t.RgAlbumPeak == null)) return true;
         string all = $"{t.Title}{t.Artist}{t.AlbumArtist}{t.Album}{t.Genre}{t.Composer}";

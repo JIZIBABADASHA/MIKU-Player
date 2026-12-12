@@ -22,8 +22,6 @@ public abstract class PcmSource : IDisposable
     public int Rate { get; protected set; }
     public double Gain { get; set; } = 1.0;
     public string Error { get; protected set; }
-    public virtual string DecoderName => Track.IsLive ? "WebView 音訊" : Track.IsDsd ? "MIKU 既有 DoP 封裝" : "FFmpeg";
-    public virtual string ResamplerName => null;
     public virtual long OverloadSamples => 0;
     public virtual double ResamplerPeak => 0;
     public virtual bool ResamplingMeterAvailable => false;
@@ -162,7 +160,6 @@ public sealed class FfmpegSource : PcmSource
     readonly bool _resample;
     long _overloadSamples;
     double _resamplerPeak;
-    public override string ResamplerName => _resample ? "FFmpeg / SoX" : null;
     public override bool ResamplingMeterAvailable => _resample;
     public override long OverloadSamples => Interlocked.Read(ref _overloadSamples);
     public override double ResamplerPeak => Volatile.Read(ref _resamplerPeak);
@@ -258,7 +255,9 @@ public sealed class DsdInfo
     public long Id3Offset;    // -1 if none
     public long Id3Length;
     public double Duration => Rate > 0 ? DataBytesPerChannel * 8.0 / Rate : 0;
-    public int Multiple => Rate / 44100 / 64; // 1 = DSD64
+    /// <summary>64 = DSD64 (2.8224 MHz, or 3.072 MHz in the 48 kHz family), 128 = DSD128…</summary>
+    public int Multiple => MultipleOf(Rate);
+    public static int MultipleOf(int rate) => rate <= 0 ? 0 : rate % 48000 == 0 ? rate / 48000 : rate / 44100;
 
     public static DsdInfo Read(string path)
     {
