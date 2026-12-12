@@ -298,3 +298,5 @@ pkg-upgrade-M     | mac/build/make_pkg.py             | <bundle id="{BUNDLE_ID}"
 inst-backups-W    | windows/installer.iss             | Name: "\{app\}\\wwwroot-backup\*"
 dsp-bubbles-c      | windows/wwwroot/app.css            | animation: dsp-bubbles 6s linear infinite;\n\}\n@keyframes dsp-bubbles \{ from \{ background-position
 dsp-bubbles-M-c    | mac/app/wwwroot/app.css            | animation: dsp-bubbles 6s linear infinite;\n\}\n@keyframes dsp-bubbles \{ from \{ background-position
+gold-ly-above-c    | windows/wwwroot/themes/gold.css    | #lyrics \.ly-line\.ly-above:not\(\.on\):not\(:hover\) \{ opacity: \.42; \}
+gold-ly-above-M-c  | mac/app/wwwroot/themes/gold.css    | #lyrics \.ly-line\.ly-above:not\(\.on\):not\(:hover\) \{ opacity: \.42; \}
