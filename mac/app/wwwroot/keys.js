@@ -46,7 +46,6 @@ const Keys = {
     return taken;
   },
   reset() { this.save({}); },
-  isDefault() { return !Object.keys(this.overrides()).length; },
 
   /** "Ctrl+Shift+F" for a keydown, or null for a bare modifier press. */
   combo(e) {
@@ -89,6 +88,14 @@ const Keys = {
       Tab: this.IS_MAC ? '⇥' : 'Tab', PageUp: 'PgUp', PageDown: 'PgDn' };
     const parts = c === '+' ? ['+'] : c.replace(/\+\+$/, '+PLUS').split('+').map(p => p === 'PLUS' ? '+' : p);
     return parts.map((p, i) => i < parts.length - 1 ? (this.IS_MAC ? MAC : WIN)[p] || p : KEY[p] || p);
+  },
+  /** 設定 → 關於's line of the main shortcuts: `text` (the usual wording, translated) while `ids` keep their default keys, else each
+   *  action with the keys it has now (one changed in 快捷鍵 was still listed with its old keys). */
+  summary(text, ids) {
+    const act = id => this.ACTIONS.find(a => a[0] === id);
+    if (ids.every(id => this.get(id) === this.def(act(id)))) return text;
+    return ids.map(id => { const c = this.get(id); return c ? this.pretty(c).join(this.IS_MAC ? '' : '+') + ' ' + T(act(id)[1]) : null; })
+      .filter(Boolean).join(' · ');
   },
   chips(c) {
     const ps = this.pretty(c);

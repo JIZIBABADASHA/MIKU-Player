@@ -337,3 +337,20 @@ rpc-wait-start-M-h    | mac/app/main/main.js          | async function handleRpc
 art-stamp-W-h         | windows/Library/Artwork.cs    | await StampOf\(key, files\(\)\)
 art-stamp-M-h         | mac/app/main/artwork.js       | await this\.stampOf\(key, files\(\)\)
 yt-suspend-h          | windows/Host/MainForm.cs      | await core\.TrySuspendAsync\(\)
+# 12-12 ui-js: lyrics reset on a new song / no answer, theme race, favourites refresh, stale cover load, Esc in the picker
+ly-none-ui          | windows/wwwroot/nowplaying.js    | \.catch\(\(\) => \{ if \(mine\(\)\) \{ this\._lyReq = null; none\(\); \} \}\)
+ly-inflight-ui      | windows/wwwroot/nowplaying.js    | key === this\._lyFor && \(this\.ly \|\| this\._lyReq === key\)
+ly-cand-time-ui     | windows/wwwroot/nowplaying.js    | const fmt = s => s > 0 \? fmtTime\(s\) : '\?'
+theme-race-ui       | windows/wwwroot/themes.js        | this\.applying \|\| \[this\.cur, this\.mode\]
+theme-vt-ui         | windows/wwwroot/themes.js        | vt\.ready\.catch\(quiet\)
+favs-refresh-ui     | windows/wwwroot/core.js          | Views\.favsChanged\(was\)
+favs-refresh-rm-ui  | windows/wwwroot/remote/app.js    | this\.favsChanged\(was\)
+art-stale-ui        | windows/wwwroot/core.js          | if \(img\.parentNode !== box\) return;
+artpick-esc-ui      | windows/wwwroot/art.js           | if \(!CoverView\.close\(\)\) this\.close\(\);
+keys-line-W-ui      | windows/wwwroot/settings.js      | Keys\.summary\(T\('空白鍵
+keys-line-M-ui      | mac/app/wwwroot/settings.js      | Keys\.summary\(T\('空白鍵
+dsp-punct-ui        | windows/wwwroot/dsp.js           | title: T`\$\{x\.name\}：\$\{what\}`
+i18n-rl-partial-ui  | windows/wwwroot/i18n-dict.js     | "\{0\} / \{1\} 首 · \{2\}": "\{0\} / \{1\} tracks · \{2\}"
+sig-prime-gpu-ui    | windows/wwwroot/core.js          | PageEffects\.softGpu\(\)\) return;
+blink-discrete-ui   | windows/wwwroot/effects.js       | discrete: new Map\(\[\['tm-cur-blink', \.5\]\]\)
+cv-link-linear-ui   | windows/wwwroot/core.js          | byNorm\.get\(k\)

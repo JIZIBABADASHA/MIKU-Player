@@ -1800,3 +1800,7 @@ Object.assign(I18N_DICT["ja"], {"你存的 EQ：換過去、新增、覆蓋、�
 Object.assign(I18N_DICT["zh-Hans"], {"進階效果": "进阶效果", "輸出": "输出"});
 Object.assign(I18N_DICT["en"], {"進階效果": "Advanced", "輸出": "Output"});
 Object.assign(I18N_DICT["ja"], {"進階效果": "詳細エフェクト", "輸出": "出力"});
+/* 遠端音樂庫 → 離線下載: an album only partly downloaded (remote-lib.js). */
+Object.assign(I18N_DICT["zh-Hans"], {"{0} / {1} 首 · {2}": "{0} / {1} 首 · {2}"});
+Object.assign(I18N_DICT["en"], {"{0} / {1} 首 · {2}": "{0} / {1} tracks · {2}"});
+Object.assign(I18N_DICT["ja"], {"{0} / {1} 首 · {2}": "{0} / {1} 曲 · {2}"});

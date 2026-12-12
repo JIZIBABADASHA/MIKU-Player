@@ -45,6 +45,13 @@ const ArtPicker = {
     const modal = h('div', { class: 'modal' });
     scrim.append(modal);
     scrim.onclick = e => { if (e.target === scrim) this.close(); };
+    // Esc closes it from its search / URL box too (the app's own Esc leaves a box being typed in alone, and the search
+    // box has the focus from the start), like the tag editor and the cover view; not while an IME is composing
+    scrim.addEventListener('keydown', e => {
+      if (e.key !== 'Escape' || e.isComposing || e.target.tagName !== 'INPUT') return;
+      e.stopPropagation(); e.preventDefault();
+      if (!CoverView.close()) this.close();
+    });
     const query = h('input', { class: 'inp', value: o.query, spellcheck: 'false' });
     const url = h('input', { class: 'inp', placeholder: T('貼上圖片網址（https://…jpg）'), spellcheck: 'false' });
     const file = h('input', { type: 'file', accept: 'image/*', style: { display: 'none' } });

@@ -34,7 +34,7 @@ PATCHES = {
     'index.html': [
         ('<kbd>Ctrl F</kbd>', '<kbd>⌘F</kbd>'),
         ('<script src="core.js', '<script src="mac-bridge.js?v=macpower2"></script>\n<script src="mac-navigation.js?v=macswipe7"></script>\n<script src="core.js'),
-        ('<script src="smooth.js?v=20261004s16-lite1-quiet1"></script>\n', ''),
+        ('<script src="smooth.js?v=20261004s16-lite1-quiet1-uijs1"></script>\n', ''),
         ('<script src="win-bridge.js?v=1"></script>\n', ''),
     ],
     'core.js': [

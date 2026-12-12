@@ -404,19 +404,34 @@ const NowPlaying = {
     // cover and text are painted again. Clearing and fetching its lyrics again made them vanish and come back, the list
     // starting over from the top, while the song simply went on playing.
     const key = t ? (t.live ? 'yt-live|' + t.title : t.id) : null;
-    if (key && key === this._lyFor && this.ly) { this.paint(); return; }
+    // its lyrics already asked for and not answered yet (a redraw while they load) count as drawn too: asking again
+    // fetched them twice and built the list twice
+    if (key && key === this._lyFor && (this.ly || this._lyReq === key)) { this.paint(); return; }
     this._lyFor = key;
+    this._lyReq = null;
     this.ly = null;
     this.cands = null; $('#ly-pick').hidden = true; $('#np-cand').style.display = 'none';
     this.active = -2;
     this.renderLyrics();
+    // the last song's 歌詞來源 and 翻譯 go while this one's lyrics load (the layout is kept, so the cover doesn't jump
+    // to the middle and back with every song)
+    $('#np-src').textContent = ''; $('#np-trans').style.display = 'none';
     this.paint();
     if (!t) { this.hide(); return; }
-    const id = t.live ? 'yt-live|' + t.title : t.id;
+    const id = key;
+    this._lyReq = key;
+    const mine = () => this._lyReq === key && this._lyFor === key;
+    // no answer (or a failed one): the song is shown as one without lyrics, with 找歌詞, not left empty
+    const none = () => {
+      this.ly = { id, synced: false, lines: [], offset: 0, source: '' };
+      this.renderLyrics(); this.applyLayout(); this.updateCandBtn(t);
+    };
     Host.call(t.live ? 'lyricsLive' : 'lyrics', { id: t.id }).then(r => {
-      if (!r) return;
+      if (!mine()) return;
+      this._lyReq = null;
       if (t.live) { const cur = App.track(); if (!cur || !cur.live || cur.title !== t.title) return; }
       else if (App.state.trackId !== id) return;
+      if (!r) return none();
       this.ly = lyricsOf(r, id, r.source);
       this.renderLyrics();
       this.applyLayout();
@@ -425,7 +440,7 @@ const NowPlaying = {
       // nothing found with strict matching: look for looser matches the user can choose from
       if (!t.live && !this.ly.lines.length && !this.ly.instrumental && App.settings.onlineLyrics && this.ly.source !== '已標記為錯誤')
         this.loadCands(t.id, false);
-    }).catch(() => {});
+    }).catch(() => { if (mine()) { this._lyReq = null; none(); } });
   },
 
   /* ── manual lyric choice / report wrong lyrics ── */
@@ -456,7 +471,7 @@ const NowPlaying = {
   },
   drawPicker() {
     const p = $('#ly-pick'), id = App.state.trackId;
-    const fmt = s => s > 0 ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : '?';
+    const fmt = s => s > 0 ? fmtTime(s) : '?';
     const rows = (this.cands || []).map(c => {
       const diff = c.diff === 0 ? T('長度相同') : (c.diff > 0 ? T('長 ') : T('短 ')) + Math.abs(c.diff).toFixed(1) + T(' 秒');
       const warn = Math.abs(c.diff) > 3 ? ' warn' : '';

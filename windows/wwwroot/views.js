@@ -604,6 +604,21 @@ function searchArtists() {
   return list;
 }
 const Views = {
+  /** 首頁's 我的最愛 row: the albums of the favourite songs (an album once). */
+  favAlbums(favs) { return [...new Set([...favs].map(id => Lib.trackById.get(id)?.album).filter(Boolean))].slice(0, 24); },
+  /** The favourites changed elsewhere (the phone remote, ids renamed): the hearts of the rows shown follow at once, and
+   *  我的最愛 / the home page's 我的最愛 row are drawn again when what they list changed. */
+  favsChanged(was) {
+    for (const b of $$('#view .row[data-id] > .icon-btn.more')) {
+      const on = App.favs.has(b.parentElement.dataset.id);
+      if (b.classList.contains('fav-on') === on) continue;
+      b.classList.toggle('fav-on', on); b.innerHTML = icon(on ? 'heartf' : 'heart'); b.style.opacity = on ? 1 : '';
+    }
+    const name = Router.cur.name;
+    if (name === 'favorites') Router.render(true, 'none');
+    else if (name === 'home' && Views.favAlbums(was).map(a => a.id).join() !== Views.favAlbums(App.favs).map(a => a.id).join()) Router.render(true, 'none');
+  },
+
   markPlaying(root = document) {
     const id = App.state.trackId;
     $$('.row.playing', root).forEach(r => { if (r.dataset.id !== id) r.classList.remove('playing'); });
@@ -631,8 +646,7 @@ const Views = {
     // an album played in several versions (FLAC and DSD…) shows once, as its best version, like the album lists
     rail(T('最近聆聽'), [...new Set(recentTracks.map(t => t.album && (t.album.versions ? t.album.versions[0] : t.album)).filter(Boolean))].slice(0, 24), '#/recent');
     rail(T('最近加入'), Lib.albums.slice().sort((a, b) => b.added - a.added).slice(0, 24), '#/albums');
-    const favAlbums = [...new Set([...App.favs].map(id => Lib.trackById.get(id)?.album).filter(Boolean))].slice(0, 24);
-    rail(T('我的最愛'), favAlbums, '#/favorites');
+    rail(T('我的最愛'), Views.favAlbums(App.favs), '#/favorites');
     rail(T('高解析度'), shuffleSeed.filter(a => a.qc).slice(0, 24), [T('顯示全部'), () => { setUiPref('albumFilter', 'hires'); go('#/albums'); }]);
     rail(T('隨機探索'), shuffleSeed.filter(a => !a.qc).slice(0, 24), [T('換一批'), () => { shuffleSeed = null; Router.render(true, 'none'); }]);
     const artists = Lib.artists.filter(a => a.albums.length > 1);
