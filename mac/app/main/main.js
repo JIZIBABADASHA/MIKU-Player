@@ -1028,6 +1028,7 @@ async function applySettings(patch) {
     if (k === 'remoteEnabled' || k === 'remotePort') rem = true;
     if (k === 'autoContinue' && engine.isPlaying) player.ensureAutoNext();
     if (k === 'gapless' && !v) engine.invalidateNext();
+    if (k === 'watchFolders') lib.watch();   // 自動偵測新歌曲: start / stop watching the library folders now (as Windows)
     if (k === 'dsdPcmRate' && engine.track) { engine.invalidateNext(); dsdRate = isDsd(engine.track); }
     // 進階 DSP: De-Asspy is loaded (once) or left out of the chain, and the stream is made again with or without it
     if (k === 'advancedDsp') { S.advancedDspChosen = true; exts.advanced = !!v; if (v) exts.loadAdvanced(); wireDspStage(); engine.invalidateNext(); output = true; }
