@@ -1052,9 +1052,9 @@ body.album-dragging, body.album-dragging * { user-select: none; cursor: grabbing
     radial-gradient(circle, rgba(120, 75, 105, .45) 0 2px, transparent 3px) 11px 0 / 6px 230px repeat-y,
     radial-gradient(circle, rgba(140, 155, 45, .4) 0 2.5px, transparent 3.5px) right 6px top 0 / 7px 190px repeat-y,
     radial-gradient(circle, rgba(120, 75, 105, .4) 0 2px, transparent 3px) right 12px top 0 / 6px 260px repeat-y;
-  animation: dsp-rise 6s linear infinite;
+  animation: dsp-bubbles 6s linear infinite;
 }
-@keyframes dsp-rise { from { background-position: 5px 0, 11px 0, right 6px top 0, right 12px top 0; } to { background-position: 5px -300px, 11px -230px, right 6px top -380px, right 12px top -260px; } }
+@keyframes dsp-bubbles { from { background-position: 5px 0, 11px 0, right 6px top 0, right 12px top 0; } to { background-position: 5px -300px, 11px -230px, right 6px top -380px, right 12px top -260px; } }
 /* flies buzzing around it, now and then landing on it */
 @keyframes dsp-fly { 0% { offset-distance: 0%; } 34% { offset-distance: 38%; } 44%, 58% { offset-distance: 50%; } 100% { offset-distance: 100%; } }
 @keyframes dsp-buzz { 0%, 100% { transform: translate(0, 0); } 25% { transform: translate(1px, -1px); } 50% { transform: translate(-1px, .5px); } 75% { transform: translate(.5px, 1px); } }
