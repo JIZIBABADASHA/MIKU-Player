@@ -338,8 +338,8 @@ art-stamp-W-h         | windows/Library/Artwork.cs    | await StampOf\(key, file
 art-stamp-M-h         | mac/app/main/artwork.js       | await this\.stampOf\(key, files\(\)\)
 yt-suspend-h          | windows/Host/MainForm.cs      | await core\.TrySuspendAsync\(\)
 # 12-12 ui-js: lyrics reset on a new song / no answer, theme race, favourites refresh, stale cover load, Esc in the picker
-ly-none-ui          | windows/wwwroot/nowplaying.js    | \.catch\(\(\) => \{ if \(mine\(\)\) \{ this\._lyReq = null; none\(\); \} \}\)
-ly-inflight-ui      | windows/wwwroot/nowplaying.js    | key === this\._lyFor && \(this\.ly \|\| this\._lyReq === key\)
+ly-none-ui          | windows/wwwroot/nowplaying.js    | \.catch\(\(\) => \{ if \(mine\(\)\) failed\(\); \}\)
+ly-inflight-ui      | windows/wwwroot/nowplaying.js    | key === this\._lyFor && \(\(ly && !retry\) \|\| this\._lyReq === key\)
 ly-cand-time-ui     | windows/wwwroot/nowplaying.js    | const fmt = s => s > 0 \? fmtTime\(s\) : '\?'
 theme-race-ui       | windows/wwwroot/themes.js        | this\.applying \|\| \[this\.cur, this\.mode\]
 theme-vt-ui         | windows/wwwroot/themes.js        | vt\.ready\.catch\(quiet\)
@@ -362,3 +362,8 @@ regress-engine-c   | tools/regress.sh                   | --engine "\$ENGINE"
 badge-settle-c     | windows/tools/ui-sweep/badge-test.js | IdleFx\.steps
 mock-hostlike-c    | windows/tools/ui-sweep/mock.js     | asio: \[\]
 yt-bar-wrap-c      | windows/wwwroot/app.css            | \.yt-bar \{ display: flex; flex-wrap: wrap;
+# 12-12 ui2: lyric retry after a failure, gold MoodWave lyric line above the box, late favourites echo
+ly-retry-ui         | windows/wwwroot/nowplaying.js    | retry = ly && ly\.failed && Date\.now\(\) - ly\.failedAt > 10000
+gold-ly-above-mw-ui | windows/wwwroot/themes/gold.css  | moodchannels"\]:not\(\.mc-radio\) #lyrics \.ly-line:not\(\.on\):not\(:hover\) \{ opacity: \.8; \}[\s\S]*:root:root:root\[data-theme="gold"\] #lyrics \.ly-line\.ly-above:not\(\.on\):not\(:hover\) \{ opacity: \.42; \}
+favs-late-ui        | windows/wwwroot/core.js          | if \(this\._favWait && Date\.now\(\) - this\._favAt < 5000\) \{ this\._favLate = f; return; \}
+cache-v-check-ui    | tools/regress.sh                 | changed since \{old\} but MIKU_THEME_V did not

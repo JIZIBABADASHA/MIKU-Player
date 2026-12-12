@@ -50,25 +50,12 @@ def boxes(mask):
 
 
 def main(a_dir, a2_dir, b_dir, out):
+    """One screen at a time: its crops go onto the sheet at once and its pictures are let go, so memory stays the same
+    however many screens there are (keeping every crop's pictures until the end took ~7 GB for ~3000 screens)."""
     os.makedirs(out, exist_ok=True)
     shots = [os.path.join(d, 'shots') for d in (a_dir, a2_dir, b_dir)]
     names = sorted({f for d in shots for f in os.listdir(d) if f.endswith('.png')})
-    lines, crops, same, missing = [], [], 0, []
-    for n in names:
-        pa, pa2, pb = (os.path.join(d, n) for d in shots)
-        if not all(os.path.isfile(p) for p in (pa, pa2, pb)):
-            missing.append(n); continue
-        A, A2, B = Image.open(pa), Image.open(pa2), Image.open(pb)
-        if A.size != B.size:
-            lines.append(f'{n}: size {A.size} -> {B.size}'); continue
-        noise = mask_of(A, A2).filter(ImageFilter.MaxFilter(2 * PAD + 1))
-        ch = ImageChops.subtract(mask_of(A, B), noise)
-        bx = boxes(ch) if ch.getbbox() else []
-        if not bx:
-            same += 1; continue
-        lines.append(f'{n[:-4]}: ' + '; '.join(f'{x0},{y0} {x1 - x0}x{y1 - y0}' for x0, y0, x1, y1 in bx))
-        for b in bx:
-            crops.append((n[:-4], b, A, B))
+    lines, same, missing, ncrops = [], 0, [], 0
     # the sheets: old | new for each box, with a little of what is around it
     rows, sheet_n = [], 0
     def flush():
@@ -78,8 +65,8 @@ def main(a_dir, a2_dir, b_dir, out):
         s = Image.new('RGB', (W, H), 'white'); y = 0
         for r in rows: s.paste(r, (0, y)); y += r.height
         sheet_n += 1; s.save(os.path.join(out, f'sheet-{sheet_n}.png')); rows = []
-    for name, (x0, y0, x1, y1), A, B in crops[:400]:
-        m = 24
+    def crop(name, b, A, B):
+        x0, y0, x1, y1 = b; m = 24
         box = (max(0, x0 - m), max(0, y0 - m), min(A.width, x1 + m), min(A.height, y1 + m))
         ca, cb = A.crop(box).convert('RGB'), B.crop(box).convert('RGB')
         k = max(1, min(4, 360 // max(ca.width, ca.height, 1)))
@@ -88,6 +75,24 @@ def main(a_dir, a2_dir, b_dir, out):
         d.text((4, 4), f'{name}  {x0},{y0} {x1 - x0}x{y1 - y0}   old | new', fill='black')
         r.paste(ca, (0, 22)); r.paste(cb, (ca.width + 30, 22)); rows.append(r)
         if sum(x.height for x in rows) > 2400: flush()
+    for n in names:
+        pa, pa2, pb = (os.path.join(d, n) for d in shots)
+        if not all(os.path.isfile(p) for p in (pa, pa2, pb)):
+            missing.append(n); continue
+        with Image.open(pa) as A, Image.open(pb) as B:
+            if A.size != B.size:
+                lines.append(f'{n}: size {A.size} -> {B.size}'); continue
+            mab = mask_of(A, B)
+            bx = []
+            if mab.getbbox():   # (most screens: no pixel differs, no need to look at the second old run)
+                with Image.open(pa2) as A2: noise = mask_of(A, A2).filter(ImageFilter.MaxFilter(2 * PAD + 1))
+                ch = ImageChops.subtract(mab, noise)
+                bx = boxes(ch) if ch.getbbox() else []
+            if not bx:
+                same += 1; continue
+            lines.append(f'{n[:-4]}: ' + '; '.join(f'{x0},{y0} {x1 - x0}x{y1 - y0}' for x0, y0, x1, y1 in bx))
+            for b in bx:
+                if ncrops < 400: ncrops += 1; crop(n[:-4], b, A, B)
     flush()
     head = f'{len(names)} screens: {same} unchanged, {len(lines)} changed' + (f', {len(missing)} missing in a run' if missing else '')
     open(os.path.join(out, 'summary.txt'), 'w').write(head + '\n\n' + '\n'.join(lines) + '\n')

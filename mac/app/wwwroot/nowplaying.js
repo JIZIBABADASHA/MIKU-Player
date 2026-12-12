@@ -405,8 +405,11 @@ const NowPlaying = {
     // starting over from the top, while the song simply went on playing.
     const key = t ? (t.live ? 'yt-live|' + t.title : t.id) : null;
     // its lyrics already asked for and not answered yet (a redraw while they load) count as drawn too: asking again
-    // fetched them twice and built the list twice
-    if (key && key === this._lyFor && (this.ly || this._lyReq === key)) { this.paint(); return; }
+    // fetched them twice and built the list twice. Only a request that failed (the host threw, or had no answer yet)
+    // is asked again, by a redraw at least 10 s later (LY-13u)
+    const ly = this.ly, retry = ly && ly.failed && Date.now() - ly.failedAt > 10000;
+    if (key && key === this._lyFor && ((ly && !retry) || this._lyReq === key)) { this.paint(); return; }
+    if (key && key === this._lyFor && retry) { this.paint(); this.askLyrics(t, key); return; }
     this._lyFor = key;
     this._lyReq = null;
     this.ly = null;
@@ -418,20 +421,29 @@ const NowPlaying = {
     $('#np-src').textContent = ''; $('#np-trans').style.display = 'none';
     this.paint();
     if (!t) { this.hide(); return; }
-    const id = key;
+    this.askLyrics(t, key);
+  },
+  askLyrics(t, key) {
+    const id = key, tries = (this.ly && this.ly.failed) || 0;
     this._lyReq = key;
     const mine = () => this._lyReq === key && this._lyFor === key;
-    // no answer (or a failed one): the song is shown as one without lyrics, with 找歌詞, not left empty
-    const none = () => {
-      this.ly = { id, synced: false, lines: [], offset: 0, source: '' };
+    // a failed request (the host threw, or no answer for this song yet): shown as a song without lyrics, with 找歌詞,
+    // not left empty, but not final: a redraw 10 s later asks again, and so does a timer 30 s later (3 tries)
+    const failed = () => {
+      this._lyReq = null;
+      this.ly = { id, synced: false, lines: [], offset: 0, source: '', failed: tries + 1, failedAt: Date.now() };
       this.renderLyrics(); this.applyLayout(); this.updateCandBtn(t);
+      if (tries < 2) setTimeout(() => {
+        const cur = App.track(), ly = this.ly, ck = cur ? (cur.live ? 'yt-live|' + cur.title : cur.id) : null;
+        if (ck === key && this._lyFor === key && !this._lyReq && ly && ly.id === id && ly.failed) this.askLyrics(cur, key);
+      }, 30000);
     };
     Host.call(t.live ? 'lyricsLive' : 'lyrics', { id: t.id }).then(r => {
       if (!mine()) return;
+      if (t.live) { const cur = App.track(); if (!cur || !cur.live || cur.title !== t.title) { this._lyReq = null; return; } }
+      else if (App.state.trackId !== id) { this._lyReq = null; return; }
+      if (!r) return failed();
       this._lyReq = null;
-      if (t.live) { const cur = App.track(); if (!cur || !cur.live || cur.title !== t.title) return; }
-      else if (App.state.trackId !== id) return;
-      if (!r) return none();
       this.ly = lyricsOf(r, id, r.source);
       this.renderLyrics();
       this.applyLayout();
@@ -440,7 +452,7 @@ const NowPlaying = {
       // nothing found with strict matching: look for looser matches the user can choose from
       if (!t.live && !this.ly.lines.length && !this.ly.instrumental && App.settings.onlineLyrics && this.ly.source !== '已標記為錯誤')
         this.loadCands(t.id, false);
-    }).catch(() => { if (mine()) { this._lyReq = null; none(); } });
+    }).catch(() => { if (mine()) failed(); });
   },
 
   /* ── manual lyric choice / report wrong lyrics ── */
