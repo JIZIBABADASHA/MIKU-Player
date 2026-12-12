@@ -540,12 +540,11 @@ const Dsp = {
     return has.includes(key) ? '' : (c && c.name) || id;
   },
   chain() {
-    const c = this.cfg, r = [], daphne = (App.settings.audioCore || 'miku') === 'daphne';
+    const c = this.cfg, r = [];
     const bands = c.eqOn ? c.bands.filter(b => b.on && !isIdentity(b)) : [];
     const boost = eqMaxDb(c), pre = c.preampDb || 0;
-    // Daphne never lets its EQ clip, the volume's headroom counted: a manual preamp above that is lowered to it
-    const dCut = daphne ? daphneCut(c) : 0, forced = daphne && c.eqOn && !c.autoPreamp && dCut >= 0.05 && pre > -dCut;
-    if (c.eqOn && !c.autoPreamp && !forced && Math.abs(pre) >= 0.05) r.push({ key: 'preamp', text: T`前級 ${pre.toFixed(1)} dB` });
+    // a manual preamp is used as set by every core (Daphne too, from its 886ba13): it may clip
+    if (c.eqOn && !c.autoPreamp && Math.abs(pre) >= 0.05) r.push({ key: 'preamp', text: T`前級 ${pre.toFixed(1)} dB` });
     if (bands.length) r.push({ key: 'eq', text: (c.presetName ? 'EQ · ' + c.presetName : T`EQ ${bands.length} 段`) + (boost >= 0.05 ? T`（最大 +${boost.toFixed(1)} dB）` : '') });
     if (c.loudnessOn && (c.loudness ?? 50) > 0) r.push({ key: 'loud', text: T('響度補償') });
     if (c.crossfeed && c.crossfeed.on) {
@@ -557,7 +556,7 @@ const Dsp = {
     if (!this.lacks('stage')) for (const [id, m] of Object.entries(MikuExt.dsp)) if (m.active) try { for (const x of m.active() || []) r.push({ ...(typeof x === 'string' ? { text: x } : x), mod: id }); } catch (e) { console.error('[ext] dsp', id, e); }
     // the clipping protection works on the volume: only when the volume leaves too little room (autoPreampText)
     const st = App.state, vol = st.volumeMode === 'digital' && !st.muted ? (st.volumeDb ?? 0) : 0;
-    const cut = forced ? dCut : c.autoPreamp && (c.eqOn || c.loudnessOn) && boost >= 0.05 ? boost + 0.1 + vol : 0;
+    const cut = c.autoPreamp && (c.eqOn || c.loudnessOn) && boost >= 0.05 ? boost + 0.1 + vol : 0;
     if (cut >= 0.05) r.push({ key: 'preamp', text: T`防削波 −${cut.toFixed(1)} dB`, vol: true });
     if (vol <= -0.05) r.push({ text: T`音量 ${vol.toFixed(1)} dB`, vol: true });
     if (c.limiter) r.push({ key: 'lim', text: T('限制器') });
@@ -797,7 +796,7 @@ const Dsp = {
       { key: 'eq', summary: eqSum, idle: cfg.eqOn && !eqBands.length ? (extEq ? T`這裡的頻段都是 0 dB；另外 ${extEq} 段進階頻段在 De-Asspy 裡作用。` : T('所有頻段都是 0 dB，聲音和原本一樣。')) : '' }));
 
     /* ── preamp: automatic (lowers the volume ceiling as needed) or a fixed value ── */
-    const boost = eqMaxDb(cfg), daphne = (App.settings.audioCore || 'miku') === 'daphne', pre = cfg.preampDb || 0;
+    const boost = eqMaxDb(cfg), pre = cfg.preampDb || 0;
     const preamp = fineRange(h('input', { class: 'range', type: 'range', min: -24, max: 6, step: 0.1, value: pre, disabled: cfg.autoPreamp }), { def: 0, snaps: [-3, -6, -9, -12] });
     const preampVal = h('span', { class: 'v num' }, cfg.autoPreamp ? autoPreampText(cfg) : `${pre.toFixed(1)} dB`);
     preamp.oninput = () => { cfg.preampDb = preamp.exact != null ? preamp.exact : +preamp.value; preampVal.textContent = `${cfg.preampDb.toFixed(1)} dB`; this.push(); this.graphSoon(); };
@@ -807,8 +806,7 @@ const Dsp = {
     let preIdle = '';
     if (cfg.autoPreamp ? !cfg.eqOn && !cfg.loudnessOn : !cfg.eqOn) preIdle = T('等化器關著，前級增益不作用。');
     else if (cfg.autoPreamp) { if (boost < 0.05) preIdle = T('EQ 沒有提升任何頻率，不需要降音量。'); }
-    else if (daphne && daphneCut(cfg) >= 0.05 && pre > -daphneCut(cfg)) preIdle = T`Daphne 核心一定防削波，實際仍會降 −${daphneCut(cfg).toFixed(1)} dB（已扣掉音量留的空間）；手動只能設得更低。`;
-    else if (Math.abs(pre) < 0.05) preIdle = boost >= 0.05 && !daphne ? T`最大增益 +${boost.toFixed(1)} dB，可能削波；建議設 −${boost.toFixed(1)} dB 或改用自動。` : T('0 dB，不改變音量。');
+    else if (Math.abs(pre) < 0.05) preIdle = boost >= 0.05 ? T`最大增益 +${boost.toFixed(1)} dB，可能削波；建議設 −${boost.toFixed(1)} dB 或改用自動。` : T('0 dB，不改變音量。');
     const pick = (o, keys) => Object.fromEntries(keys.map(k => [k, o[k] ?? DSP_DEFAULTS[k]]));
     const part = (key, keys) => this.slotBar(key, () => pick(cfg, keys), v => { for (const k of keys) if (k in v) cfg[k] = v[k]; });
     mikuCards.push(card(!preIdle, cfg.autoPreamp ? T('前級增益：自動防削波') : T`前級增益：手動 ${pre.toFixed(1)} dB`, null,
@@ -1521,12 +1519,10 @@ const Dsp = {
   /** Too much boost for the preamp: said under the curve, not drawn over it. */
   markClip(maxDb) {
     const cfg = this.cfg;
-    // Daphne never lets its EQ clip, the volume's headroom counted: a manual preamp only goes lower than that
-    const daphne = (App.settings.audioCore || 'miku') === 'daphne', dCut = Math.max(0, maxDb - volRoom());
-    const clip = maxDb > 0.05 && !cfg.autoPreamp && (cfg.preampDb || 0) > -(daphne ? dCut : maxDb) + 0.05;
+    // a manual preamp is used as set by every core (Daphne too): the same hint for all
+    const clip = maxDb > 0.05 && !cfg.autoPreamp && (cfg.preampDb || 0) > -maxDb + 0.05;
     if (this.clip && this.clip.isConnected) {
-      setText(this.clip, !clip ? '' : daphne ? T`最大增益 +${maxDb.toFixed(1)} dB：Daphne 核心一定防削波，會自動再降到 −${dCut.toFixed(1)} dB（手動只能設得更低）`
-        : T`最大增益 +${maxDb.toFixed(1)} dB，建議前級 −${maxDb.toFixed(1)} dB 以免削波`);
+      setText(this.clip, !clip ? '' : T`最大增益 +${maxDb.toFixed(1)} dB，建議前級 −${maxDb.toFixed(1)} dB 以免削波`);
       this.clip.hidden = !clip;
     }
     if (this.preampVal && this.preampVal.isConnected && cfg.autoPreamp) setText(this.preampVal, autoPreampText(cfg));
@@ -1568,14 +1564,6 @@ function stageIcon(name) {
   s.innerHTML = STAGE_ICONS[name] || STAGE_ICONS.mod;
   return s;
 }
-/** The digital volume's headroom in dB (0 at full volume, or with a hardware volume). */
-function volRoom() {
-  const st = App.state;
-  return st.volumeMode === 'digital' && !st.muted ? Math.max(0, -(st.volumeDb ?? 0)) : 0;
-}
-/** Daphne never lets its EQ clip: what it lowers the EQ by at least, the volume's headroom counted (its gain stage runs
- * before the EQ: stages.cpp make_peq_params, room_db). A manual preamp only goes lower than this. */
-function daphneCut(cfg) { return Math.max(0, eqMaxDb(cfg) - volRoom()); }
 function autoPreampText(cfg) {
   const boost = eqMaxDb(cfg);
   const st = App.state;
