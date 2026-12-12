@@ -88,6 +88,7 @@ public sealed class DspConfig
     public bool AutoPreamp { get; set; } = true;
     public List<EqBand> Bands { get; set; } = new();
     public string PresetName { get; set; } = "";
+    public int PresetStrength { get; set; } = 100;
     public CrossfeedConfig Crossfeed { get; set; } = new();
     public double Balance { get; set; }
     public bool Invert { get; set; }
@@ -112,6 +113,7 @@ public sealed class DspConfig
 public sealed class EqPreset
 {
     public string Name { get; set; }
+    public bool? AutoPreamp { get; set; }
     public double PreampDb { get; set; }
     public List<EqBand> Bands { get; set; } = new();
     /// <summary>The modules' parts of the EQ (De-Asspy: its own bands, linear phase), as the panel wrote them.</summary>

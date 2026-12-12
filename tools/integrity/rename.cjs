@@ -19,7 +19,7 @@ function sandbox(t) {
   const file = name => path.join(dir, name);
   const s = { favorites: ['a'], playlists: [{ tracks: ['a', 'b', 'a'] }], recent: ['a', 'b'], lyricOffsets: { a: 1, b: 2 } };
   const { moveFiles } = require(path.join(checkout, 'mac/app/main/file-moves.js'));
-  const cx = { fs, path, require, moveFiles, moveFilesAsync: async files => moveFiles(files), S: s, hash: f => path.basename(f, '.flac'),
+  const cx = { fs, path, require, renameDir: null, moveFiles, moveFilesAsync: async files => moveFiles(files), S: s, hash: f => path.basename(f, '.flac'),
     player: { renameIds(map) { cx.queue = ['a', 'b', 'a'].map(id => map.get(id) || id); } },
     Log: { info() {}, error() {} }, saveSoon() {}, post() {},
     LyricsService: { cacheFile: id => file(id + '.json') } };
@@ -205,4 +205,86 @@ test('unrelated destination lyrics stop the batch without changing audio or eith
   assert.equal(Object.keys(moved).length, 0);
   assert.ok(errors.some(e => e.error.includes('C.lrc')));
   for (const name of names) assert.equal(fs.readFileSync(file(name), 'utf8'), name);
+});
+
+for (const phase of ['linked', 'parked', 'half-swapped', 'copied', 'partial-copy', 'double-copy', 'changed-copy']) test('restart after abrupt process exit: ' + phase, async t => {
+  const { file, dir } = sandbox(t);
+  const mod = path.join(checkout, 'mac/app/main/file-moves.js');
+  const a = file('A.flac'), b = file('B.flac'), journal = file('journal');
+  fs.writeFileSync(a, 'one'); fs.writeFileSync(b, 'two');
+  const child = require('node:child_process').spawnSync(process.execPath, ['-e', `
+    const [mod, phase, a, b, journal] = process.argv.slice(1);
+    const fs = require('node:fs'), { moveFiles } = require(mod);
+    const unlink = fs.unlinkSync; let calls = 0;
+    if (phase === 'copied' || phase.endsWith('-copy')) fs.linkSync = () => { throw Object.assign(new Error(), { code: 'ENOTSUP' }); };
+    if (phase === 'partial-copy' || phase === 'changed-copy') {
+      const write = fs.writeSync;
+      fs.writeSync = (fd, data, ...args) => {
+        if (!Buffer.isBuffer(data) || data.length !== 256 * 1024) return write(fd, data, ...args);
+        write(fd, data, 0, 1);
+        process.exit(75);
+      };
+    }
+    fs.unlinkSync = path => {
+      if (phase === 'linked' || phase === 'double-copy') process.exit(75);
+      unlink(path);
+      if (++calls === (phase === 'parked' ? 1 : 3)) process.exit(75);
+    };
+    moveFiles([{ from: a, to: b }, { from: b, to: a }], journal);
+  `, mod, phase, a, b, journal]);
+  assert.equal(child.status, 75, child.stderr.toString());
+  const { moveFilesAsync } = require(mod);
+  if (phase === 'changed-copy') {
+    const other = file(fs.readdirSync(dir).find(n => n.includes('.miku-rename-')));
+    fs.writeFileSync(other, 'external');
+    assert.equal((await moveFilesAsync(null, journal)).length, 1);
+    assert.equal(fs.readFileSync(other, 'utf8'), 'external');
+    assert.equal(fs.readFileSync(a, 'utf8'), 'one');
+    return;
+  }
+  if (phase === 'half-swapped') {
+    fs.writeFileSync(a, 'unrelated', { flag: 'wx' });
+    assert.equal((await moveFilesAsync(null, journal)).length, 1);
+    assert.equal(fs.readFileSync(a, 'utf8'), 'unrelated'); fs.unlinkSync(a);
+  }
+  assert.deepEqual(await moveFilesAsync(null, journal), []);
+  assert.deepEqual(await moveFilesAsync(null, journal), []);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['A.flac', 'B.flac', 'journal']);
+  assert.equal(fs.readFileSync(a, 'utf8'), 'one');
+  assert.equal(fs.readFileSync(b, 'utf8'), 'two');
+  assert.deepEqual(fs.readdirSync(journal), []);
+});
+
+for (const scenario of ['export', 'cancel while scanning', 'collision', 'replace']) test('convert: ' + scenario, async t => {
+  const { dir, file, cx } = sandbox(t);
+  const track = { id: 'a', path: file('a.flac'), albumId: 'al' };
+  fs.writeFileSync(track.path, 'original');
+  let began = 0, trashed = 0, editing, reserved;
+  const lib = { progress: { scanning: false }, getTrack: () => track, beginEdit() { began++; }, async rereadAlbum() {} };
+  Object.assign(cx, { lib, tagsBusy: new Set(), AbortController, setTimeout, ff: { Ffmpeg: { path: 'stub' } },
+    L: a => a.ids, engine: {}, player: { peekNext: () => null }, S: { folders: [] }, moveTrackIds() {},
+    shell: { async trashItem() { trashed++; } },
+    Converter: { options: () => ({}), ext: () => '.wav', safeName: x => x, async convert(src, target) {
+      editing = lib.editing();
+      reserved = vm.runInContext('convertInputs.has(' + JSON.stringify(src.path.toLowerCase()) + ')', cx);
+      fs.writeFileSync(target, 'converted');
+      if (scenario === 'cancel while scanning') {
+        lib.progress.scanning = true;
+        setTimeout(() => vm.runInContext('convertJob.abort()', cx), 5);
+      }
+      if (scenario === 'collision') fs.writeFileSync(file('a.wav'), 'external');
+    } } });
+  vm.runInContext(source.slice(source.indexOf('let convertJob = null;'), source.indexOf('function moveTrackIds(')), cx);
+  const result = await cx.convertJobRun({ ids: ['a'], mode: scenario === 'export' ? 'export' : 'replace', dir });
+  assert.equal(editing, false); assert.equal(reserved, scenario !== 'export');
+  assert.equal(lib.editing(), false); assert.equal(vm.runInContext('convertInputs.size', cx), 0);
+  assert.equal(began, Number(['replace', 'collision'].includes(scenario)));
+  assert.equal(trashed, Number(scenario === 'replace'));
+  assert.equal(result.cancelled, scenario === 'cancel while scanning');
+  assert.equal(result.done, Number(['export', 'replace'].includes(scenario)));
+  assert.equal(result.failed.length, Number(scenario === 'collision'));
+  assert.equal(fs.readFileSync(track.path, 'utf8'), 'original');
+  assert.ok(!fs.readdirSync(dir).some(f => f.endsWith('.miku-new')));
+  if (result.cancelled) assert.ok(!fs.existsSync(file('a.wav')));
+  else assert.equal(fs.readFileSync(file('a.wav'), 'utf8'), scenario === 'collision' ? 'external' : 'converted');
 });

@@ -63,6 +63,59 @@ async Task Until(Func<bool> condition)
     throw new Exception("timed out");
 }
 
+await Run("refresh unrelated to the queue keeps gapless preload", async () =>
+{
+    var (p, l, s, e) = Make();
+    await p.PlayList(new[] { "A", "B", "C" }, 0, false);
+    int n = e.Invalidations;
+    var snapshot = s.Queue;
+    l.Tracks.Remove("D");
+    p.Validate();
+    Check(n == e.Invalidations && ReferenceEquals(snapshot, s.Queue), "unrelated edit discarded preload");
+    l.Tracks.Remove("B");
+    p.Validate();
+    Check(e.Invalidations == n + 1 && e.PeekNext().Id == "C", "removed next was retained");
+});
+await Run("waiting conversion can cancel while the library is busy", async () =>
+{
+    var library = new Gates.MusicLibrary();
+    using var holder = await library.BeginEdit();
+    using var cts = new CancellationTokenSource();
+    var wait = library.BeginEdit(cts.Token);
+    cts.Cancel();
+    try { using var entered = await wait.WaitAsync(TimeSpan.FromSeconds(2)); throw new Exception("not cancelled"); }
+    catch (OperationCanceledException) { }
+    Check(!library.CanRefresh(), "cancel released another edit's lock");
+});
+await Run("recover an interrupted swap without overwriting an unrelated file", () =>
+{
+    var dir = Directory.CreateTempSubdirectory("miku-restore-").FullName;
+    try
+    {
+        string a = Path.Combine(dir, "A.flac"), b = Path.Combine(dir, "B.flac");
+        File.WriteAllText(a, "first"); File.WriteAllText(b, "second");
+        int steps = 0;
+        try
+        {
+            FileMoves.MoveBatch(new[] { (a, b), (b, a) }, (from, to) =>
+            {
+                if (++steps > 3) throw new IOException("interruption, including rollback");
+                File.Move(from, to);
+            }, dir);
+            throw new Exception("missing interruption");
+        }
+        catch (IOException) { }
+        File.WriteAllText(a, "external");
+        FileMoves.Recover(dir);
+        Check(File.ReadAllText(a) == "external", "overwrote unrelated file");
+        File.Delete(a);
+        FileMoves.Recover(dir);
+        FileMoves.Recover(dir);
+        Check(File.ReadAllText(a) == "first" && File.ReadAllText(b) == "second" && Directory.GetFiles(dir).Length == 2, "restart did not recover");
+    }
+    finally { Directory.Delete(dir, true); }
+    return Task.CompletedTask;
+});
 await Run("scan and watcher wait for edit, reread can run inside it", async () =>
 {
     var library = new Gates.MusicLibrary();
@@ -399,9 +452,8 @@ class FakeEngine : IAudioEngine
     }
 
     public Task ReconfigureAsync() => Task.CompletedTask;
-    public void InvalidateNext()
-    {
-    }
+    public int Invalidations;
+    public void InvalidateNext() => Invalidations++;
 
     public void ApplyVolume()
     {

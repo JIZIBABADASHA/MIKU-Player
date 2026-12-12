@@ -15,6 +15,7 @@ namespace Miku
 
     public static class AppPaths
     {
+        public static string Root => Lyrics;
         public static string Lyrics = Path.Combine(Path.GetTempPath(), "miku-probe-cache-" + Guid.NewGuid());
     }
 

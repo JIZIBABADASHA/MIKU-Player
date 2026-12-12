@@ -368,6 +368,9 @@ class Player extends EventEmitter {
   /** Playback was stopped (the stop button, a live stream taking over, MIKU quitting): the track playing is reported as stopped. */
   stopped() { this.loadVersion++; this.queueVersion++; this.left(this.engine.position, false, true); }
   validate() {
+    // A refresh of unrelated metadata must not discard a decoder or a radio response.
+    if (this.queue.every(id => this.lib.getTrack(id)) &&
+        (!this.unshuffled || this.unshuffled.every(id => this.lib.getTrack(id)))) return;
     const cur = this.index >= 0 && this.index < this.queue.length ? this.queue[this.index] : null;
     const beforeCurrent = this.queue.slice(0, Math.max(0, this.index)).filter(id => this.lib.getTrack(id)).length;
     if (cur && !this.lib.getTrack(cur)) this.loadVersion++;

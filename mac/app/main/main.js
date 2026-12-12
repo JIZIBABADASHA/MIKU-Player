@@ -26,6 +26,7 @@ const { AudioEngine } = require('./audio');
 const { OutputTarget } = require('./output-target');
 const { Player } = require('./player');
 const { moveFiles, moveFilesAsync } = require('./file-moves');
+const renameDir = path.join(AppPaths.Root, 'rename-journal');
 const { RemoteServer } = require('./remote');
 const { RemoteLibrary } = require('./remote-library');
 const ff = require('./ffmpeg');
@@ -763,7 +764,7 @@ async function saveTags(a) {
   const paths = new Set(targets.map(t => t.path.toLowerCase()));
   // Cover downloads may have yielded to a scan since the first check above.
   if (lib.progress.scanning) throw new Error('媒體庫正在掃描，請等掃描完成後再儲存');
-  if ([...paths].some(p => tagsBusy.has(p))) throw new Error('這張專輯正在寫入，請等它完成');
+  if ([...paths].some(p => tagsBusy.has(p) || convertInputs.has(p))) throw new Error('這張專輯正在寫入，請等它完成');
   for (const p of paths) tagsBusy.add(p);
   try {
     lib.beginEdit();
@@ -771,7 +772,7 @@ async function saveTags(a) {
     const touchesCurrent = !!(cur && paths.has(cur.path.toLowerCase()) && player.current && player.current.id === cur.id);
     let wasPlaying = false, pos = 0;
     if (touchesCurrent) { wasPlaying = engine.isPlaying; pos = engine.position; engine.stop(); await new Promise(r => setTimeout(r, 250)); }
-    else engine.invalidateNext();
+    else if (paths.has(player.peekNext()?.path?.toLowerCase())) engine.invalidateNext();
     try {
       const failed = [];
       let done = 0, written = 0, next = 0;
@@ -821,7 +822,7 @@ async function renameFiles(list, failed) {
         sides.add(id); files.push({ from: side, to: sideTo });
       }
     }
-    await moveFilesAsync(files);
+    await moveFilesAsync(files, renameDir);
     for (const p of plan) if (p.from !== p.to) moved[p.from] = p.to;
   } catch (e) {
     for (const p of plan) failed.push({ file: path.basename(p.from), error: '沒有改名：' + e.message });
@@ -834,7 +835,9 @@ async function renameFiles(list, failed) {
 /** Track ids come from paths: favourites, recent plays, lyric offsets, the lyrics cache and the queue follow renamed files. */
 // ───────────── 轉換格式 / CUE 分軌 (converter.js; the same as Windows' MainForm.ConvertJob) ─────────────
 let convertJob = null;
-lib.editing = () => tagsBusy.size > 0 || !!convertJob;
+let publishingConversion = false;
+const convertInputs = new Set();
+lib.editing = () => tagsBusy.size > 0 || publishingConversion;
 const isUnder = (p, folder) => { const f = path.resolve(folder) + path.sep; return path.resolve(p).toLowerCase().startsWith(f.toLowerCase()) || path.resolve(p).toLowerCase() === path.resolve(folder).toLowerCase(); };
 
 async function convertJobRun(a, cue) {
@@ -878,7 +881,7 @@ async function convertJobRun(a, cue) {
         continue;
       }
       reserved.add(final.toLowerCase());
-      items.push({ ...j, target: same ? path.join(folder, stem + '.miku-new' + ext) : final, final });
+      items.push({ ...j, target: path.join(folder, 'MIKU-' + require('crypto').randomUUID() + '.miku-new'), final });
     } else {
       let folder = dir;
       if (o.albumFolder) {
@@ -895,9 +898,12 @@ async function convertJobRun(a, cue) {
     }
   }
 
+  if (replace) {
+    if (items.some(it => tagsBusy.has(it.src.path.toLowerCase()))) throw new Error('這張專輯正在寫入，請等它完成');
+    for (const it of items) convertInputs.add(it.src.path.toLowerCase());
+  }
   const ac = convertJob = new AbortController();
   try {
-    lib.beginEdit();
     const converted = [];
     let done = 0;
     const workers = Math.max(1, Math.min(4, Math.floor(require('os').cpus().length / 2)));
@@ -920,7 +926,7 @@ async function convertJobRun(a, cue) {
         } catch (e) {
           if (e.cancelled || ac.signal.aborted) { post('convertProgress', { id: it.id, state: 'skip', error: '已停止' }); continue; }
           Log.error('Convert ' + it.src.path, e);
-          failed.push({ file: path.basename(it.target), error: e.message });
+          failed.push({ file: path.basename(it.final), error: e.message });
           post('convertProgress', { id: it.id, state: 'fail', error: e.message });
         }
       }
@@ -929,13 +935,27 @@ async function convertJobRun(a, cue) {
 
     let albumId = null;
     if (replace && converted.length) {
+      while (lib.progress.scanning && !ac.signal.aborted) await new Promise(r => setTimeout(r, 80));
+      if (ac.signal.aborted) {
+        for (const it of converted) post('convertProgress', { id: it.id, state: 'skip', error: '已停止' });
+        return { done: 0, failed, cancelled: true, dir: null, albumId: null };
+      }
+      publishingConversion = true;
+      lib.beginEdit();
+      const publish = converted.filter(it => it.src.path.toLowerCase() !== it.final.toLowerCase());
+      try { await moveFilesAsync(publish.map(it => ({ from: it.target, to: it.final }))); }
+      catch (e) {
+        for (const it of converted) post('convertProgress', { id: it.id, state: 'fail', error: e.message });
+        failed.push({ file: path.basename(publish[0].final), error: e.message });
+        return { done: 0, failed, cancelled: false, dir: null, albumId: null };
+      }
       // the originals go to the Trash; a track that is playing is stopped first
       const leaving = new Set(converted.map(i => i.src.path.toLowerCase()));
       const cur = engine.track;
       const touches = !!(cur && cur.codec !== 'YouTube' && leaving.has(cur.path.toLowerCase()));
       let wasPlaying = false, pos = 0;
       if (touches) { wasPlaying = engine.isPlaying; pos = engine.position; engine.stop(); await new Promise(r => setTimeout(r, 250)); }
-      else engine.invalidateNext();
+      else if (leaving.has(player.peekNext()?.path?.toLowerCase())) engine.invalidateNext();
       const moved = {};
       const albums = [...new Set(converted.map(i => i.src.albumId))];
       if (cue) {
@@ -948,7 +968,7 @@ async function convertJobRun(a, cue) {
         for (const it of converted) {
           try {
             await shell.trashItem(it.src.path);
-            if (it.target.toLowerCase() !== it.final.toLowerCase()) fs.renameSync(it.target, it.final);
+            if (it.src.path.toLowerCase() === it.final.toLowerCase()) await moveFilesAsync([{ from: it.target, to: it.final }]);
             else moved[it.src.path] = it.final;
             done++;
             post('convertProgress', { id: it.id, state: 'done' });
@@ -966,7 +986,12 @@ async function convertJobRun(a, cue) {
       if (touches && !cue) { try { await player.reload(pos, wasPlaying); } catch (e) { Log.error('Resume after convert', e); } }
     } else if (!replace && converted.length && S.folders.some(f => isUnder(dir, f))) lib.startScan();
     return { done, failed, cancelled: ac.signal.aborted, dir: replace ? null : outFolders.size === 1 ? [...outFolders][0] : dir, albumId };
-  } finally { convertJob = null; }
+  } finally {
+    if (replace) for (const it of items) if (fs.existsSync(it.src.path)) {
+      try { fs.unlinkSync(it.target); } catch (e) { if (e.code !== 'ENOENT') Log.error('Conversion staging', e); }
+    }
+    convertInputs.clear(); publishingConversion = false; convertJob = null;
+  }
 }
 
 function moveTrackIds(moved) {
@@ -1874,7 +1899,13 @@ app.whenReady().then(async () => {
   buildMenu();
   // library.json (tens of MB in a large library) is read while the window opens; the modules read the library as they
   // start, so they and the playback core (a module's) come after it; the page's requests wait for that (startup)
-  const loading = lib.load().catch(e => Log.error('Load library', e));
+  const loading = (async () => {
+    if (fs.existsSync(renameDir)) {
+      try { for (const error of await moveFilesAsync(null, renameDir)) Log.error('Recover rename', new Error(error)); }
+      catch (e) { Log.error('Recover rename', e); }
+    }
+    await lib.load();
+  })().catch(e => Log.error('Load library', e));
   // what 設定 → 其他 → 更新與擴充套件 staged for this start (updater.js)
   try { Updater.applyPending(app.getVersion()); } catch (e) { Log.error('[ext] pending', e); }
   createWindow();

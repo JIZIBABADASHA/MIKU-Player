@@ -196,8 +196,8 @@ public static class AudioConverter
             }
             default: throw new InvalidOperationException("不支援的格式：" + fmt);
         }
-        string part = target + ".miku-part";
-        args.AddRange(new[] { "-y", part });
+        string part = Path.Combine(Path.GetDirectoryName(target), "MIKU-" + Guid.NewGuid().ToString("N") + ".miku-part");
+        args.AddRange(new[] { "-n", part });
 
         try
         {

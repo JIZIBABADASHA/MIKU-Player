@@ -149,3 +149,18 @@ test('removing the second duplicate keeps the first in its original position aft
   assert.deepEqual(p.queue, ['A', 'B', 'C']);
   assert.equal(p.index, 2);
 });
+test('unchanged queue keeps its preload and accepts in-flight radio after a metadata refresh', async () => {
+  const { player: p, engine: e, tracks, settings } = make();
+  const answer = deferred();
+  p.continuation = { id: 'test', ask: () => answer.promise };
+  await p.playList(['A'], 0, false, 0, { ext: 'test' });
+  const saved = settings.queue;
+  let invalidated = 0;
+  e.invalidateNext = () => invalidated++;
+  tracks.delete('D'); p.validate();
+  assert.equal(invalidated, 0); assert.equal(settings.queue, saved);
+  answer.resolve(['B', 'C']); await turn();
+  assert.deepEqual(p.queue, ['A', 'B', 'C']);
+  tracks.delete('B'); p.validate();
+  assert.equal(invalidated, 2); assert.equal(p.peekNext().id, 'C');
+});

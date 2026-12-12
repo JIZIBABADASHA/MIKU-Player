@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
 const { Log, decodeUnknown } = require('./common');
 const { Ffmpeg } = require('./ffmpeg');
+const { moveFilesAsync } = require('./file-moves');
 
 const isDsd = t => t.codec === 'DSF' || t.codec === 'DFF';
 const isLossy = t => ['MP3', 'AAC', 'OGG', 'OPUS', 'WMA', 'YouTube'].includes(t.codec);
@@ -118,8 +119,8 @@ async function convert(t, target, o, dsdRate, picture, progress, signal, part = 
       args.push(...(enc.has('libopus') ? ['-c:a', 'libopus'] : ['-c:a', 'opus', '-strict', '-2']), '-b:a', o.opusKbps + 'k', '-f', 'opus'); break;
     default: throw new Error('不支援的格式：' + fmt);
   }
-  const tmp = target + '.miku-part';
-  args.push('-y', tmp);
+  const tmp = path.join(path.dirname(target), 'MIKU-' + crypto.randomUUID() + '.miku-part');
+  args.push('-n', tmp);
   try {
     await new Promise((resolve, reject) => {
       if (!Ffmpeg.path) return reject(new Error('找不到 FFmpeg'));
@@ -145,7 +146,7 @@ async function convert(t, target, o, dsdRate, picture, progress, signal, part = 
         resolve();
       });
     });
-    fs.renameSync(tmp, target);
+    await moveFilesAsync([{ from: tmp, to: target }]);
     progress && progress(1);
   } finally {
     try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch { }

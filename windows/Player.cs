@@ -697,6 +697,9 @@ public sealed class Player
     {
         lock (_lock)
         {
+            // Keep the preload, in-flight radio request and queue snapshot on metadata-only refreshes.
+            if (_queue.TrueForAll(id => _lib.GetTrack(id) != null) &&
+                (_unshuffled == null || _unshuffled.TrueForAll(id => _lib.GetTrack(id) != null))) return;
             string cur = _index >= 0 && _index < _queue.Count ? _queue[_index] : null;
             int beforeCurrent = _queue.Take(Math.Max(0, _index)).Count(id => _lib.GetTrack(id) != null);
             if (cur != null && _lib.GetTrack(cur) == null) Interlocked.Increment(ref _loadVersion);

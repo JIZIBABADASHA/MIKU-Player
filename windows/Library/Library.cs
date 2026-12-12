@@ -471,9 +471,9 @@ public sealed class MusicLibrary
         public void Dispose() => Interlocked.Exchange(ref _library, null)?._refreshGate.Release();
     }
 
-    internal async Task<Edit> BeginEdit()
+    internal async Task<Edit> BeginEdit(CancellationToken ct = default)
     {
-        await _refreshGate.WaitAsync().ConfigureAwait(false);
+        await _refreshGate.WaitAsync(ct).ConfigureAwait(false);
         return new Edit(this);
     }
 
@@ -486,6 +486,7 @@ public sealed class MusicLibrary
     {
         // one at a time, and not during a folder refresh: each builds the library from a snapshot of it, so two at once
         // (several albums' covers written together) would put back the tracks the other one had just read again
+        if (Progress.Scanning) throw new InvalidOperationException("媒體庫正在掃描，請等掃描完成後再試");
         _refreshGate.Wait();
         try { return RereadAlbumNow(albumId, moved); }
         finally { _refreshGate.Release(); }

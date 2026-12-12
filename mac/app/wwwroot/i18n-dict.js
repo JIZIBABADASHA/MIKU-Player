@@ -1689,6 +1689,9 @@ Object.assign(I18N_DICT["ja"], {"光碟資料沒有寫入完成，請再試一�
 Object.assign(I18N_DICT["zh-Hans"], {"檔案處理程式已中止": "文件处理程序已中止"});
 Object.assign(I18N_DICT["en"], {"檔案處理程式已中止": "File processing stopped unexpectedly."});
 Object.assign(I18N_DICT["ja"], {"檔案處理程式已中止": "ファイルの処理が中断されました。"});
+Object.assign(I18N_DICT["zh-Hans"], {"預設強度": "预设强度"});
+Object.assign(I18N_DICT["en"], {"預設強度": "Strength"});
+Object.assign(I18N_DICT["ja"], {"預設強度": "効果の強さ"});
 
 // Mac-native audio additions survive Windows UI synchronization.
 Object.assign(I18N_DICT.en, {

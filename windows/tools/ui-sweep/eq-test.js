@@ -251,6 +251,21 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   await page.waitForTimeout(300);
   s = await st();
   check(s.graphic && s.gains[1] > 2 && Math.abs(s.gains[10]) < 1, 'a preset in 基礎: slider positions of its curve', s.gains.join(' '));
+  const level = await page.evaluate(() => {
+    const pick = n => document.querySelectorAll('.dsp-strength button')[n].click();
+    const gains = () => Dsp.cfg.bands.map(b => b.gain);
+    const full = gains();
+    pick(0); const light = gains();
+    pick(1); const half = gains();
+    pick(2); const back = gains();
+    Dsp.cfg.preampDb = 3.2;
+    document.querySelector('.dsp-builtins [data-name="平直"]').click();
+    const zero = Dsp.cfg.preampDb;
+    document.querySelector('.dsp-builtins [data-name="低頻增強"]').click();
+    return { zero, exact: full.every((v,i) => back[i] === v && Math.abs(light[i] - v/4) <= .051 && Math.abs(half[i] - v/2) <= .051) };
+  });
+  check(level.zero === 0 && level.exact, 'preset restores zero preamp; strength always uses the original curve', JSON.stringify(level));
+  await page.waitForTimeout(300);
   // keys and a double-click
   await page.focus('.geq-track:nth-child(1)').catch(() => {});
   await page.evaluate(() => document.querySelectorAll('.geq-track')[12].focus());

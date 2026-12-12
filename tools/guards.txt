@@ -259,7 +259,7 @@ dsp-save-no-clobber2 | windows/wwwroot/dsp.js | const free = this\.freeName\(to,
 dsp-save-no-clobber3 | windows/wwwroot/dsp.js | const name = this\.freeName\(want, this\.presetNames\(\)\);
 dsp-eq-builtin-chips | windows/wwwroot/dsp.js | for \(const p of allPresets\.filter\(p => p\.builtin\)\) builtins\.append\(
 dsp-eq-own-all     | windows/wwwroot/dsp.js | const mine = App\.settings\.presets \|\| \[\], cur = this\.isOwn\(this\.cfg\.presetName \|\| ''\)
-dsp-eq-own-curve   | windows/wwwroot/dsp.js | const u = is\(mine\.bands\), i = is\(b\.bands\.map
+dsp-eq-own-curve   | windows/wwwroot/dsp.js | const original = b\.bands\.map[\s\S]{1,400}const u = is\(mine\.bands\), i = same\(cur, live\(scale\(original\)\)\) \|\| same\(cur, live\(scale\(geqBands\(geqFit\(original\)\)\)\)\)
 dsp-eq-own-remember | windows/wwwroot/dsp.js | this\.setOwn\(p\.builtin \? '' : p\.name\)
 dsp-short-window   | windows/wwwroot/app.css | @media \(max-height: 1000px\) \{\n  #dsp\.full \.dsp-status \{ gap: 8px;
 dsp-short-plot     | windows/wwwroot/app.css | --geq-h: clamp\(150px, calc\(100vh - 472px\), 300px\);
@@ -331,8 +331,8 @@ fileserver-range-h    | windows/Audio/FileServer.cs   | static long RangeNum\(st
 win-occlusion-h       | windows/Host/MainForm.cs      | Post\("windowVisibility", new \{ visible = shown \}\)
 win-bridge-h          | windows/wwwroot/index.html    | <script src="win-bridge\.js\?v=
 win-bridge-ev-h       | windows/wwwroot/win-bridge.js | Host\.on\('windowVisibility'
-lib-load-async-W-h    | windows/Host/MainForm.cs      | _libLoad = Task\.Run\(\(\) => \{ try \{ _lib\.Load\(\);
-lib-load-async-M-h    | mac/app/main/main.js          | const loading = lib\.load\(\)\.catch
+lib-load-async-W-h    | windows/Host/MainForm.cs      | _libLoad = Task\.Run\(\(\) => \{\s*try \{ FileMoves\.Recover\([^\n]+\n[^\n]+\n\s*try \{ _lib\.Load\(\);
+lib-load-async-M-h    | mac/app/main/main.js          | const loading = \(async \(\) => \{[\s\S]{1,500}await lib\.load\(\);
 lib-load-stream-h     | windows/Library/Library.cs    | Json\.LoadLarge<LibraryCache>\(AppPaths\.Library\)
 rpc-wait-start-W-h    | windows/Host/MainForm.cs      | async Task<object> HandleRpc\(string m, JsonElement a\)\s*\{\s*if \(!_started\.Task\.IsCompleted\) await _started\.Task;
 rpc-wait-start-M-h    | mac/app/main/main.js          | async function handleRpc\(m, a\) \{\s*if \(!started\) await startup;
@@ -410,6 +410,6 @@ cd-complete-receipt-W | windows/Library/Cd.cs | File\.ReadAllText\(path \+ "\.co
 player-request-M | mac/app/main/player.js | const version = \+\+this\.loadVersion
 player-request-W | windows/Player.cs | long version = Interlocked\.Increment\(ref _loadVersion\)
 badge-text-only | windows/tools/ui-sweep/badge-test.js | createTreeWalker\(s, NodeFilter\.SHOW_TEXT\)
-rename-worker-M | mac/app/main/main.js | await moveFilesAsync\(files\)
+rename-worker-M | mac/app/main/main.js | await moveFilesAsync\(files, renameDir\)
 rename-copy-exclusive-M | mac/app/main/file-moves.js | fs\.openSync\(to, 'wx'
 stage-drain-W | De-Asspy/src/ProDsp/Stage.cs | while \(Volatile\.Read\(ref _readers\) != 0\)

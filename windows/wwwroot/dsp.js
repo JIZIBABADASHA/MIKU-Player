@@ -337,14 +337,14 @@ const Dsp = {
   eqSnap(text) {
     const c = this.cfg, ext = {};
     for (const [id, m] of this.eqExts()) ext[id] = this.extState(id, m);
-    return { text, bands: JSON.parse(JSON.stringify(c.bands)), presetName: c.presetName || '', preampDb: c.preampDb, ext };
+    return { text, bands: JSON.parse(JSON.stringify(c.bands)), presetName: c.presetName || '', presetStrength: c.presetStrength, preampDb: c.preampDb, ext };
   },
   undoRow() {
     const u = this.eqUndo;
     if (!u) return null;
     return h('div', { class: 'dsp-row geq-note' }, h('span', { class: 'dsp-hint grow', style: { margin: 0 } }, u.text),
       h('button', { class: 'btn small ghost', onclick: () => this.set(c => {
-        c.bands = u.bands; c.presetName = u.presetName; c.preampDb = u.preampDb; this.eqUndo = null;
+        c.bands = u.bands; c.presetName = u.presetName; c.presetStrength = u.presetStrength; c.preampDb = u.preampDb; this.eqUndo = null;
         for (const [id, m] of this.eqExts()) if (id in u.ext) this.extApply(id, m, u.ext[id]);
       }) }, T('復原')));
   },
@@ -711,7 +711,11 @@ const Dsp = {
       c.bands = view === 'basic' ? geqBands(geqFit(p.bands)) : p.bands.map(b => ({ ...b }));
       if (!c.bands.length) c.bands = defaultBands();
       c.presetName = p.name; this.eqPicked = p.name; this.setOwn(p.builtin ? '' : p.name);
-      if (p.preampDb) c.preampDb = p.preampDb;
+      c.presetStrength = 100;
+      // Zero is a valid gain. Older saves did not distinguish auto from manual zero.
+      if (Number.isFinite(p.preampDb)) c.preampDb = p.preampDb;
+      if (typeof p.autoPreamp === 'boolean') c.autoPreamp = p.autoPreamp;
+      else if (!p.builtin && p.preampDb) c.autoPreamp = false;
       c.eqOn = true; this.sel = 0; this.eqUndo = null;
       // a module's bands saved with the preset (a preset without them: none; its other choices stay as they are)
       for (const [id, m] of this.eqExts()) this.extApply(id, m, p.ext && p.ext[id]);
@@ -748,7 +752,24 @@ const Dsp = {
     if (advOk) viewSeg.lastChild.title = eqMod ? T('每一段都能細調：類型、聲道、斜率、單獨聽、A/B') : T('每一段的類型、頻率、增益、Q');
     const eqKids = [h('div', { class: 'dsp-row dsp-eqview' }, viewSeg, builtins)];
     eqKids.unshift(chips);
-    const actions = (...extra) => h('div', { class: 'dsp-row dsp-actions' }, ...extra,
+    // Rescale from the original curve, never from the last reduced curve.
+    // Keep the actual format when switching between the basic and advanced editors.
+    const chosen = allPresets.find(p => p.builtin && p.name === cfg.presetName && p.bands.length);
+    this.strength = null;
+    if (chosen && !this.isOwn(chosen.name)) {
+      const strength = seg([25, 50, 100].map(n => [n, n + '%']), cfg.presetStrength || 100, n => this.set(c => {
+        const bands = isGraphic(c.bands) ? geqBands(geqFit(chosen.bands)) : chosen.bands;
+        c.bands = bands.map(b => ({ ...b, gain: Math.round(b.gain * n / 10) / 10 }));
+        c.presetStrength = n;
+        c.eqOn = true;
+      }, true));
+      strength.setAttribute('role', 'group');
+      strength.setAttribute('aria-label', T('預設強度'));
+      for (const b of strength.children) b.setAttribute('aria-pressed', String(b.classList.contains('on')));
+      this.strength = h('div', { class: 'dsp-strength', style: { display: 'flex', gap: '6px', alignItems: 'center' } },
+        h('span', { class: 'muted' }, T('預設強度')), strength);
+    }
+    const actions = (...extra) => h('div', { class: 'dsp-row dsp-actions' }, ...extra, this.strength,
       h('span', { class: 'grow' }),
       h('button', { class: 'btn small ghost', onclick: () => {
         // the whole EQ: MIKU's bands and the modules' bands (進階), with a way back
@@ -1145,6 +1166,7 @@ const Dsp = {
     const n = this.cfg.presetName || '', mine = App.settings.presets || [];
     const p = this.chips.querySelector('.dsp-slot-pick'), t = p.querySelector('.dsp-slot-n');
     const own = this.isOwn(n);
+    if (this.strength && (own || !n)) this.strength.remove();
     if (own) this.eqPicked = n; else if (n) this.eqPicked = '';
     const was = !n && this.eqPicked && mine.some(x => x.name === this.eqPicked) ? this.eqPicked : '';
     t.textContent = own ? n : was ? T`${was}（已修改）` : '';
@@ -1167,7 +1189,9 @@ const Dsp = {
     const live = l => (l || []).filter(x => x.on !== false && !isIdentity(x)), cur = live(this.cfg.bands);
     const same = (x, y) => x.length === y.length && x.every((v, k) => normType(v.type) === normType(y[k].type) && Math.abs(v.fc - y[k].fc) < 0.5 && Math.abs(v.gain - y[k].gain) < 0.05 && Math.abs((v.q || 0.707) - (y[k].q || 0.707)) < 0.005);
     const is = bands => same(cur, live(bands)) || same(cur, live(geqBands(geqFit(bands || []))));
-    const u = is(mine.bands), i = is(b.bands.map(([type, fc, gain, q]) => ({ on: true, type, fc, gain, q })));
+    const original = b.bands.map(([type, fc, gain, q]) => ({ on: true, type, fc, gain, q }));
+    const scale = bands => bands.map(x => ({ ...x, gain: Math.round(x.gain * (this.cfg.presetStrength || 100) / 10) / 10 }));
+    const u = is(mine.bands), i = same(cur, live(scale(original))) || same(cur, live(scale(geqBands(geqFit(original)))));
     if (u !== i) return u;
     let own = this.eqOwn;
     if (own === undefined) { try { own = localStorage.getItem('miku.dsp.eqOwn'); } catch { own = null; } }
@@ -1346,7 +1370,7 @@ const Dsp = {
   presetNames(but) { return [...BUILTIN_PRESETS.map(p => p.name), ...(App.settings.presets || []).filter(p => p !== but).map(p => p.name)]; },
   putPreset(name, said) {
     const list = [...(App.settings.presets || [])], at = list.findIndex(p => p.name === name);
-    const p = { name, preampDb: this.cfg.autoPreamp ? 0 : this.cfg.preampDb, bands: this.cfg.bands.map(b => ({ ...b })) };
+    const p = { name, autoPreamp: !!this.cfg.autoPreamp, preampDb: this.cfg.autoPreamp ? 0 : this.cfg.preampDb, bands: this.cfg.bands.map(b => ({ ...b })) };
     // the modules' parts of the EQ (De-Asspy: its bands, linear phase), so the preset sounds the same when chosen
     for (const [id, m] of this.eqExts()) { const st = this.extState(id, m); if (st != null) (p.ext = p.ext || {})[id] = st; }
     if (at >= 0) list[at] = p; else list.push(p);   // (one saved again keeps its place)

@@ -493,7 +493,10 @@ public sealed class MainForm : Form
         Controls.Add(_web);
 
         _lib = new MusicLibrary(_s);
-        _libLoad = Task.Run(() => { try { _lib.Load(); } catch (Exception ex) { Log.Error("Load library", ex); } });
+        _libLoad = Task.Run(() => {
+            try { FileMoves.Recover(Path.Combine(AppPaths.Root, "rename-journal")); }
+            catch (Exception ex) { Log.Error("Recover renames", ex); }
+            try { _lib.Load(); } catch (Exception ex) { Log.Error("Load library", ex); } });
         _cd = new CdService(_s);
         _cd.Changed += () => { var d = _cd.Disc; Post("cd", _cd.Info()); if (d != null) Post("art", new { kind = "a", id = d.Album.Id }); ValidateQueue(); };
         _cd.RipProgress += p => Post("cdRip", p);
@@ -1488,7 +1491,7 @@ public sealed class MainForm : Form
                 _engine.Stop();
                 await Task.Delay(250);   // let a decoder / ffmpeg reading the file let go of it
             }
-            else _engine.InvalidateNext();   // a preloaded next track may be one of them
+            else if (_engine.PeekNext?.Invoke() is { } upcoming && paths.Contains(upcoming.Path)) _engine.InvalidateNext();
 
             try
             {
@@ -1619,7 +1622,7 @@ public sealed class MainForm : Form
                     Post("convertProgress", new { id = j.Id, state = "skip", error = "已經有同名的檔案" });
                     continue;
                 }
-                items.Add(new ConvertItem(j.Id, j.Src, j.Start, j.Length, j.Meta, same ? Path.Combine(folder, stem + ".miku-new" + ext) : final, final));
+                items.Add(new ConvertItem(j.Id, j.Src, j.Start, j.Length, j.Meta, Path.Combine(folder, "MIKU-" + Guid.NewGuid().ToString("N") + ".miku-new"), final));
             }
             else
             {
@@ -1638,10 +1641,16 @@ public sealed class MainForm : Form
             }
         }
 
+        // Reserve only the inputs we will replace. Other albums can still be edited during encoding.
+        var inputs = replace ? items.Select(i => i.Src.Path).ToHashSet(StringComparer.OrdinalIgnoreCase) : new HashSet<string>();
+        lock (_tagsBusy)
+        {
+            if (inputs.Overlaps(_tagsBusy)) throw new InvalidOperationException("這張專輯正在寫入，請等它完成");
+            _tagsBusy.UnionWith(inputs);
+        }
         var cts = _convertJob = new CancellationTokenSource();
         try
         {
-            using var edit = await _lib.BeginEdit();
             var converted = new List<ConvertItem>();
             object gate = new();
             int done = 0;
@@ -1669,7 +1678,7 @@ public sealed class MainForm : Form
                     catch (Exception ex)
                     {
                         Log.Error("Convert " + it.Src.Path, ex);
-                        lock (gate) failed.Add(new { file = Path.GetFileName(it.Target), error = ex.Message });
+                        lock (gate) failed.Add(new { file = Path.GetFileName(it.Final), error = ex.Message });
                         Post("convertProgress", new { id = it.Id, state = "fail", error = ex.Message });
                     }
                     finally { slots.Release(); }
@@ -1680,13 +1689,27 @@ public sealed class MainForm : Form
             string albumId = null;
             if (replace && converted.Count > 0)
             {
+                using var edit = await _lib.BeginEdit(cts.Token);
+                cts.Token.ThrowIfCancellationRequested();
+                // Publish only completed files. Never index partial outputs during a long conversion.
+                foreach (var it in converted.ToArray())
+                {
+                    if (string.Equals(it.Src.Path, it.Final, StringComparison.OrdinalIgnoreCase)) continue;
+                    try { File.Move(it.Target, it.Final); }
+                    catch (Exception ex)
+                    {
+                        converted.Remove(it);
+                        failed.Add(new { file = Path.GetFileName(it.Final), error = ex.Message });
+                        Post("convertProgress", new { id = it.Id, state = "fail", error = ex.Message });
+                    }
+                }
                 // the originals go to the Recycle Bin; a track that is playing is stopped first (its file must be let go)
                 var leaving = new HashSet<string>(converted.Select(i => i.Src.Path), StringComparer.OrdinalIgnoreCase);
                 var cur = _engine.Track;
                 bool touches = cur != null && !cur.IsLive && leaving.Contains(cur.Path);
                 bool wasPlaying = false; double pos = 0;
                 if (touches) { wasPlaying = _engine.IsPlaying; pos = _engine.Position; _engine.Stop(); await Task.Delay(250); }
-                else _engine.InvalidateNext();
+                else if (_engine.PeekNext?.Invoke() is { } upcoming && leaving.Contains(upcoming.Path)) _engine.InvalidateNext();
                 var moved = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 var albums = converted.Select(i => i.Src.AlbumId).Distinct().ToList();
                 if (cue != null)
@@ -1708,14 +1731,14 @@ public sealed class MainForm : Form
                         try
                         {
                             AudioConverter.Recycle(it.Src.Path);
-                            if (!string.Equals(it.Target, it.Final, StringComparison.OrdinalIgnoreCase)) File.Move(it.Target, it.Final);
+                            if (string.Equals(it.Src.Path, it.Final, StringComparison.OrdinalIgnoreCase)) File.Move(it.Target, it.Final);
                             else moved[it.Src.Path] = it.Final;
                             done++;
                             Post("convertProgress", new { id = it.Id, state = "done" });
                         }
                         catch (Exception ex)
                         {
-                            // the original stays: drop the new file so nothing is there twice
+                            // Only clean our staging file if the original still exists.
                             if (File.Exists(it.Src.Path)) { try { File.Delete(it.Target); } catch { } }
                             failed.Add(new { file = Path.GetFileName(it.Src.Path), error = ex is IOException ? "檔案正在被其他程式使用：" + ex.Message : ex.Message });
                             Post("convertProgress", new { id = it.Id, state = "fail", error = ex.Message });
@@ -1737,7 +1760,18 @@ public sealed class MainForm : Form
                 albumId,
             };
         }
-        finally { _convertJob = null; }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            foreach (var it in items) Post("convertProgress", new { id = it.Id, state = "skip", error = "已停止" });
+            return new { done = 0, failed, cancelled = true, dir = (string)null, albumId = (string)null };
+        }
+        finally
+        {
+            if (replace) foreach (var it in items)
+                if (File.Exists(it.Src.Path)) try { File.Delete(it.Target); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            lock (_tagsBusy) _tagsBusy.ExceptWith(inputs);
+            _convertJob = null;
+        }
     }
 
     /// <summary>
@@ -1761,7 +1795,7 @@ public sealed class MainForm : Form
                     if (File.Exists(side) && sides.Add(side)) files.Add((side, sideTo));
                 }
             }
-            FileMoves.MoveBatch(files, (from, to) => WhenFree(() => File.Move(from, to)));
+            FileMoves.MoveBatch(files, (from, to) => WhenFree(() => File.Move(from, to)), Path.Combine(AppPaths.Root, "rename-journal"));
             foreach (var p in plan) if (p.From != p.To) moved[p.From] = p.To;
         }
         catch (Exception ex)
