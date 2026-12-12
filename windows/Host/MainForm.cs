@@ -276,7 +276,9 @@ public sealed class MainForm : Form
                 Log.Info("YouTube capture " + m);
             }
             else if (m != null && m.StartsWith("yt-err:")) { Log.Info("YouTube audio hook: " + m); Post("error", new { message = "無法把 YouTube 的聲音導入 MIKU：" + m[7..] }); }
-            else if (m == "yt-pause") { if (_engine.Track?.IsLive == true && _engine.IsPlaying) _engine.Pause(); PostSoon("state"); }
+            // the page paused (its own button, or MIKU paused it because a library song is loading: Loading → PauseYt).
+            // Not while a load runs: the song clicked from YouTube Music stayed paused (the pause took the load's play)
+            else if (m == "yt-pause") { if (_engine.Track?.IsLive == true && _engine.IsPlaying && !_engine.IsLoading) _engine.Pause(false); PostSoon("state"); }
             else if (m != null && m.StartsWith("{"))
             {
                 try
@@ -596,9 +598,17 @@ public sealed class MainForm : Form
 
     static readonly uint[] MediaVks = { 0xB3, 0xB0, 0xB1, 0xB2 };   // play/pause, next, previous, stop (ids 1..4)
 
+    int _keyWaiting;   // a media key pressed while MIKU starts (its id; 0: none)
+
     void MediaKey(int id)
     {
-        if (!_started.Task.IsCompleted) return;   // the library is still loading: there is no queue to play yet
+        if (!_started.Task.IsCompleted)
+        {
+            // the library is still loading (no queue yet): the key is done once it is read, not dropped (AU-6: the keys
+            // work right after launch). Pressed again meanwhile: done once, the last key wins
+            if (Interlocked.Exchange(ref _keyWaiting, id) == 0) _ = MediaKeyWhenStarted();
+            return;
+        }
         // while YouTube is the source, media keys drive the YouTube player (like MIKU's own buttons)
         switch (id)
         {
@@ -607,6 +617,13 @@ public sealed class MainForm : Form
             case 3: _ = LiveActive ? YtClick(".previous-button") : _player.Previous(); break;
             case 4: if (LiveActive) PauseYt(); else _engine.Pause(); break;
         }
+    }
+
+    async Task MediaKeyWhenStarted()
+    {
+        await _started.Task;   // back on the UI thread
+        int id = Interlocked.Exchange(ref _keyWaiting, 0);
+        if (id != 0 && !_closing && !IsDisposed) MediaKey(id);
     }
 
     delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
@@ -1023,6 +1040,8 @@ public sealed class MainForm : Form
         };
         core.Navigate($"https://{AppHost}/index.html");   // the page loads while the library does
         await _libLoad;
+        // closed while the library was read: OnFormClosing has stopped the modules already, none is started after it
+        if (_closing || IsDisposed) return;
         try { StartExtensions(core); } catch (Exception ex) { Log.Error("[ext] start", ex); }
         _started.TrySetResult();
     }

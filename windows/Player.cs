@@ -187,12 +187,16 @@ public sealed class Player
             if (Current != t) return;   // something else was chosen meanwhile
         }
         await Engine.LoadAsync(t, pos, play);
-        // loaded paused (previous / next while paused): a module going on with the queue is still asked if this is its
-        // last track, or nothing comes after it when play goes on; no random songs until it plays
-        if (Engine.IsLoaded) { _failures = 0; if (play) { Started(t); EnsureAutoNext(); } else EnsureAutoNext(false); }
+        bool failed = Engine.LastLoadFailed;
+        if (!failed) _failures = 0;
+        // it plays, or a load still running for it will (Play pressed while a paused load ran, or the engine reopening it
+        // to play): decided from the engine, not from how it was asked, so Space during the load counts too. Not when the
+        // listener chose another track meanwhile (that load reports its own)
+        if (!failed && Engine.PlayIntended && Engine.Track?.Id == t.Id && Current?.Id == t.Id) { Started(t); EnsureAutoNext(); }
         // only skip ahead for an unreadable file; if the DAC couldn't be opened every track would fail the same way,
-        // so stay on the chosen one (the error is shown) instead of jumping to the next song
-        else if (play && !Engine.LastFailureWasDevice && ++_failures < 3 && Engine.Track == t)
+        // so stay on the chosen one (the error is shown) instead of jumping to the next song. A load that ended paused
+        // (Pause pressed while it ran) is not a failure: before, it skipped to the next song and played it
+        else if (failed && play && !Engine.LastFailureWasDevice && ++_failures < 3 && Engine.Track == t && Current?.Id == t.Id)
         {
             // unreadable file: move on rather than stalling the queue
             Track next = null;
@@ -206,9 +210,10 @@ public sealed class Player
                 EnsureAutoNext(false);
             }
         }
-        // not opened for another reason (the DAC refused this track's format …): playback stays on it, but a module going
-        // on with the queue is still asked, so the next track is there to skip to instead of the queue ending here
-        else if (!Engine.IsLoaded && Continuation != null) EnsureAutoNext(false);
+        // loaded paused (previous / next while paused, Pause pressed while it loaded), or not opened for another reason
+        // (the DAC refused this track's format …): a module going on with the queue is still asked if this is its last
+        // track, so the next track is there; no random songs until it plays (Toggle: StartedOnPlay)
+        else EnsureAutoNext(false);
         NowChanged?.Invoke();
     }
 
@@ -327,7 +332,14 @@ public sealed class Player
         // the saved resume position are still the old song's then)
         if (Engine.IsLoaded || Engine.IsLoading)
         {
-            if (Engine.PlayIntended) Engine.Pause(); else Engine.Resume();
+            if (Engine.PlayIntended) Engine.Pause();
+            else
+            {
+                // a load running: Load reports the start once it is done
+                bool loading = Engine.IsLoading;
+                Engine.Resume();
+                if (!loading) StartedOnPlay();
+            }
             return Task.CompletedTask;
         }
         var t = Current;
@@ -338,7 +350,9 @@ public sealed class Player
 
     public Task Seek(double pos)
     {
-        if (Engine.IsLoaded) return Engine.SeekAsync(pos);
+        // a load running (the output not open yet: first song, a new sample rate in exclusive mode): the engine seeks the
+        // track it loads once it is done. Before, a load of its own here replaced the listener's and it ended paused
+        if (Engine.IsLoaded || Engine.IsLoading) return Engine.SeekAsync(pos);
         _s.ResumePosition = pos;
         var t = Current;
         return t == null ? Task.CompletedTask : Load(t, pos, false);
@@ -611,6 +625,22 @@ public sealed class Player
     void Started(Track t)
     {
         lock (_lock) { _playing = t; _playingSource = _s.QueueSource; }
+    }
+
+    /// <summary>
+    /// Play pressed on a track that was loaded paused and never started (Pause pressed while it loaded, or a core that
+    /// keeps a paused load open): it starts now, once (modules get its TrackPlayed, the queue goes on past it).
+    /// </summary>
+    void StartedOnPlay()
+    {
+        var t = Engine.Track;
+        if (t == null || t.IsLive) return;
+        lock (_lock)
+        {
+            if (_playing != null || Current?.Id != t.Id) return;
+            _playing = t; _playingSource = _s.QueueSource;
+        }
+        EnsureAutoNext();
     }
 
     /// <summary>The track playing is left: reported once (Played).</summary>

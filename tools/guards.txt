@@ -301,7 +301,7 @@ opus-scan-W        | windows/Library/Library.cs        | c is TagLib\.Ogg\.Codec
 seek-track-W       | windows/Audio/Engine.cs           | version != Volatile\.Read\(ref _loadVersion\)\) return;\s*// read only now[^\n]*\n\s*var t = Track;
 seek-paused-W      | windows/Audio/Engine.cs           | if \(!IsLoaded \|\| _wasapiStopped\)
 prev-restart-W     | windows/Player.cs                 | Engine\.Track\.Id == Current\?\.Id\) return Engine\.SeekAsync\(0\)
-pause-replaced-W   | windows/Audio/Engine.cs           | return c\.ReplacedAfter\(h\) \? null : FollowAudible
+pause-replaced-W   | windows/Audio/Engine.cs           | if \(!c\.ReplacedAfter\(h\)\) started = FollowAudible
 follow-lock-W      | windows/Audio/Engine.cs           | lock \(_followLock\)\s*\{\s*Track = t;
 reload-pending-W   | windows/Audio/Engine.cs           | if \(t != null && !pending\) await LoadAsync\(t, t\.IsLive \? 0 : pos, play, version\);
 preload-gen-W      | windows/Audio/Engine.cs           | Volatile\.Read\(ref _nextGen\) == gen
@@ -362,3 +362,16 @@ regress-engine-c   | tools/regress.sh                   | --engine "\$ENGINE"
 badge-settle-c     | windows/tools/ui-sweep/badge-test.js | IdleFx\.steps
 mock-hostlike-c    | windows/tools/ui-sweep/mock.js     | asio: \[\]
 yt-bar-wrap-c      | windows/wwwroot/app.css            | \.yt-bar \{ display: flex; flex-wrap: wrap;
+# 12-12 win2: second round on the Windows engine / player (play intent, start reports, seek while loading, keys at launch, probes, stamps)
+yt-pause-load-W     | windows/Host/MainForm.cs         | _engine\.IsPlaying && !_engine\.IsLoading\) _engine\.Pause\(false\)
+pause-internal-W    | windows/Audio/Engine.cs          | if \(!user && IsLoading\) return;\s*if \(user\) _wantPlay = false;
+started-intent-W    | windows/Player.cs                | if \(!failed && Engine\.PlayIntended && Engine\.Track\?\.Id == t\.Id && Current\?\.Id == t\.Id\) \{ Started\(t\); EnsureAutoNext\(\); \}
+paused-not-failed-W | windows/Player.cs                | else if \(failed && play && !Engine\.LastFailureWasDevice
+started-on-play-W   | windows/Player.cs                | if \(!loading\) StartedOnPlay\(\);
+seek-load-W         | windows/Player.cs                | if \(Engine\.IsLoaded \|\| Engine\.IsLoading\) return Engine\.SeekAsync\(pos\);
+media-key-wait-W    | windows/Host/MainForm.cs         | Interlocked\.Exchange\(ref _keyWaiting, id\) == 0\) _ = MediaKeyWhenStarted\(\)
+ogg-probe-ver-W     | windows/Audio/Engine.cs          | t\.ReadVer < Library\.TagReader\.Version
+probe-timeout-W     | windows/Audio/Engine.cs          | if \(!p\.WaitForExit\(3000\) \|\| !output\.Wait\(1000\)\)
+art-stamp-clear-W   | windows/Library/Artwork.cs       | Interlocked\.Increment\(ref _stampGen\);\s*(//[^\n]*\n\s*)*_stamps\.Clear\(\);
+ext-start-closing-W | windows/Host/MainForm.cs         | await _libLoad;\s*(//[^\n]*\n\s*)*if \(_closing \|\| IsDisposed\) return;\s*try \{ StartExtensions
+signal-unlocked-W   | windows/Audio/Engine.cs          | if \(signal\) FollowSignal\(started\);

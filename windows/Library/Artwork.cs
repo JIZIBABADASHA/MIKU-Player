@@ -277,7 +277,9 @@ public sealed class ArtworkService
     public void ForgetThumbs(string key)
     {
         Interlocked.Increment(ref _stampGen);
-        foreach (var k in _stamps.Keys) if (k == key || k.StartsWith(key + "_", StringComparison.Ordinal)) _stamps.TryRemove(k, out _);
+        // every stamp, not only this key's: a loose folder's tracks (t_<track>) show the album's picture or online
+        // picture too, and theirs kept from before served the old thumbnail for up to 30 s (LIB-13h). Made again on demand
+        _stamps.Clear();
         try { foreach (var f in Directory.EnumerateFiles(AppPaths.Thumbs, key + "_*.jpg")) File.Delete(f); } catch { }
     }
 

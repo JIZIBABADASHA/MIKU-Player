@@ -24,6 +24,9 @@ public interface IAudioEngine : IDisposable
     SignalInfo Signal { get; }
     /// <summary>The last load failed because the output device could not be opened (not because the file is bad).</summary>
     bool LastFailureWasDevice { get; }
+    /// <summary>The last load failed (an error, not a load that ended paused or was replaced by a newer one). A core
+    /// without it: not loaded counts as failed.</summary>
+    bool LastLoadFailed => !IsLoaded;
     Track Track { get; }
     bool IsPlaying { get; }
     bool IsLoaded { get; }
@@ -36,6 +39,9 @@ public interface IAudioEngine : IDisposable
 
     Task LoadAsync(Track t, double seek, bool play);
     void Pause();
+    /// <summary>user false: a pause the listener did not ask for (the YouTube page paused itself). It must not change how a
+    /// load running now ends (MIKU's core then leaves it to the load); a core without loads of its own just pauses.</summary>
+    void Pause(bool user) => Pause();
     void Resume();
     Task SeekAsync(double pos);
     void Stop();

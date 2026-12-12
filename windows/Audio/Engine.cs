@@ -120,6 +120,8 @@ public sealed class AudioEngine : IAudioEngine
     public SignalInfo Signal { get; private set; }
     /// <summary>The last load failed because the output device could not be opened (not because the file is bad).</summary>
     public bool LastFailureWasDevice { get; private set; }
+    /// <summary>The last load failed (a load that ended paused because Pause was pressed while it ran is not one).</summary>
+    public bool LastLoadFailed { get; private set; }
     public Track Track { get; private set; }
     public bool IsPlaying => _out != null && _out.PlaybackState == PlaybackState.Playing && !_paused;
     /// <summary>A load is running (the output may be closed meanwhile).</summary>
@@ -358,9 +360,17 @@ public sealed class AudioEngine : IAudioEngine
         try
         {
             using var p = Ffmpeg.Start(new[] { "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=sample_rate", "-of", "csv=p=0", path }, Ffmpeg.ProbePath);
-            string s = p.StandardOutput.ReadToEnd();
-            p.WaitForExit(3000);
-            return int.TryParse(s.Trim().Split('\n')[0].Trim(), out int r) ? r : 0;
+            // read while it runs and give up after 3 s: a hanging ffprobe (a file on a sleeping network drive) must not
+            // hold the load (and the engine's gate) for good
+            var output = p.StandardOutput.ReadToEndAsync();
+            _ = p.StandardError.ReadToEndAsync();
+            if (!p.WaitForExit(3000) || !output.Wait(1000))
+            {
+                try { p.Kill(true); } catch { }
+                Log.Info("ffprobe sample rate: no answer in 3 s for " + path);
+                return 0;
+            }
+            return int.TryParse(output.Result.Trim().Split('\n')[0].Trim(), out int r) ? r : 0;
         }
         catch { return 0; }
     }
@@ -370,13 +380,15 @@ public sealed class AudioEngine : IAudioEngine
     /// <summary>
     /// The rate FFmpeg decodes the track at. Opus always decodes at 48 kHz, but the library may hold the rate the file was
     /// made from (TagLib reads Opus' input rate, e.g. 44.1 kHz): played at that rate without resampling it ran about 8 %
-    /// slow. An .ogg may hold Opus too: asked once per file (Vorbis keeps its own rate).
+    /// slow. An .ogg may hold Opus too: asked once per file (Vorbis keeps its own rate), and only for a track read before
+    /// the tag rules that store Opus in .ogg as 48 kHz (TagReader version 3): every 44.1 kHz Vorbis file ran ffprobe once
+    /// per session before.
     /// </summary>
     static int DecodedRate(Track t)
     {
         if (t.IsLive || t.IsDsd) return t.SampleRate;
         if (t.Codec == "OPUS") return 48000;
-        if (t.Codec == "OGG" && t.SampleRate != 48000 && t.Path != null && !t.Path.Contains("://"))
+        if (t.Codec == "OGG" && t.SampleRate != 48000 && t.ReadVer < Library.TagReader.Version && t.Path != null && !t.Path.Contains("://"))
             return OggRates.GetOrAdd(t.Path, p => ProbeRate(p) is > 0 and var r ? r : t.SampleRate);
         return t.SampleRate;
     }
@@ -474,6 +486,7 @@ public sealed class AudioEngine : IAudioEngine
         try
         {
             LastFailureWasDevice = false;
+            LastLoadFailed = false;
             Loading?.Invoke(t);
             if (play && !t.IsLive && ReleaseOthers != null)
             {
@@ -501,6 +514,7 @@ public sealed class AudioEngine : IAudioEngine
             {
                 Log.Error("Load " + (t.IsLive ? "YouTube" : t.Path), ex);
                 LastFailureWasDevice = IsDeviceError(ex) || ex.Message.Contains("無法開啟") || ex.Message.Contains("獨佔模式");
+                LastLoadFailed = true;
                 TearDown();
                 // a device that failed (removed meanwhile, invalidated…) is opened afresh next time
                 if (LastFailureWasDevice) ReleaseDevice();
@@ -907,9 +921,15 @@ public sealed class AudioEngine : IAudioEngine
     }
 
     /// <summary>Pause the stream while keeping the initialized output (and the exclusive-mode DAC) open.</summary>
-    public void Pause()
+    public void Pause() => Pause(true);
+
+    /// <param name="user">false: not the listener's choice (the YouTube page paused itself, e.g. because MIKU asked it to
+    /// as a library song loads). It never changes how a load running now ends: then it does nothing, the load replaces
+    /// that output anyway. Before, it set the play intent to "paused" and the song clicked from YouTube Music stayed paused.</param>
+    public void Pause(bool user)
     {
-        _wantPlay = false;   // a load running now ends paused (LoadCore)
+        if (!user && IsLoading) return;
+        if (user) _wantPlay = false;   // a load running now ends paused (LoadCore)
         var o = _out;
         if (o == null || _paused) { if (IsLoading) Changed?.Invoke(); return; }
         var c = _chain;
@@ -961,8 +981,10 @@ public sealed class AudioEngine : IAudioEngine
     {
         int version = Volatile.Read(ref _loadVersion);
         var shown = Track;
-        if (shown == null || shown.IsLive) return;
-        if (_paused && !IsLoading) _pausedAt = ClampPos(pos, shown);   // the bar shows it at once
+        // a load running (the first song, or a library song after YouTube Music): the seek is for the track it loads
+        bool loading = IsLoading;
+        if (!loading && (shown == null || shown.IsLive)) return;
+        if (_paused && !loading) _pausedAt = ClampPos(pos, shown);   // the bar shows it at once
         await _gate.WaitAsync();
         try
         {
@@ -1211,28 +1233,44 @@ public sealed class AudioEngine : IAudioEngine
     /// again (repeat one) is announced too, so each loop counts as a play. Returns the track to announce with
     /// TrackStarted once the lock is released, or null.
     /// </summary>
-    Track FollowAudible(Segment aud)
+    /// <param name="signal">the signal path must be made for the new track: done with <see cref="FollowSignal"/> once
+    /// the lock is released (BuildSignal asks the loudness module and may run ffprobe; Pause and a load wait for the lock).</param>
+    Track FollowAudible(Segment aud, out bool signal)
     {
+        signal = false;
         if (aud?.Track == null || ReferenceEquals(aud, _lastAudible)) return null;
         _lastAudible = aud;
         _endedRaised = false;   // a track is heard again: the end of the queue is announced when it comes
         if (aud.FromSeek) return null;
         bool again = ReferenceEquals(aud.Track, Track);
         Track = aud.Track;
-        if (!again && Signal != null) Signal = BuildSignal(aud.Track, null, _plan);
+        signal = !again && Signal != null;
         return aud.Track;
+    }
+
+    /// <summary>The signal path of a track a gapless change made current (outside _followLock); a load that came
+    /// meanwhile has set its own track and signal, which stay.</summary>
+    void FollowSignal(Track t)
+    {
+        var plan = _plan;
+        var sig = BuildSignal(t, null, plan);
+        lock (_followLock) if (ReferenceEquals(Track, t) && ReferenceEquals(_plan, plan) && Signal != null) Signal = sig;
     }
 
     /// <summary>Follows what the DAC plays now (Pause, Reconfigure): the monitor may not have caught up with a gapless change.</summary>
     Track FollowHeard(PlaybackChain c)
     {
+        Track started = null;
+        bool signal = false;
         lock (_followLock)
         {
             if (!ReferenceEquals(c, _chain)) return null;
             long h = HeardFrames(c);
             // a load or seek written but not heard yet: what plays until then is the sound it replaces (AU-39)
-            return c.ReplacedAfter(h) ? null : FollowAudible(c.SegmentAt(h).audible);
+            if (!c.ReplacedAfter(h)) started = FollowAudible(c.SegmentAt(h).audible, out signal);
         }
+        if (signal) FollowSignal(started);
+        return started;
     }
 
     void Monitor()
@@ -1245,7 +1283,7 @@ public sealed class AudioEngine : IAudioEngine
             WatchExclusiveClock(played);
             long heard = Math.Max(0, played - c.Dsp.Latency);   // (HeardFrames)
             Track started = null;
-            bool ended = false;
+            bool ended = false, signal = false;
             // with LoadCore's track change: in between its Track and its new segment, the old song's gapless segment
             // was taken for a track change and Track went back to the old song
             lock (_followLock)
@@ -1263,9 +1301,10 @@ public sealed class AudioEngine : IAudioEngine
                         _lastAudible = aud;
                         if (!_endedRaised) { _endedRaised = true; ended = true; }
                     }
-                    else started = FollowAudible(aud);
+                    else started = FollowAudible(aud, out signal);
                 }
             }
+            if (signal) FollowSignal(started);
             if (ended) Ended?.Invoke();
             // a load that came meanwhile has set its own track: the change it replaced is not announced
             if (started != null && ReferenceEquals(Track, started)) TrackStarted?.Invoke(started);
