@@ -41,8 +41,6 @@ sealed class ExtensionManager
     /// <summary>The modules in use (De-Asspy only while 進階 DSP is on).</summary>
     IEnumerable<Loaded> Active => Advanced ? _loaded : _loaded.Where(l => !IsAdvanced(l.Dir));
 
-    public bool Any => _loaded.Count > 0;
-
     /// <summary>The first module that measures loudness (for ReplayGain), and its id; null when none.</summary>
     public (Miku.Extensibility.ILoudnessProvider Provider, string Id)? Loudness =>
         _loaded.Where(l => l.Ext is Miku.Extensibility.ILoudnessProvider).Select(l => ((Miku.Extensibility.ILoudnessProvider)l.Ext, l.Ext.Id))

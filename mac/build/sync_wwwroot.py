@@ -12,8 +12,8 @@ A replacement whose text is no longer found stops the script: look at what chang
 the replacement below.
 
 Mac-only files (never overwritten): settings.js, mac-bridge.js, mac-navigation.js. Windows' smooth.js is skipped because macOS
-handles wheel scrolling natively. The output picker (the end of art.js, from `const shortDevice`) comes from
-wwwroot-mac/outputs.js.
+handles wheel scrolling natively, and win-bridge.js because mac-bridge.js tells the page when the window is hidden. The
+output picker (the end of art.js, from `const shortDevice`) comes from wwwroot-mac/outputs.js.
 """
 import os, re, shutil, sys
 
@@ -23,7 +23,8 @@ DST = os.path.normpath(os.path.join(HERE, '..', 'app', 'wwwroot'))
 MAC = os.path.join(HERE, 'wwwroot-mac')
 
 MAC_OWNED = {'settings.js', 'mac-bridge.js', 'mac-navigation.js'}
-SKIP = {'mock.js', 'smooth.js'}  # Windows test helper and custom wheel scrolling
+# a local browser-preview mock (gitignored), Windows' custom wheel scrolling, and its covered-window hook (mac-bridge.js here)
+SKIP = {'mock.js', 'smooth.js', 'win-bridge.js'}
 
 # Mac suffixes added to the cache-busting ?v= of these scripts (whatever version the Windows side is on)
 VERSION_SUFFIX = {'core.js': '-macpower3-nativeaudio1', 'views.js': '-macperf1', 'settings.js': '-native-scroll1-nativeaudio2-lite1-cores1-label1-out1-adv1',
@@ -34,6 +35,7 @@ PATCHES = {
         ('<kbd>Ctrl F</kbd>', '<kbd>⌘F</kbd>'),
         ('<script src="core.js', '<script src="mac-bridge.js?v=macpower2"></script>\n<script src="mac-navigation.js?v=macswipe7"></script>\n<script src="core.js'),
         ('<script src="smooth.js?v=20261004s16-lite1-quiet1"></script>\n', ''),
+        ('<script src="win-bridge.js?v=1"></script>\n', ''),
     ],
     'core.js': [
         ("const MEDIA = 'https://media.miku';", "const MEDIA = 'miku-media://media';"),

@@ -71,7 +71,7 @@ public sealed class MusicLibrary
 
     public void Load()
     {
-        var cache = Json.Load<LibraryCache>(AppPaths.Library);
+        var cache = Json.LoadLarge<LibraryCache>(AppPaths.Library);
         // Older caches only recorded file modification times. Keep their historical order once,
         // then persist it so later tag edits cannot make existing music look newly imported.
         long migrationTime = DateTime.UtcNow.Ticks;

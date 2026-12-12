@@ -296,3 +296,16 @@ upd-drop-M        | mac/app/main/updater.js           | this\.dropUsedInstallers
 inst-manifest-W   | windows/installer.iss             | if CurStep = ssInstall then DropOldFiles\(\);
 pkg-upgrade-M     | mac/build/make_pkg.py             | <bundle id="{BUNDLE_ID}"/>
 inst-backups-W    | windows/installer.iss             | Name: "\{app\}\\wwwroot-backup\*"
+remote-static-sep-h   | windows/Host/RemoteServer.cs  | Path\.TrimEndingDirectorySeparator\(Path\.GetFullPath\(_root\)\) \+ Path\.DirectorySeparatorChar
+fileserver-range-h    | windows/Audio/FileServer.cs   | static long RangeNum\(string digits\)
+win-occlusion-h       | windows/Host/MainForm.cs      | Post\("windowVisibility", new \{ visible = shown \}\)
+win-bridge-h          | windows/wwwroot/index.html    | <script src="win-bridge\.js\?v=
+win-bridge-ev-h       | windows/wwwroot/win-bridge.js | Host\.on\('windowVisibility'
+lib-load-async-W-h    | windows/Host/MainForm.cs      | _libLoad = Task\.Run\(\(\) => \{ try \{ _lib\.Load\(\);
+lib-load-async-M-h    | mac/app/main/main.js          | const loading = lib\.load\(\)\.catch
+lib-load-stream-h     | windows/Library/Library.cs    | Json\.LoadLarge<LibraryCache>\(AppPaths\.Library\)
+rpc-wait-start-W-h    | windows/Host/MainForm.cs      | async Task<object> HandleRpc\(string m, JsonElement a\)\s*\{\s*if \(!_started\.Task\.IsCompleted\) await _started\.Task;
+rpc-wait-start-M-h    | mac/app/main/main.js          | async function handleRpc\(m, a\) \{\s*if \(!started\) await startup;
+art-stamp-W-h         | windows/Library/Artwork.cs    | await StampOf\(key, files\(\)\)
+art-stamp-M-h         | mac/app/main/artwork.js       | await this\.stampOf\(key, files\(\)\)
+yt-suspend-h          | windows/Host/MainForm.cs      | await core\.TrySuspendAsync\(\)

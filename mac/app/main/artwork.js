@@ -218,6 +218,7 @@ class ArtworkService extends EventEmitter {
     this.resizeGate = new Semaphore(1);
     this.onlineGate = new Semaphore(2);
     this.inflight = new Map();
+    this.stamps = new Map(); this.stampGen = 0;   // stampOf
     this.onlineInflight = new Map();
     this.dims = new Map();
     lib.on('tracksRead', tracks => this.reread(tracks));
@@ -333,7 +334,7 @@ class ArtworkService extends EventEmitter {
   async cached(key, size, source, files, frame = null) {
     size = Math.min(2400, Math.max(32, size <= 0 ? 600 : size));
     size = Sizes.find(s => s >= size);
-    const tag = files ? await this.stamp(files()) : '';
+    const tag = files ? await this.stampOf(key, files()) : '';
     const thumb = path.join(AppPaths.Thumbs, tag ? `${key}_${tag}_${size}.jpg` : `${key}_${size}.jpg`);
     try { return await fs.promises.readFile(thumb); } catch { }
     if (!this.inflight.has(thumb)) {
@@ -353,7 +354,22 @@ class ArtworkService extends EventEmitter {
     return this.inflight.get(thumb);
   }
 
+  /** The stamp of a picture's source files, kept 30 s: a page of covers asks for each one at several sizes, and every
+   *  request looked at the same five or six files again. A picture changed by MIKU itself (forgetThumbs) or a source list
+   *  that changed (a rescan) is looked at again at once; one changed behind MIKU's back, within 30 s. */
+  async stampOf(key, files) {
+    const joined = files.map(f => f || '-').join('\n'), now = Date.now(), c = this.stamps.get(key);
+    if (c && c.files === joined && now - c.at < 30000) return c.stamp;
+    const gen = this.stampGen, stamp = await this.stamp(files);
+    if (gen === this.stampGen) {
+      if (this.stamps.size > 4096) this.stamps.clear();
+      this.stamps.set(key, { files: joined, stamp, at: now });
+    }
+    return stamp;
+  }
   forgetThumbs(key) {
+    this.stampGen++;
+    for (const k of this.stamps.keys()) if (k === key || k.startsWith(key + '_')) this.stamps.delete(k);
     try { for (const f of fs.readdirSync(AppPaths.Thumbs)) if (f.startsWith(key + '_')) fs.unlinkSync(path.join(AppPaths.Thumbs, f)); } catch { }
   }
 
@@ -446,12 +462,6 @@ class ArtworkService extends EventEmitter {
       if (ok) found++;
       progress && progress({ done: ++done, total: missing.length, found });
     }
-  }
-  retryAlbum(id) {
-    const a = this.lib.getAlbum(id);
-    if (!a) return;
-    try { fs.unlinkSync(this.online('a_' + a.id) + MissExt); } catch { }
-    this.fetchAlbumOnline(a).catch(() => { });
   }
 
   // ───────────── manual choice ─────────────

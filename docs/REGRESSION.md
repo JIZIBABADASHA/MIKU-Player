@@ -136,6 +136,7 @@
 | LIB-10 | 資料夾暫時離線時保留其中已索引的歌曲。重新掃描後，已從曲庫移除的同名前綴資料夾（例如離線的 `Music` 和已移除的 `MusicBackup`）不可留下歌曲 | W+M | manual（同時加入兩個資料夾，讓 `Music` 離線，移除 `MusicBackup` 再重掃） | 12-01 |
 | LIB-11 | **非正方形的大封面不糊**（使用者 12-08：1280×720 的資料夾圖片在專輯頁裁成正方形後特別糊）：縮圖改以短邊縮到要求的大小（長邊最多 3 倍），裁成正方形顯示時不再放大；舊縮圖在升級後重做一次（Rules 4） | W+M | manual（16:9 封面的專輯頁、播放頁、專輯格都清楚） | 12-08 |
 | LIB-12 | **封面檢視（點專輯頁封面）可選「正方形 / 全圖」**，只有非正方形的圖才出現：正方形可拖曳白框選要顯示的範圍（放開就存）；全圖是整張圖放在模糊的自己上面。每張專輯各自記住，專輯頁、專輯格、播放列、正在播放頁、手機都跟著；檢視畫面本身永遠顯示整張原圖；換封面或還原時重設。沒選過的專輯和以前一樣取中間。**遠端音樂庫的專輯也可以選**（使用者 12-08：在 Mac 上設定 Windows 音樂庫的封面裁切）：選擇存回那台電腦，兩邊與手機都一樣；這台留著的遠端封面在選擇後（重開也一樣）換成新的 | W+M | manual（兩個平台：拖白框、切全圖，看專輯頁與播放頁；Mac 開 Windows 的遠端音樂庫做一次，回 Windows 看） | 12-08 |
+| LIB-13h | **封面縮圖不重複查來源檔**（12-12 深度檢查：一頁封面每張、每種大小都重新讀 5–6 個來源檔的大小與時間）：同一張封面的來源檔戳記記 30 秒；MIKU 自己換封面（選圖、清除、線上抓到、標籤重讀）時立刻作廢（`ForgetThumbs` / `forgetThumbs`），重新掃描後來源檔清單變了也立刻重算；只有在 MIKU 以外改掉同名檔案時最多晚 30 秒才換 | W+M | auto:guard `art-stamp-W-h` `art-stamp-M-h` + manual（專輯頁換封面 → 格狀與專輯頁馬上是新的） | 12-12 |
 
 ## 7. 遠端音樂庫、手機
 
@@ -153,6 +154,8 @@
 | RM-10 | 手機遙控只有一種簡單的外觀（不跟電腦的主題），右上角太陽 / 月亮切換日 / 夜（夜是原本的深色，日是未來主題白天的顏色），記在手機上，下次打開第一格就是選的那個。使用者 12-08：「手機版的主題用同一種就好 可以選日夜」「用簡單一點的」 | W+M | manual | 12-08 |
 | RM-11 | 手機遙控的正在播放：雙擊封面加入 / 移出最愛，用電腦版的愛心動畫（跳出、或裂成兩半落下）；歌詞有翻譯時出現「翻譯」開關（記住開關） | W+M | manual | 12-08 |
 | RM-12 | **在一台電腦對遠端音樂庫做的修改，可在設定選要不要同步回歌曲所在的電腦**（使用者 12-08）：設定 → 曲庫 → 遠端音樂庫有「封面與裁切同步回那台電腦」「我的最愛同步回那台電腦」，預設都開。封面開：更換封面、正方形／全圖存在那台電腦，兩邊一樣；關：只存在這台（這台自己做封面，那台不變），切換後畫面上的遠端封面重新載入。最愛開：這台加入 / 移除最愛時那台也一起改 | W+M | manual（Mac 開 Windows 的遠端音樂庫：兩個開關各試開、關，回 Windows 看封面與最愛） | 12-08 |
+| RM-13h | **手機遙控只拿得到 `wwwroot\remote` 裡的檔案**（12-12 深度檢查：Windows 只比對路徑開頭、沒有分隔符號，`/..%5Cremote-lib.js` 會變成 `wwwroot\remote-lib.js`，沒配對也拿得到）：路徑必須在 `remote\` 底下（含結尾分隔符號），共用的四個搜尋檔照舊。Mac 的 remote.js 本來就有 `path.sep` | W | auto:guard `remote-static-sep-h` + manual（瀏覽器開 `http://<電腦>:8765/..%5Cremote-lib.js` → 403） | 12-12 |
+| RM-14h | 手機（或另一台電腦）按最愛，和電腦版走同一段程式（Windows `HandleRpc("fav")`、Mac `handleRpc('fav')`），電腦頁面照舊收到 `favs`；電腦自己按最愛時送給頁面的東西不變 | W+M | manual（手機雙擊封面加最愛 → 電腦的愛心同步） | 12-12 |
 
 ## 8. 音訊、平台
 
@@ -200,6 +203,10 @@
 | AU-39 | **切歌時播放列的歌名、演出者、封面一定換成新的那首**（使用者 12-12：「有時候我切歌的時候，下面不會換歌名跟顯示」）：從一首無縫接上的歌（上一首播完自動接的）按下一首 / 上一首 / 點別首，新歌寫進裝置後、還沒聽到前那一小段，引擎曾把仍在播的舊段落當成「換歌」，把 Track 和佇列位置改回舊歌，聲音是新歌但播放列停在舊歌。現在有尚未聽到的載入 / 跳轉時，前面的段落不算換歌（Chain.ReplacedAfter）。只有 Windows 的引擎有這段邏輯；Mac 載入時清掉預載，舊的 started 會被忽略 | W | auto:guard `skip-stale-seg-W` + manual（開無縫播放，讓一首歌自動接到下一首，再連按幾次下一首，播放列每次都換） | 12-12 |
 | AU-40 | **更新不留下舊版的檔案**（使用者 12-12：「你順便看用戶更新的時候會不會殘留舊檔案」）：Windows 安裝檔以前只覆蓋，新版沒有的舊檔一直留著；現在每版附 `install-files.txt`，下一版安裝前先刪掉上一版列出的檔案（ext\ 模組、language.txt、解除安裝程式不動），沒有清單的舊安裝則先清空 wwwroot 與 *.dll / *.pdb。Mac 的 pkg 以 upgrade-bundle 整個換掉 MIKU.app。兩邊啟動時刪掉快取裡已裝過（版本 ≤ 目前）的更新安裝檔與沒下載完的 .partial（以前約 95 MB 一直留到下次更新） | W+M | auto:guard `upd-drop-W` `upd-drop-M` `inst-manifest-W` `pkg-upgrade-M` + manual（裝舊版、放一個多餘檔到 wwwroot、用新安裝檔更新，檔案不見；Updates 資料夾在更新後重開 MIKU 變空） | 12-12 |
 | AU-40b | 安裝資料夾裡以前手動留的介面備份（`wwwroot-backup-*` 資料夾、`wwwroot.bak-*.zip`）和已移除模組留下的空 `ext\` 子資料夾，下次安裝時清掉（12-12 深度檢查發現 Windows 上有 6 個備份資料夾、1 個 zip、空的 ext\maple）。只有 Windows：Mac 的 pkg 整個換掉 MIKU.app，不會有殘留 | W | auto:guard `inst-backups-W` + manual（安裝後資料夾裡沒有 wwwroot-backup*） | 12-12 |
+| AU-41h | **給 FFmpeg 讀檔的本機伺服器不會被奇怪的 Range 弄壞**（12-12 深度檢查）：Windows FileServer 的 Range 數字超過 long 不再丟例外、`bytes=20-10`、`bytes=-0`、`bytes=-` 回 416（以前回負的 Content-Length）；Mac `miku-media` 的 serveFile 一樣對結尾小於開頭回 416 | W+M | auto:guard `fileserver-range-h` + manual（播放、拖進度、無縫接歌照常） | 12-12 |
+| AU-42h | **Windows：MIKU 被別的視窗整個蓋住（沒有縮到最小）時，主題動畫和進度動畫停下來**（12-12 深度檢查：預設主題被蓋住時仍 118 ms/s CPU，玻璃 / 黃金 400–660）：WebView2 的遮蔽偵測是關的（`CalculateNativeWinOcclusion` 照舊關），所以 MIKU 自己每秒看一次頁面中央與四個內角是不是 MIKU（另一個虛擬桌面也算看不到），任何視窗切到前面、移動 / 改大小、縮小 / 還原、MIKU 被點到時立刻再看；看不到時送 `windowVisibility`（`win-bridge.js`，Mac 的同一件事在 mac-bridge.js），裝飾動畫凍結、進度迴圈停、5 次/秒的狀態也停（跟縮到最小一樣），露出一點就馬上恢復。Mac 不變（Chromium 自己的遮蔽偵測） | W | auto:guard `win-occlusion-h` `win-bridge-h` `win-bridge-ev-h` + manual（播放中把瀏覽器最大化蓋住 MIKU，工作管理員看 MIKU 的 WebView2 CPU 降下來；把瀏覽器縮小 / 移開，動畫與進度馬上接上） | 12-12 |
+| AU-43h | **啟動不再等 library.json 讀完才開視窗 / 載入頁面**（12-12 深度檢查：22 MB 的曲庫檔在 Windows 的介面執行緒、Mac 的主程序上讀完才開始載頁面）：Windows 在背景執行緒用 FileStream 讀並分組，同時建立 WebView2、載入頁面；Mac 用 `fs.promises.readFile` 讀，同時開視窗。擴充模組（啟動時就讀曲庫，例如 MoodWave）、Mac 的播放核心在讀完之後才啟動；頁面與手機的請求（`ready`、`/library.json`、封面、遙控 RPC）都等讀完；讀完前不檢查佇列（CD、遠端音樂庫變動不會把佇列清空），媒體鍵不動作 | W+M | auto:guard `lib-load-async-W-h` `lib-load-async-M-h` `lib-load-stream-h` `rpc-wait-start-W-h` `rpc-wait-start-M-h` + manual（大曲庫冷啟動：視窗出現到曲庫顯示的時間；上次的歌與位置照舊；MoodWave 頻道照舊） | 12-12 |
+| AU-44h | Windows：YouTube Music 的畫面隱藏且沒在播超過 5 分鐘時暫停該頁（`TrySuspendAsync`），打開 YouTube Music 或 MIKU 要操作它（媒體鍵、手機、播放 / 暫停 / 跳轉）前先叫醒；MIKU 縮到最小時 WebView2 記憶體目標設為 Low，還原時回 Normal。Mac 的 Electron 沒有對應的暫停功能（隱藏的頁面本來就被 Chromium 節流） | W | auto:guard `yt-suspend-h` + manual（開 YouTube Music 播放後暫停、切回曲庫等 5 分鐘：sonora.log 有 "YouTube Music view suspended"；再按媒體鍵播放 / 打開 YouTube Music 都正常） | 12-12 |
 
 ## 9. 流程規則（每次改動都要）
 

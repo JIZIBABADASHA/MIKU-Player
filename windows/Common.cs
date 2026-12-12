@@ -82,6 +82,24 @@ public static class Json
         return new T();
     }
 
+    /// <summary>
+    /// Load for a large file (library.json): parsed as it is read, never held whole as a string. UTF-8 only, as
+    /// SaveAtomic writes it.
+    /// </summary>
+    public static T LoadLarge<T>(string path) where T : new()
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 1 << 16, FileOptions.SequentialScan);
+                return JsonSerializer.Deserialize<T>(fs, Options) ?? new T();
+            }
+        }
+        catch (Exception ex) { Log.Error("Load " + path, ex); }
+        return new T();
+    }
+
     public static void SaveAtomic<T>(string path, T value)
     {
         string tmp = path + ".tmp";

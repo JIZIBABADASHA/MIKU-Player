@@ -27,6 +27,11 @@ public sealed class MainForm : Form
     readonly WebView2 _web;
     readonly Settings _s;
     readonly MusicLibrary _lib;
+    // library.json (tens of MB in a large library) is read on a worker thread while the window and the page start
+    // (_libLoad); the modules read the library as they start, so they come after it (_started). The page's and the phone's
+    // requests wait for _started, covers and library.json for _libLoad.
+    readonly Task _libLoad;
+    readonly TaskCompletionSource _started = new();
     readonly CdService _cd;
     readonly RemoteLibrary _remoteLib;
     readonly ArtworkService _art;
@@ -369,7 +374,42 @@ public sealed class MainForm : Form
     async Task YtScript(string js)
     {
         if (_yt?.CoreWebView2 == null) return;
+        WakeYt();
         try { await _yt.CoreWebView2.ExecuteScriptAsync(js); } catch { }
+    }
+
+    // YouTube Music's view stays once opened (the sign-in, the queue). Hidden and silent for 5 minutes, its page is
+    // suspended (TrySuspendAsync: its timers, the audio hook's 0.5 s / 1 s checks and its renderer stop) until it is shown
+    // again (that resumes it by itself) or MIKU drives it (WakeYt before every script).
+    long _ytIdleSince;
+    bool _ytSuspending;
+
+    /// <summary>From the state tick: suspends the hidden, silent YouTube Music page after 5 minutes.</summary>
+    void YtIdle()
+    {
+        var core = _yt?.CoreWebView2;
+        if (core == null || _ytSuspending) return;
+        bool busy = _yt.Visible || _ytMeta.P || _ytLoading || (LiveActive && _engine.IsPlaying);
+        long now = Environment.TickCount64;
+        if (busy) { _ytIdleSince = 0; return; }
+        if (_ytIdleSince == 0) { _ytIdleSince = now; return; }
+        if (now - _ytIdleSince < 300_000) return;
+        try { if (core.IsSuspended) return; } catch { return; }
+        _ytSuspending = true;
+        _ = SuspendYt(core);
+    }
+
+    async Task SuspendYt(CoreWebView2 core)
+    {
+        try { if (await core.TrySuspendAsync()) Log.Info("YouTube Music view suspended (hidden, not playing)"); }
+        catch (Exception ex) { Log.Info("YouTube Music suspend: " + ex.Message); }
+        finally { _ytSuspending = false; _ytIdleSince = 0; }
+    }
+
+    void WakeYt()
+    {
+        _ytIdleSince = 0;
+        try { if (_yt?.CoreWebView2 is { IsSuspended: true } core) core.Resume(); } catch { }
     }
 
     Task YtClick(string selector) => YtScript($"(document.querySelector('ytmusic-player-bar {selector}') || {{ click(){{}} }}).click()");
@@ -380,6 +420,7 @@ public sealed class MainForm : Form
         BeginInvoke(new Action(async () =>
         {
             if (_yt.CoreWebView2 == null) return;
+            try { if (_yt.CoreWebView2.IsSuspended) return; } catch { }   // a suspended page plays nothing
             try { await _yt.CoreWebView2.ExecuteScriptAsync("window.__mikuStop ? window.__mikuStop() : document.querySelectorAll('video,audio').forEach(v => v.pause())"); } catch { }
         }));
     }
@@ -447,14 +488,15 @@ public sealed class MainForm : Form
         Controls.Add(_web);
 
         _lib = new MusicLibrary(_s);
+        _libLoad = Task.Run(() => { try { _lib.Load(); } catch (Exception ex) { Log.Error("Load library", ex); } });
         _cd = new CdService(_s);
-        _cd.Changed += () => { var d = _cd.Disc; Post("cd", _cd.Info()); if (d != null) Post("art", new { kind = "a", id = d.Album.Id }); _player?.Validate(); };
+        _cd.Changed += () => { var d = _cd.Disc; Post("cd", _cd.Info()); if (d != null) Post("art", new { kind = "a", id = d.Album.Id }); ValidateQueue(); };
         _cd.RipProgress += p => Post("cdRip", p);
         // 遠端音樂庫 (Library/RemoteLibrary.cs): another computer's MIKU library, listed here and played by this engine
         _remoteLib = new RemoteLibrary(_s);
         _remoteLib.Save += SaveSoon;
         _remoteLib.CanGrow = () => _engine?.ReadsGrowingFiles == true;
-        _remoteLib.LibraryChanged += () => { _player?.Validate(); Post("library", new { revision = -Environment.TickCount }); };
+        _remoteLib.LibraryChanged += () => { ValidateQueue(); Post("library", new { revision = -Environment.TickCount }); };
         _remoteLib.Changed += () => PostRemoteLib();
         _remoteLib.OfflineDone += () => PostRemoteLib();
         _remoteLib.ArtChanged += id =>
@@ -491,12 +533,14 @@ public sealed class MainForm : Form
         _tick.Tick += (_, _) =>
         {
             if (!_ready) return;
-            // Minimized and nobody on the phone remote: nothing shows the state. Paused: changes are posted at once
-            // (PostSoon), so a slower heartbeat is enough; playing keeps 5×/s for the progress / meters.
-            bool shown = WindowState != FormWindowState.Minimized, remote = _remote?.HasClients == true;
+            // Minimized or covered by other windows (CheckShown), and nobody on the phone remote: nothing shows the state.
+            // Paused: changes are posted at once (PostSoon), so a slower heartbeat is enough; playing keeps 5×/s for the
+            // progress / meters.
+            bool shown = WindowState != FormWindowState.Minimized && _uiShown != false, remote = _remote?.HasClients == true;
             int interval = _engine.IsPlaying ? 200 : 1000;
             if (_tick.Interval != interval) _tick.Interval = interval;
             if (shown || remote) Post("state", State(), tick: true);
+            YtIdle();
             // a song of the other computer being copied before it plays: its progress (remote-lib.js)
             if (shown && _remoteLib.JobCount > 0 && ++_remoteLibTick % 3 == 0) PostRemoteLib();
         };
@@ -510,11 +554,14 @@ public sealed class MainForm : Form
         _saveTimer = new System.Windows.Forms.Timer { Interval = 1500 };
         _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); SaveSettings(); };
 
-        Load += async (_, _) => { RestoreWindow(); await InitWebView(); };
+        Load += async (_, _) => { RestoreWindow(); WatchShown(); await InitWebView(); };
         Shown += (_, _) => StartRemote();
         Shown += (_, _) => { if (_remoteLib.Paired) _ = Task.Run(async () => { if (await _remoteLib.Refresh() && _s.RemoteLib.Active) _remoteLib.StartEvents(); }); };
         Shown += (_, _) => _update.Start();
     }
+
+    /// <summary>Drops the queue's songs that are gone; not before the library is loaded (every song looks gone then).</summary>
+    void ValidateQueue() { if (_libLoad.IsCompleted) _player?.Validate(); }
 
     static List<EqBand> DefaultBands() => new[] { 32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000 }
         .Select((f, i) => new EqBand { Fc = f, Q = 1.0, Type = i == 0 ? "LSC" : i == 9 ? "HSC" : "PK" }).ToList();
@@ -551,6 +598,7 @@ public sealed class MainForm : Form
 
     void MediaKey(int id)
     {
+        if (!_started.Task.IsCompleted) return;   // the library is still loading: there is no queue to play yet
         // while YouTube is the source, media keys drive the YouTube player (like MIKU's own buttons)
         switch (id)
         {
@@ -629,9 +677,90 @@ public sealed class MainForm : Form
         base.OnResize(e);
         if (_web == null) return;
         bool visible = WindowState != FormWindowState.Minimized;
-        if (_web.Visible == visible) return;
-        _web.Visible = visible;
-        if (visible && _ready) Post("state", State());   // catch up at once instead of on the next tick
+        if (visible) _shownTimer?.Start();
+        if (_web.Visible != visible)
+        {
+            _web.Visible = visible;
+            // minimized: WebView2 may trim the page's memory (caches it can rebuild)
+            try { if (_web.CoreWebView2 != null) _web.CoreWebView2.MemoryUsageTargetLevel = visible ? CoreWebView2MemoryUsageTargetLevel.Normal : CoreWebView2MemoryUsageTargetLevel.Low; } catch { }
+        }
+        CheckShown();   // restored: the page catches up at once (state) instead of on the next tick
+    }
+
+    // ───────────────────────────── covered by other windows ─────────────────────────────
+    // Chromium's own occlusion check is off (CalculateNativeWinOcclusion in InitWebView), so a page behind other windows
+    // counted as seen and kept every theme's animations going. MIKU looks for itself: when nothing of the page shows
+    // (another window over all of it, or MIKU on another virtual desktop) the page is told (windowVisibility, win-bridge.js)
+    // and stops its decorations and progress loop, as on the Mac (mac-bridge.js); the state ticks pause as when minimized.
+
+    [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);
+    delegate void WinEventProc(IntPtr hook, uint ev, IntPtr hwnd, int idObject, int idChild, uint thread, uint time);
+    [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr hmod, WinEventProc proc, uint pid, uint tid, uint flags);
+    [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
+
+    bool? _uiShown;                  // what the page was last told (null: nothing since it loaded)
+    System.Windows.Forms.Timer _shownTimer;
+    WinEventProc _winEventProc;      // kept so the delegate is not collected while the hooks are in place
+    readonly List<IntPtr> _winEventHooks = new();
+
+    /// <summary>Some of the page shows: the window is on this virtual desktop and MIKU is what is at one of five points of
+    /// it (the middle, four inner corners). A point with no window at all (off every screen) counts as shown.</summary>
+    bool PageShown()
+    {
+        if (!IsHandleCreated || !Visible || WindowState == FormWindowState.Minimized) return false;
+        try
+        {
+            if (DwmGetWindowAttribute(Handle, 14 /* DWMWA_CLOAKED */, out int cloaked, 4) == 0 && cloaked != 0) return false;
+            var r = RectangleToScreen(ClientRectangle);
+            if (r.Width < 4 || r.Height < 4) return true;
+            int dx = Math.Min(16, r.Width / 4), dy = Math.Min(16, r.Height / 4);
+            foreach (var (x, y) in new[] { (r.Left + r.Width / 2, r.Top + r.Height / 2), (r.Left + dx, r.Top + dy), (r.Right - 1 - dx, r.Top + dy),
+                (r.Left + dx, r.Bottom - 1 - dy), (r.Right - 1 - dx, r.Bottom - 1 - dy) })
+            {
+                IntPtr w = WindowFromPoint(new POINT { X = x, Y = y });
+                // MIKU's own popups (dialogs, the page's menus) are owned by it: they count as MIKU
+                if (w == IntPtr.Zero || GetAncestor(w, 3 /* GA_ROOTOWNER */) == Handle) return true;
+            }
+            return false;
+        }
+        catch { return true; }
+    }
+
+    /// <summary>Tells the page when it starts or stops being seen.</summary>
+    void CheckShown()
+    {
+        if (_closing || !_ready) return;
+        bool shown = PageShown();
+        if (shown == _uiShown) return;
+        _uiShown = shown;
+        Post("windowVisibility", new { visible = shown });
+        if (shown) Post("state", State());   // catch up at once instead of on the next tick
+    }
+
+    /// <summary>Checked once a second while not minimized, and at once when any window comes to the front, is moved or
+    /// sized, or is minimized / restored, and when MIKU is activated: the page resumes as soon as it is seen again.</summary>
+    void WatchShown()
+    {
+        _shownTimer = new System.Windows.Forms.Timer { Interval = 1000 };
+        _shownTimer.Tick += (_, _) => { if (WindowState == FormWindowState.Minimized) _shownTimer.Stop(); else CheckShown(); };
+        _shownTimer.Start();
+        _winEventProc = (_, _, _, _, _, _, _) => CheckShown();
+        // EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MINIMIZESTART / MINIMIZEEND, from every process
+        // (WINEVENT_OUTOFCONTEXT: delivered on this thread by its message loop)
+        foreach (uint ev in new uint[] { 0x0003, 0x000B, 0x0016, 0x0017 })
+        {
+            IntPtr h = SetWinEventHook(ev, ev, IntPtr.Zero, _winEventProc, 0, 0, 0);
+            if (h != IntPtr.Zero) _winEventHooks.Add(h);
+        }
+    }
+
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+        CheckShown();
     }
 
     protected override void OnDpiChanged(DpiChangedEventArgs e)
@@ -798,6 +927,9 @@ public sealed class MainForm : Form
         SaveSettings();
         for (int i = 1; i <= 4; i++) UnregisterHotKey(Handle, i);
         if (_mediaHook != IntPtr.Zero) { UnhookWindowsHookEx(_mediaHook); _mediaHook = IntPtr.Zero; }
+        _shownTimer?.Stop();
+        foreach (var h in _winEventHooks) UnhookWinEvent(h);
+        _winEventHooks.Clear();
         try { _remote?.Dispose(); } catch { }
         try { _remoteLib.Dispose(); } catch { }
         _update.Stop();
@@ -889,9 +1021,10 @@ public sealed class MainForm : Form
         {
             if (!e.Uri.StartsWith($"https://{AppHost}/", StringComparison.OrdinalIgnoreCase)) { e.Cancel = true; OpenExternal(e.Uri); }
         };
-        _lib.Load();
-        StartExtensions(core);
-        core.Navigate($"https://{AppHost}/index.html");
+        core.Navigate($"https://{AppHost}/index.html");   // the page loads while the library does
+        await _libLoad;
+        try { StartExtensions(core); } catch (Exception ex) { Log.Error("[ext] start", ex); }
+        _started.TrySetResult();
     }
 
     void OnWebProcessFailed(object sender, CoreWebView2ProcessFailedEventArgs e)
@@ -1050,6 +1183,7 @@ public sealed class MainForm : Form
     {
         int size = int.TryParse(query?["s"], out var sz) ? Math.Clamp(sz, 16, 2000) : 600;
         byte[] data = null; string type = "image/jpeg"; string cache = "max-age=86400";
+        if (!_libLoad.IsCompleted) await _libLoad;
         bool raw = query?["raw"] == "1";   // the cover view: the picture whole, without the framing picked for it
         if (path == "/library.json")
         {
@@ -1130,7 +1264,7 @@ public sealed class MainForm : Form
         // the phone's 播放清單 and 最近聆聽 are the desktop's own
         "playlists.put", "recent.add", "search.add", "search.remove", "search.clear",
         // another MIKU showing this one's library (遠端音樂庫): an album's cover is changed here
-        "art.info", "art.setUrl", "art.setData", "art.clear", "art.confirm", "art.reject", "art.retry", "art.frame",
+        "art.info", "art.setUrl", "art.setData", "art.clear", "art.confirm", "art.reject", "art.frame",
     };
 
     /// <summary>設定 → 遠端音樂庫: edits of the other computer's albums go back to it (ui prefs, on unless turned off).</summary>
@@ -1188,6 +1322,7 @@ public sealed class MainForm : Form
 
     Task<object> RemoteRpc(string m, JsonElement a) => OnUi(async () =>
     {
+        if (!_started.Task.IsCompleted) await _started.Task;
         switch (m)
         {
             case "hello":
@@ -1200,13 +1335,10 @@ public sealed class MainForm : Form
                     device = _engine.Caps?.Name,
                 };
             case "fav":
-            {
-                string id = S(a, "id");
-                if (B(a, "on")) _s.Favorites.Add(id); else _s.Favorites.Remove(id);
-                SaveSoon();
+                // a favourite changed on the phone (or by another computer's MIKU): this page shows it too
+                await HandleRpc(m, a);
                 Post("favs", _s.Favorites);
                 return null;
-            }
             case "yt.toggle":
             case "yt.next":
             case "yt.prev":
@@ -1800,9 +1932,10 @@ public sealed class MainForm : Form
 
     async Task<object> HandleRpc(string m, JsonElement a)
     {
+        if (!_started.Task.IsCompleted) await _started.Task;
         if (m.StartsWith("ext.", StringComparison.Ordinal)) return m == "ext.list" ? _ext.List() : await _ext.Rpc(m, a);
         // a remote album's cover: shown and changed on the computer it is on
-        if ((m is "art.info" or "art.setUrl" or "art.setData" or "art.clear" or "art.confirm" or "art.reject" or "art.retry" or "art.frame") && RemoteAlbum(S(a, "id")))
+        if ((m is "art.info" or "art.setUrl" or "art.setData" or "art.clear" or "art.confirm" or "art.reject" or "art.frame") && RemoteAlbum(S(a, "id")))
         {
             // 設定 → 遠端音樂庫 → 封面與裁切 off: a cover picked or cut here stays on this computer (handled below)
             if (!SyncArt && m is "art.setUrl" or "art.setData" or "art.clear" or "art.frame") { }
@@ -1820,10 +1953,9 @@ public sealed class MainForm : Form
             case "ready":
                 _ready = true;
                 _tick.Start();
+                _uiShown = null; CheckShown();
                 if (!_scanStarted && _s.Folders.Count > 0) { _scanStarted = true; _lib.StartScan(); }
                 return Init();
-            case "init": return Init();
-            case "playlists.get": return _s.Playlists;
             case "library.files":
             {
                 // 匯入 / 匯出播放清單 (playlistio.js): this computer's tracks with their files (ids: only those).
@@ -2225,7 +2357,6 @@ public sealed class MainForm : Form
                 catch (OperationCanceledException) { return null; }
             }
             case "tags.identifyCancel": _fpJob?.Cancel(); return null;
-            case "art.retry": _art.RetryAlbum(S(a, "id")); return null;
             case "art.info":
             {
                 string id = S(a, "id");
@@ -2311,6 +2442,7 @@ public sealed class MainForm : Form
                 double dpr = D(a, "dpr", 1);
                 var r = new Rectangle((int)Math.Round(D(a, "x") * dpr), (int)Math.Round(D(a, "y") * dpr), (int)Math.Round(D(a, "w") * dpr), (int)Math.Round(D(a, "h") * dpr));
                 _yt.Bounds = r;
+                WakeYt();
                 _yt.Visible = true;
                 _yt.BringToFront();
                 return null;
@@ -2319,6 +2451,7 @@ public sealed class MainForm : Form
             case "yt.nav":
                 if (_yt?.CoreWebView2 != null)
                 {
+                    WakeYt();
                     switch (S(a, "to"))
                     {
                         case "back": if (_yt.CoreWebView2.CanGoBack) _yt.CoreWebView2.GoBack(); break;
