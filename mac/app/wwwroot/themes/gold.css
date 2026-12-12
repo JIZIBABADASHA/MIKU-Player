@@ -907,9 +907,6 @@
 :root:root[data-theme="gold"] #lyrics .ly-line.gap::before, :root:root[data-theme="gold"] #lyrics .ly-line.gap::after { content: none; }
 :root:root[data-theme="gold"]:where(:not([data-mode="night"]):not([data-ext-source="moodchannels"]:not(.mc-radio))) #lyrics .ly-line:not(.on):not(:hover) { opacity: .85; }
 :root:root[data-theme="gold"]:where(:not([data-mode="night"]):not([data-ext-source="moodchannels"]:not(.mc-radio))) #lyrics .ly-line:not(.on) { color: #3a2200; font-weight: 800; text-shadow: 0 1px 0 rgba(255,250,220,.7); }
-/* 頂端出框的那句（nowplaying.js 標 .ly-above）退回一般主題的淡度：金色的其他行幾乎不透明（.72–.85），框頂的淡出蓋不掉，
-   第一列出框後剩下的半句和翻譯還清楚地留在上緣（LY-4）。完整看得到的行照舊 */
-:root:root[data-theme="gold"] #lyrics .ly-line.ly-above:not(.on):not(:hover) { opacity: .42; }
 :root.lite-gold-shine[data-theme="gold"] #lyrics .ly-line.on::after { animation: none; content: none; }
 @media (prefers-reduced-motion: reduce) {:root:root[data-theme="gold"] #lyrics .ly-line.on::after { animation: none; content: none; }
 }
@@ -917,6 +914,10 @@
 :root:root[data-theme="gold"][data-ext-source="moodchannels"]:not(.mc-radio) #lyrics .ly-line:not(.on) { color: #f6dca0; font-weight: 800; text-shadow: 0 1px 0 rgba(0,0,0,.5); }
 :root:root[data-theme="gold"]:where([data-mode="night"]) #lyrics .ly-line:not(.on):not(:hover) { opacity: .8; }
 :root:root[data-theme="gold"][data-ext-source="moodchannels"]:not(.mc-radio) #lyrics .ly-line:not(.on):not(:hover) { opacity: .8; }
+/* 頂端出框的那句（nowplaying.js 標 .ly-above）退回一般主題的淡度：金色的其他行幾乎不透明（.72–.85），框頂的淡出蓋不掉，
+   第一列出框後剩下的半句和翻譯還清楚地留在上緣（LY-4）。完整看得到的行照舊。放在上面幾條之後、多一個 :root：
+   MoodWave 的配色（上一行）比較具體，原本把這裡的 .42 蓋回 .8（LY-4c） */
+:root:root:root[data-theme="gold"] #lyrics .ly-line.ly-above:not(.on):not(:hover) { opacity: .42; }
 
 /* ── 整面金牆再加一圈從吊燈放射出來的光芒（固定在視窗上，頂列變實心時也接得起來） ── */
 :root[data-theme="gold"] {

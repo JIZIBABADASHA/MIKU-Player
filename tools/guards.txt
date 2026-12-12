@@ -338,8 +338,8 @@ art-stamp-W-h         | windows/Library/Artwork.cs    | await StampOf\(key, file
 art-stamp-M-h         | mac/app/main/artwork.js       | await this\.stampOf\(key, files\(\)\)
 yt-suspend-h          | windows/Host/MainForm.cs      | await core\.TrySuspendAsync\(\)
 # 12-12 ui-js: lyrics reset on a new song / no answer, theme race, favourites refresh, stale cover load, Esc in the picker
-ly-none-ui          | windows/wwwroot/nowplaying.js    | \.catch\(\(\) => \{ if \(mine\(\)\) \{ this\._lyReq = null; none\(\); \} \}\)
-ly-inflight-ui      | windows/wwwroot/nowplaying.js    | key === this\._lyFor && \(this\.ly \|\| this\._lyReq === key\)
+ly-none-ui          | windows/wwwroot/nowplaying.js    | \.catch\(\(\) => \{ if \(mine\(\)\) failed\(\); \}\)
+ly-inflight-ui      | windows/wwwroot/nowplaying.js    | key === this\._lyFor && \(\(ly && !retry\) \|\| this\._lyReq === key\)
 ly-cand-time-ui     | windows/wwwroot/nowplaying.js    | const fmt = s => s > 0 \? fmtTime\(s\) : '\?'
 theme-race-ui       | windows/wwwroot/themes.js        | this\.applying \|\| \[this\.cur, this\.mode\]
 theme-vt-ui         | windows/wwwroot/themes.js        | vt\.ready\.catch\(quiet\)
@@ -388,3 +388,8 @@ web-load-epoch-M   | mac/app/main/web-audio.js         | const stale = \(\) => e
 late-preload-M     | mac/native/audio.mm               | Deck \*n = drained\.load\(std::memory_order_relaxed\) \? nullptr : queued\.load
 decode-stop-next-M | mac/native/audio.mm               | if \(d->exitCode\.load\(\) != 0\) emit\(@\{@"e":@"error", @"msg":
 engine-start-M     | mac/app/main/main.js              | finally \{ started = true; markStarted\(\); \}
+# 12-12 ui2: lyric retry after a failure, gold MoodWave lyric line above the box, late favourites echo
+ly-retry-ui         | windows/wwwroot/nowplaying.js    | retry = ly && ly\.failed && Date\.now\(\) - ly\.failedAt > 10000
+gold-ly-above-mw-ui | windows/wwwroot/themes/gold.css  | moodchannels"\]:not\(\.mc-radio\) #lyrics \.ly-line:not\(\.on\):not\(:hover\) \{ opacity: \.8; \}[\s\S]*:root:root:root\[data-theme="gold"\] #lyrics \.ly-line\.ly-above:not\(\.on\):not\(:hover\) \{ opacity: \.42; \}
+favs-late-ui        | windows/wwwroot/core.js          | if \(this\._favWait && Date\.now\(\) - this\._favAt < 5000\) \{ this\._favLate = f; return; \}
+cache-v-check-ui    | tools/regress.sh                 | changed since \{old\} but MIKU_THEME_V did not

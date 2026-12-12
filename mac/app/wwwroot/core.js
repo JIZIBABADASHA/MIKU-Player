@@ -844,13 +844,7 @@ const App = {
     // phone remote: show the pairing code a phone asked for, and keep favourites in sync with it
     Host.on('remotePair', p => toast(T`「${p.name}」要求用手機遙控 MIKU，配對碼：${p.code}`, { ms: 180000 }));
     Host.on('remotePaired', p => toast(T`「${p.name}」已配對，可以用手機遙控了`));
-    Host.on('favs', f => {
-      const was = this.favs;
-      this.favs = new Set(f || []);
-      this.renderFav();
-      // the host's answer to a heart clicked here lists what is already drawn: nothing else to do
-      if (this.favs.size !== was.size || [...this.favs].some(id => !was.has(id))) Views.favsChanged(was);
-    });
+    Host.on('favs', f => this.onFavs(f));
     Host.on('scan', p => this.scan(p));
     Host.on('fullscreen', ({ on }) => this.syncFullscreen(on));
     Host.on('library', async () => {
@@ -1096,10 +1090,26 @@ const App = {
     Host.call('recent.add', { id });
   },
 
+  onFavs(f) {
+    // a heart clicked here is still on its way: the list the host posts meanwhile (the Mac host posts it back after
+    // every click) is older than this page's, and drawing it made a row taken out a moment ago flicker back. The
+    // last one is drawn once every click has been answered (or 5 s on, should an answer never come).
+    if (this._favWait && Date.now() - this._favAt < 5000) { this._favLate = f; return; }
+    const was = this.favs;
+    this.favs = new Set(f || []);
+    this.renderFav();
+    // the host's answer to a heart clicked here lists what is already drawn: nothing else to do
+    if (this.favs.size !== was.size || [...this.favs].some(id => !was.has(id))) Views.favsChanged(was);
+  },
+
   toggleFav(id) {
     const on = !this.favs.has(id);
     on ? this.favs.add(id) : this.favs.delete(id);
-    Host.call('fav', { id, on });
+    this._favWait = (this._favWait || 0) + 1; this._favAt = Date.now();
+    Promise.resolve(Host.call('fav', { id, on })).catch(() => { }).finally(() => {
+      if (--this._favWait || !this._favLate) return;
+      const f = this._favLate; this._favLate = null; this.onFavs(f);
+    });
     this.renderFav();
     if (Router.cur.name === 'favorites') Router.render(true);
     return on;

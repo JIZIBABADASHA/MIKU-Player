@@ -35,6 +35,42 @@ if ! git diff --quiet -- mac/app/wwwroot || [ -n "$(git ls-files --others --excl
   echo "  mac/app/wwwroot changed after sync: commit it with the Windows change (FLOW-2)"; git status --short mac/app/wwwroot | head; fail=1
 else echo "  in sync"; fi
 
+echo "== 2a. cache-busting ?v= bumped for every changed file (index.html against $OLD, TH-14)"
+# Windows serves the page through WebView2's virtual host (HTTP cache): a changed file whose ?v= stays the same
+# can keep loading the old copy. themes/*.css all go by window.MIKU_THEME_V.
+python3 - "$ROOT" "$OLD" <<'PY' || fail=1
+import re, subprocess, sys, os
+root, old = sys.argv[1], sys.argv[2]
+def git(*a):
+    r = subprocess.run(['git', '-C', root, *a], capture_output=True)
+    return r.returncode, r.stdout
+if git('rev-parse', '--verify', '-q', old + '^{commit}')[0]:
+    print(f'  (cannot read {old}: skipped)'); sys.exit(0)
+def changed(path):   # working tree (committed or not) differs from old; new files are not "changed"
+    if git('cat-file', '-e', f'{old}:{path}')[0]: return False
+    return git('diff', '--quiet', old, '--', path)[0] != 0
+bad = 0
+for page in ('windows/wwwroot/index.html', 'windows/wwwroot/remote/index.html',
+             'mac/app/wwwroot/index.html', 'mac/app/wwwroot/remote/index.html'):
+    if not os.path.exists(os.path.join(root, page)): continue
+    rc, before = git('show', f'{old}:{page}')
+    if rc: continue
+    now = open(os.path.join(root, page), encoding='utf-8').read(); before = before.decode('utf-8', 'replace')
+    ref = re.compile(r'(?:src|href)="([^"?:]+)\?v=([^"]*)"')
+    vold = dict(ref.findall(before)); base = os.path.dirname(page)
+    for f, v in ref.findall(now):
+        if f in vold and vold[f] == v and changed(os.path.join(base, f)):
+            bad += 1; print(f'  FAIL {page}: {f} changed since {old} but its ?v={v} did not')
+    tv = re.compile(r'MIKU_THEME_V="([^"]*)"')
+    tn, to = tv.search(now), tv.search(before)
+    if tn and to and tn.group(1) == to.group(1):
+        themes = sorted(f for f in os.listdir(os.path.join(root, base, 'themes')) if f.endswith('.css')
+                        and f != 'common.css' and changed(os.path.join(base, 'themes', f)))
+        if themes: bad += 1; print(f'  FAIL {page}: themes/{", ".join(themes)} changed since {old} but MIKU_THEME_V did not')
+print('  every changed file has a new ?v=' if not bad else f'  {bad} stale ?v= (bump them so the HTTP cache cannot serve the old copy)')
+sys.exit(1 if bad else 0)
+PY
+
 if [ "${QUICK:-0}" = 1 ]; then echo; [ $fail = 0 ] && echo "PASS (quick)" || echo "FAIL"; exit $fail; fi
 
 [ -d "$SWEEP/node_modules/playwright" ] || { echo "playwright missing: cd $SWEEP && npm i playwright && npx playwright install webkit"; exit 2; }
