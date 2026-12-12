@@ -35,6 +35,17 @@ if ! git diff --quiet -- mac/app/wwwroot || [ -n "$(git ls-files --others --excl
   echo "  mac/app/wwwroot changed after sync: commit it with the Windows change (FLOW-2)"; git status --short mac/app/wwwroot | head; fail=1
 else echo "  in sync"; fi
 
+echo "== 2-integrity. queue, batch rename and CD cache (synthetic files only)"
+for check in player rename cd; do
+  if node "$ROOT/tools/integrity/$check.cjs" "$ROOT" >"$OUT/integrity-$check.log" 2>&1; then echo "  $check: pass"
+  else echo "  FAIL $check: see $OUT/integrity-$check.log"; tail -12 "$OUT/integrity-$check.log"; fail=1; fi
+done
+DOTNET_="${MIKU_TEST_DOTNET:-$(command -v dotnet || true)}"
+if [ -n "$DOTNET_" ]; then
+  if MIKU_TEST_DOTNET="$DOTNET_" node "$ROOT/tools/integrity/csharp.cjs" "$ROOT" >"$OUT/integrity-csharp.log" 2>&1; then echo "  C#: pass"
+  else echo "  FAIL C#: see $OUT/integrity-csharp.log"; tail -12 "$OUT/integrity-csharp.log"; fail=1; fi
+else echo "  C#: not run (set MIKU_TEST_DOTNET to a .NET 8+ SDK)"; fi
+
 echo "== 2a. cache-busting ?v= bumped for every changed file (index.html against $OLD, TH-14)"
 # Windows serves the page through WebView2's virtual host (HTTP cache): a changed file whose ?v= stays the same
 # can keep loading the old copy. themes/*.css all go by window.MIKU_THEME_V.

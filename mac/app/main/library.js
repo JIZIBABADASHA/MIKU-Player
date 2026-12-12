@@ -372,11 +372,12 @@ class MusicLibrary extends EventEmitter {
   }
   async settle() {
     // after the scan or the refresh that is running
-    if (this.progress.scanning || this.refreshing) { this.settleT = setTimeout(() => this.settle(), this.refreshing ? 1000 : 5000); return; }
+    if (this.progress.scanning || this.refreshing || this.editing?.()) { this.settleT = setTimeout(() => this.settle(), this.refreshing || this.editing?.() ? 1000 : 5000); return; }
     this.dirtySince = 0;
     const c = this.changes; this.changes = null;
     if (!c) return;
     if (c.all) { this.startScan(false); return; }
+    const token = this.scanToken;
     this.refreshing = true;
     try {
       // a library folder with changes that is not there any more (a drive taken out): the scan keeps its songs
@@ -387,8 +388,19 @@ class MusicLibrary extends EventEmitter {
       if (gone) { this.startScan(false); return; }
       await this.refresh([...c.shallow], [...c.deep]);
     } catch (e) { Log.error('Refresh folders', e); }
-    finally { this.refreshing = false; }
+    finally {
+      this.refreshing = false;
+      // An edit or a full scan cancelled this refresh. Do not lose changes from
+      // another folder that the edit's eventual reread will not cover.
+      if (token !== this.scanToken) {
+        const d = this.dirty(); d.all ||= c.all;
+        for (const p of c.shallow) d.shallow.add(p);
+        for (const p of c.deep) d.deep.add(p);
+        this.touched();
+      }
+    }
   }
+  beginEdit() { if (this.refreshing) this.scanToken++; }
 
   /**
    * A changed folder as the folder listing spells it (and so as a scan would: the same paths, the same track ids),
@@ -487,6 +499,13 @@ class MusicLibrary extends EventEmitter {
   }
 
   async scan(full, token) {
+    // A worker can be parking/copying a rename on an external volume. Read the
+    // final paths after the editor has mapped IDs and reread its album.
+    while (this.editing?.()) {
+      if (token !== this.scanToken) return;
+      await new Promise(r => setTimeout(r, 100));
+    }
+    if (token !== this.scanToken) return;
     const p = { scanning: true, found: 0, done: 0, failed: 0 };
     this.report(p);
     const cancelled = () => token !== this.scanToken;
@@ -610,8 +629,9 @@ class MusicLibrary extends EventEmitter {
     if (!album) throw new Error('找不到這張專輯');
     const paths = album.tracks.map(t => t.path);
     const existing = new Map([...this.byId.values()].map(t => [lc(t.path), t]));
+    const original = new Map(existing);
     for (const [oldPath, newPath] of Object.entries(moved || {})) {
-      const old = existing.get(lc(oldPath));
+      const old = original.get(lc(oldPath));
       if (old) existing.set(lc(newPath), old);
     }
     const addedAt = msToTicks(Date.now());

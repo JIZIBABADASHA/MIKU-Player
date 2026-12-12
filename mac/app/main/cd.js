@@ -227,7 +227,7 @@ class CdService extends EventEmitter {
     this.timer = setInterval(() => this.poll(), 2500);
     setTimeout(() => this.poll(), 1500);
   }
-  dispose() { clearInterval(this.timer); if (this.ripAc) this.ripAc.abort(); }
+  dispose() { clearInterval(this.timer); if (this.ripAc) this.ripAc.abort(); for (const e of this.extracts.values()) e.stop = true; }
   get ripping() { return !!this.ripAc; }
   changed() { this.emit('changed'); }
 
@@ -424,7 +424,7 @@ class CdService extends EventEmitter {
   /** The track's file in the cache is complete (playable at once, also for gapless). */
   isReady(t) {
     const e = this.extracts.get(t.path);
-    if (e) return e.done;
+    if (e && !e.done) return false;
     const d = this.disc, toc = d && d.toc.audio.find(x => x.no === t.trackNo);
     return !!toc && complete(t.path, (d.toc.endOf(toc) - toc.lba) * SamplesPerSector);
   }
@@ -443,14 +443,15 @@ class CdService extends EventEmitter {
       if (Date.now() > until) throw new Error('光碟讀取太慢');
       await sleep(100);
     }
+    if (e.error && !e.done) throw new Error('讀取光碟失敗：' + e.error);
   }
 
   start(d, t) {
     const have = this.extracts.get(t.path);
-    if (have && !have.error) return have;
+    if (have && !have.error && !have.stop && have.disc === d && (!have.done || complete(t.path, have.total))) return have;
     const toc = d.toc.audio.find(x => x.no === t.trackNo);
     const from = toc.lba, end = d.toc.endOf(toc);
-    const e = { frames: 0, total: (end - from) * SamplesPerSector, done: false, error: null, stop: false };
+    const e = { frames: 0, total: (end - from) * SamplesPerSector, done: false, error: null, stop: false, disc: d };
     this.extracts.set(t.path, e);
     if (complete(t.path, e.total)) { e.frames = e.total; e.done = true; return e; }
     // one copy at a time: the drive reads one place at a time
@@ -458,9 +459,18 @@ class CdService extends EventEmitter {
       let fh = null;
       try {
         await fsp.mkdir(d.cacheDir, { recursive: true });
+        await fsp.unlink(t.path + '.complete').catch(ex => { if (ex.code !== 'ENOENT') throw ex; });
         const bytes = e.total * 4;
         fh = await fsp.open(t.path, 'w');
-        await fh.write(wavHeader(bytes), 0, 44, 0);
+        const write = async (buf, length, position) => {
+          let done = 0;
+          while (done < length) {
+            const { bytesWritten } = await fh.write(buf, done, length - done, position + done);
+            if (!bytesWritten) throw new Error('光碟資料沒有寫入完成，請再試一次');
+            done += bytesWritten;
+          }
+        };
+        await write(wavHeader(bytes), 44, 0);
         await fh.truncate(44 + bytes);
         const chunk = 75 * 4;   // 4 s
         const buf = Buffer.alloc(chunk * SectorBytes);
@@ -469,13 +479,16 @@ class CdService extends EventEmitter {
           if (this.disc !== d || e.stop) throw new Error('光碟已經退出');
           const n = Math.min(chunk, end - at);
           await this.readSectors(d, at, n, buf);
-          await fh.write(buf, 0, n * SectorBytes, pos);
+          await write(buf, n * SectorBytes, pos);
           pos += n * SectorBytes;
           e.frames += n * SamplesPerSector;
         }
+        await fh.sync();
+        await fh.close(); fh = null;
+        await fsp.writeFile(t.path + '.complete', String(e.total));
         e.done = true;
       } catch (ex) {
-        e.error = ex.message; Log.error('CD extract ' + t.path, ex); this.extracts.delete(t.path);
+        e.error = ex.message; Log.error('CD extract ' + t.path, ex);
       } finally { if (fh) await fh.close().catch(() => { }); }
     });
     return e;
@@ -671,7 +684,10 @@ class CdService extends EventEmitter {
   }
 }
 
-function complete(file, frames) { try { return fs.statSync(file).size === 44 + frames * 4; } catch { return false; } }
+function complete(file, frames) {
+  try { return fs.readFileSync(file + '.complete', 'utf8') === String(frames) && fs.statSync(file).size === 44 + frames * 4; }
+  catch { return false; }
+}
 
 function credit(e) {
   const ac = e && e['artist-credit'];

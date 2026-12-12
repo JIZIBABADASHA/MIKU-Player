@@ -1682,6 +1682,14 @@ Object.assign(I18N_DICT["zh-Hans"], {"{0} / {1} 首 · {2}": "{0} / {1} 首 · {
 Object.assign(I18N_DICT["en"], {"{0} / {1} 首 · {2}": "{0} / {1} tracks · {2}"});
 Object.assign(I18N_DICT["ja"], {"{0} / {1} 首 · {2}": "{0} / {1} 曲 · {2}"});
 
+// A short filesystem write never completes a CD cache.
+Object.assign(I18N_DICT["zh-Hans"], {"光碟資料沒有寫入完成，請再試一次": "光盘数据未写入完成，请重试"});
+Object.assign(I18N_DICT["en"], {"光碟資料沒有寫入完成，請再試一次": "The CD data could not be saved completely. Please try again."});
+Object.assign(I18N_DICT["ja"], {"光碟資料沒有寫入完成，請再試一次": "CD のデータを最後まで保存できませんでした。もう一度お試しください。"});
+Object.assign(I18N_DICT["zh-Hans"], {"檔案處理程式已中止": "文件处理程序已中止"});
+Object.assign(I18N_DICT["en"], {"檔案處理程式已中止": "File processing stopped unexpectedly."});
+Object.assign(I18N_DICT["ja"], {"檔案處理程式已中止": "ファイルの処理が中断されました。"});
+
 // Mac-native audio additions survive Windows UI synchronization.
 Object.assign(I18N_DICT.en, {
   '輸出模式': 'Output mode', 'Core Audio（共享）': 'Core Audio (shared)', 'Core Audio 獨佔': 'Core Audio exclusive',

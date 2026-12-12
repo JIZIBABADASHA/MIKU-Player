@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Linq;
+using System.Threading;
 using Miku.Extensibility;
 
 namespace Miku.ProDsp;
@@ -11,6 +13,30 @@ sealed unsafe class Stage : IDspStage
     readonly ProDspExtension _ext;
     readonly object _lock = new();   // configure / dispose (never taken on the audio thread)
     IntPtr _p;
+    int _readers;
+    ProSettings _configured;
+
+    // A status query may outlive Live()'s snapshot. Never wait on the audio
+    // thread: take a short lease, and let only Dispose wait for existing calls.
+    readonly ref struct Lease
+    {
+        readonly Stage _stage;
+        public readonly IntPtr Pointer;
+        public Lease(Stage stage)
+        {
+            if (Volatile.Read(ref stage._p) == IntPtr.Zero)
+            {
+                _stage = null;
+                Pointer = IntPtr.Zero;
+                return;
+            }
+            _stage = stage;
+            Interlocked.Increment(ref stage._readers);
+            Pointer = Volatile.Read(ref stage._p);
+        }
+        public void Dispose() { if (_stage != null) Interlocked.Decrement(ref _stage._readers); }
+    }
+
     IReadOnlyList<DspBand> _hostEq = Array.Empty<DspBand>();
 
     public string Error { get; private set; }
@@ -70,6 +96,7 @@ sealed unsafe class Stage : IDspStage
                     c.CompThrDb[i] = cb.Threshold; c.CompRatio[i] = cb.Ratio; c.CompMakeupDb[i] = cb.Makeup;
                 }
                 int r = Native.prodsp_configure(_p, &c, pe, err.Length);
+                _configured = r == 0 ? s : null;
                 Error = r == 0 ? null : Encoding.UTF8.GetString(err, 0, Math.Max(0, Array.IndexOf(err, (byte)0)));
             }
         }
@@ -78,30 +105,66 @@ sealed unsafe class Stage : IDspStage
     public void Process(Span<double> buffer, int frames)
     {
         if (frames <= 0 || buffer.Length < 2 * frames) return;
-        fixed (double* b = buffer) Native.prodsp_process(_p, b, frames);
+        using var lease = new Lease(this);
+        if (lease.Pointer != IntPtr.Zero)
+            fixed (double* b = buffer) Native.prodsp_process(lease.Pointer, b, frames);
     }
 
-    public void Reset() => Native.prodsp_reset(_p);
-    public void Bypass(bool on) => Native.prodsp_bypass(_p, on ? 1 : 0);
-    public void InputGain(double gain) => Native.prodsp_input_gain(_p, gain);
+    public void Reset()
+    {
+        using var lease = new Lease(this);
+        if (lease.Pointer != IntPtr.Zero) Native.prodsp_reset(lease.Pointer);
+    }
+
+    public void Bypass(bool on)
+    {
+        using var lease = new Lease(this);
+        if (lease.Pointer != IntPtr.Zero) Native.prodsp_bypass(lease.Pointer, on ? 1 : 0);
+    }
+
+    public void InputGain(double gain)
+    {
+        using var lease = new Lease(this);
+        if (lease.Pointer != IntPtr.Zero) Native.prodsp_input_gain(lease.Pointer, gain);
+    }
 
     public void SetHostEq(IReadOnlyList<DspBand> bands)
     {
-        _hostEq = bands ?? Array.Empty<DspBand>();
-        if (_ext.Current.LinearPhase) Configure();
+        lock (_lock)
+        {
+            if (_p == IntPtr.Zero) return;
+            bands ??= Array.Empty<DspBand>();
+            var s = _ext.Current;
+            // SettingsChanged sends the host curve back after Configure. Avoid
+            // posting a duplicate graph, but keep checking external files.
+            if (ReferenceEquals(s, _configured) && !s.Ir.On && s.Space?.On != true && _hostEq.SequenceEqual(bands)) return;
+            _hostEq = bands.ToArray();
+            if (s.LinearPhase) Configure();
+        }
     }
 
-    public int Latency => _p == IntPtr.Zero ? 0 : Native.prodsp_latency(_p);
-    public double MaxGainDb => _p == IntPtr.Zero ? 0 : Native.prodsp_max_gain_db(_p);
-    public bool Active => _p != IntPtr.Zero && Native.prodsp_active(_p) != 0;
+    public int Latency
+    {
+        get { using var lease = new Lease(this); return lease.Pointer == IntPtr.Zero ? 0 : Native.prodsp_latency(lease.Pointer); }
+    }
+    public double MaxGainDb
+    {
+        get { using var lease = new Lease(this); return lease.Pointer == IntPtr.Zero ? 0 : Native.prodsp_max_gain_db(lease.Pointer); }
+    }
+    public bool Active
+    {
+        get { using var lease = new Lease(this); return lease.Pointer != IntPtr.Zero && Native.prodsp_active(lease.Pointer) != 0; }
+    }
 
     public void Dispose()
     {
         lock (_lock)
         {
             if (_p == IntPtr.Zero) return;
-            Native.prodsp_destroy(_p);
-            _p = IntPtr.Zero;
+            var pointer = Interlocked.Exchange(ref _p, IntPtr.Zero);
+            var wait = new SpinWait();
+            while (Volatile.Read(ref _readers) != 0) wait.SpinOnce();
+            Native.prodsp_destroy(pointer);
         }
         _ext.Forget(this);
     }

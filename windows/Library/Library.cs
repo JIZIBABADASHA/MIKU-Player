@@ -349,7 +349,13 @@ public sealed class MusicLibrary
         Watch();   // the library folders may have changed (added / removed in Settings)
         _scanCts?.Cancel();
         var cts = _scanCts = new CancellationTokenSource();
-        Task.Run(() => Scan(full, cts.Token));
+        Task.Run(async () =>
+        {
+            try { await _refreshGate.WaitAsync(cts.Token); }
+            catch (OperationCanceledException) { return; }
+            try { if (!cts.IsCancellationRequested) Scan(full, cts.Token); }
+            finally { _refreshGate.Release(); }
+        });
     }
 
     void Report(ScanProgress p) { Progress = p; ProgressChanged?.Invoke(p); }
@@ -454,6 +460,23 @@ public sealed class MusicLibrary
         }
     }
 
+    // File changes and the resulting ID remap/reread form one operation.
+    // Watcher ticks requeue themselves while this gate is held. A full scan waits.
+    internal sealed class Edit : IDisposable
+    {
+        MusicLibrary _library;
+        internal Edit(MusicLibrary library) { _library = library; }
+        internal (string AlbumId, int Tracks) RereadAlbum(string id, IReadOnlyDictionary<string, string> moved)
+            => _library.RereadAlbumNow(id, moved);
+        public void Dispose() => Interlocked.Exchange(ref _library, null)?._refreshGate.Release();
+    }
+
+    internal async Task<Edit> BeginEdit()
+    {
+        await _refreshGate.WaitAsync().ConfigureAwait(false);
+        return new Edit(this);
+    }
+
     /// <summary>
     /// Read the tags of one album again (album page menu), even when the files didn't change: every audio file in the
     /// folders holding its tracks (so other albums sharing those folders, added and removed files are updated too), and
@@ -481,8 +504,11 @@ public sealed class MusicLibrary
         }
         // Renamed/replaced files are the same library entries, with their original import time.
         if (moved != null)
+        {
+            var original = new Dictionary<string, Track>(existing, StringComparer.OrdinalIgnoreCase);
             foreach (var (oldPath, newPath) in moved)
-                if (existing.TryGetValue(oldPath, out var old)) existing[newPath] = old;
+                if (original.TryGetValue(oldPath, out var old)) existing[newPath] = old;
+        }
         long addedAt = DateTime.UtcNow.Ticks;
         var dirs = new HashSet<string>(paths.Select(p => Path.GetDirectoryName(p) ?? ""), StringComparer.OrdinalIgnoreCase);
         var files = new List<FileInfo>();

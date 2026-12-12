@@ -153,6 +153,9 @@
 | LIB-13h | **封面縮圖不重複查來源檔**（12-12 深度檢查：一頁封面每張、每種大小都重新讀 5–6 個來源檔的大小與時間）：同一張封面的來源檔戳記記 30 秒；MIKU 自己換封面（選圖、清除、線上抓到、標籤重讀）時立刻作廢（`ForgetThumbs` / `forgetThumbs`），重新掃描後來源檔清單變了也立刻重算；只有在 MIKU 以外改掉同名檔案時最多晚 30 秒才換。作廢時清掉整個戳記快取：沒有專輯標籤的資料夾，每首歌的縮圖（`t_<曲目>`）也用專輯的自選 / 線上封面，以前只清 `a_<專輯>`，清除自選、退回線上封面後最多 30 秒還是舊圖（Windows 第二輪；Mac 的 forgetThumbs 仍只清該 key） | W+M | auto:guard `art-stamp-W-h` `art-stamp-M-h` `art-stamp-clear-W` `art-stamp-clear-M` `art-stamp-clear-W` + manual（專輯頁換封面 → 格狀與專輯頁馬上是新的；沒有專輯標籤的資料夾：選封面再清除、或退回線上封面，曲目列表的縮圖馬上變） | 12-12（win2 補） |
 | AU-M7 | **Mac：音樂資料夾有變動時只重讀變動的資料夾**（12-12 深度檢查，和 Windows `RefreshFolders` 一樣）：以前任何變動（加一首、改一個封面）3 秒後都整個曲庫重新走一遍、stat 每個檔案（大曲庫、網路分享很慢）。現在 fs.watch 記下哪些資料夾的檔案變了（只讀那一層）、哪些資料夾新增 / 改名 / 刪除（讀它和底下全部），結果和完整掃描一樣（新增、刪除、改標籤、改名、整個資料夾複製進來、加封面都驗過）；隱藏檔和隱藏資料夾不算；不知道是哪裡（沒有檔名、音樂資料夾本身）或有音樂資料夾離線時照舊做一般掃描（離線的歌保留，LIB-10）。重讀時不顯示掃描進度、播放中只用一條讀取線（和掃描一樣讓播放優先）。**12-12 複查**：名稱像副檔名的資料夾（「Vol.2」「feat.Miku」「Op.27」）改名 / 刪除以前被當成其他檔案忽略（專輯消失或重複），現在不是音樂 / 圖片的變動一律當資料夾整個重讀（是一般檔案就略過，只看一次）；FSEvents 對資料夾送的 `change`（內容沒追上，MustScanSubDirs）也整個重讀；macOS 的事件可能用 NFD 拼資料夾名而清單是 NFC，以前比對只轉小寫，變成新 id 的重複歌曲、刪掉的沒移除；現在每個變動的資料夾從音樂資料夾往下照磁碟上的拼法找出來，比對不分大小寫也不分 Unicode 形式，存的路徑和 id 和完整掃描一模一樣；檢查音樂資料夾在不在改用非同步（斷線的網路分享不卡主程序） | M | auto:guard `watch-refresh-M` `watch-folder-ev-M` `watch-nfc-M` `watch-ondisk-M` + manual（大曲庫裡加一首歌：幾秒內出現、沒有「掃描中」；改一張專輯的資料夾名稱：專輯還在、歌數不變；把「Album Vol.2」改名、丟到垃圾桶：專輯跟著改 / 消失；在「ボーカル」這種含濁音假名的資料夾加一首歌：不出現重複；拔掉外接碟：歌曲保留） | 12-12 |
 | LIB-13u | 曲庫載入時「角色（CV.聲優）」演出者的自動合併不再每個角色都把所有名稱掃一遍（幾千位演出者時要好幾秒）；合併結果完全一樣（合成曲庫 12830 個名稱比對新舊輸出相同，2.1 s → 0.23 s） | W+M | auto:guard `cv-link-linear-ui` | 12-12 |
+| LIB-14i | 批次改名先驗證整批音檔與 .lrc/.LRC/.txt，互相依賴的路徑分兩階段搬移；外部同名檔、第一階段失敗、第二階段失敗、回復失敗及途中出現的檔案都不能被覆寫。無法回復時列出保留路徑，暫存音檔保留副檔名以便重掃。外部同名歌詞使整批停止 | W+M | auto:`tools/integrity/rename.cjs`、`csharp.cjs`（合成檔、失敗注入） | 12-12 Codex 複查 |
+| LIB-14j | Mac 無硬連結的磁碟透過背景執行緒獨佔建立目的檔。沒有路徑相依時只複製一次。短寫入要補寫，空間不足、同步時來源變動或目標被換掉要保留原檔。監看刷新等編輯完成，取消時保留待重讀的目錄。Windows 編輯和重讀共用掃描與監看的互斥鎖 | W+M | auto:`tools/integrity/csharp.cjs`、`tools/integrity/rename.cjs`（模擬 ENOTSUP 及寫入失敗，另測實際 worker） | 12-13 Codex 複查 |
+| LIB-15i | 交換／循環改名後，收藏、播放清單、最近播放、歌詞位移、歌詞快取、佇列與加入時間都從原始快照映射一次，不能連鎖覆寫 | W+M | auto:`tools/integrity/rename.cjs`、`csharp.cjs`；加入時間：Mac 合成重讀、Windows 原始快照 guard | 12-12 Codex 複查 |
 
 ## 7. 遠端音樂庫、手機
 
@@ -244,6 +247,14 @@
 | AU-44h | Windows：YouTube Music 的畫面隱藏且沒在播超過 5 分鐘時暫停該頁（`TrySuspendAsync`），打開 YouTube Music 或 MIKU 要操作它（媒體鍵、手機、播放 / 暫停 / 跳轉）前先叫醒；MIKU 縮到最小時 WebView2 記憶體目標設為 Low，還原時回 Normal。Mac 的 Electron 沒有對應的暫停功能（隱藏的頁面本來就被 Chromium 節流） | W | auto:guard `yt-suspend-h` + manual（開 YouTube Music 播放後暫停、切回曲庫等 5 分鐘：sonora.log 有 "YouTube Music view suspended"；再按媒體鍵播放 / 打開 YouTube Music 都正常） | 12-12 |
 | AU-41u | DSP 面板在英文 / 日文下不出現中文標點：處理順序小卡的提示「EQ: …」、多項效果之間的「, 」、聲道卡的「Channels: …」 | W+M | auto:guard `dsp-punct-ui` | 12-12 |
 | AU-41 | **Daphne 核心訊號路徑的「已有 N 個樣本被削波」從每次調整重新算起**（使用者 12-12：「撥放路徑顯示的幾個樣本被消波 他甚麼時候會重設」→「改成調整時就歸零」）：以前只有換歌才歸零，而且顯示的是上次開始播放 / 處理鏈改變時的快照，調低前級或音量後數字停著不動，看不出新設定還有沒有削波。Daphne **8d0d7cc**：改 DSP、音量等任何設定（`dc_apply`）時歸零，0.1 秒後（EQ 參數滑動 50 ms 結束）再歸零一次；重建處理鏈時在交叉淡化結束時歸零；`dc_state` 的 `report.clipped` 是播放中的即時值。Daphne 擴充（Windows `DaphneEngine.FollowClips`、Mac `engine.js` `followClips`）在數字歸零或開始削波時立刻更新訊號路徑的提示，其他時候最多每秒一次。換歌照舊從 0 開始；無縫接上的下一首不歸零 | W+M | Daphne `daphne_tests`「a settings change starts the clipped count again」+ manual（Daphne 核心、手動前級 +6 dB、EQ 拉高一段，訊號路徑出現削波提示；前級調到 −12 dB，提示馬上消失且不再出現；兩個平台各一次） | 12-12 |
+| AU-45i | CD 預配置的 WAV 大小不是讀完的證據；整首讀取、寫入及同步完成後才寫完成標記。失敗／退出／重啟殘檔會重讀；讀到 20 秒仍可先播放。已完成但被刪除／截短的檔案不能由記憶體記錄誤判完成 | W+M | auto:`tools/integrity/cd.cjs`（中斷、重啟、漸進播放、短寫入）、`csharp.cjs`（完成標記）；manual: 實體光碟 | 12-12 Codex 複查 |
+| AU-46i | 每次載入都有獨立序號；舊 CD／遠端歌曲的成功與失敗不能影響新歌，停止及替換核心會作廢等待中的請求，同一首歌的兩次請求也不同 | W+M | auto:`tools/integrity/player.cjs`、`csharp.cjs`（假引擎與延遲請求） | 12-12 Codex 複查 |
+| AU-47i | 重掃按原位置保留重複佇列項目；正在第二個 A 不跳到第一個 A。隨機播放的原排列副本也要移除已刪歌曲，關閉隨機不能復活它。手動移除第二個 A 時保留第一個 A 的位置 | W+M | auto:`tools/integrity/player.cjs`、`csharp.cjs` | 12-12 Codex 複查 |
+| AU-48i | 電台推薦與重試只對原佇列版本有效；同長度的新清單不接入舊結果，新電台不被舊請求的等待鎖住 | W+M | auto:`tools/integrity/player.cjs`、`csharp.cjs` | 12-12 Codex 複查 |
+| AU-49i | 單純切歌／更新索引不再拷貝整份佇列；清單有變才建立新的不可變存檔快照，索引與接續邊界照常保存。Windows 與存檔序列化共用設定鎖 | W+M | auto:`tools/integrity/player.cjs`、`csharp.cjs`（十萬項連按 100 次，配置量 <1 MiB、快照不被後續修改） | 12-12 Codex 複查 |
+| AU-50i | Mac：暫停時切到另一首，再按播放，該首的播放紀錄與自動接續要開始一次；載入後是否開始播放依引擎最終意圖，不能沿用載入剛開始時的 play 參數。Windows 已有 StartedOnPlay，Mac 這次補齊 | M | auto:`tools/integrity/player.cjs`（暫停載入／恢復、載入中改播放意圖） | 12-12 Codex 獨立複查 |
+| AU-51i | Windows De-Asspy 釋放前要等原生查詢結束。音訊端不等待、不配置記憶體。純線性相位的相同 EQ 更新不重送，實際修改仍生效 | W | `node tools/integrity/stage.cjs`（Mac 或 Linux，.NET 8 與 C++17，攔截真實原生呼叫） | 12-13 Codex 複查 |
+| AU-52i | 一次加 25 萬首到佇列末尾或插入下一首，不超過 JavaScript 引數上限。關閉隨機仍保留所有加入的歌曲 | M | auto:`tools/integrity/player.cjs` | 12-13 Codex 複查 |
 
 ## 9. 流程規則（每次改動都要）
 
@@ -270,8 +281,12 @@
 ```
 tools/regress.sh               # 和 origin/main 比
 tools/regress.sh 1aa6d3e       # 和指定 commit 比
-QUICK=1 tools/regress.sh       # 只跑 guards + Mac 同步檢查（幾秒，不開瀏覽器）
+QUICK=1 tools/regress.sh       # guards、Mac 同步、快取版本與資料完整性斷言（不開瀏覽器）
 ```
+
+QUICK 也包含 `tools/integrity` 的合成資料行為斷言。C# 檢查可用 `MIKU_TEST_DOTNET=/path/to/dotnet` 指定 .NET 8+ SDK；沒有 SDK 會明確列為未執行，不代表 Windows 行為已驗證。C# 使用真實 Player、FileMoves、Models、IAudioEngine，擷取真實主視窗改名與 CD 完成檢查函式；裝置／曲庫讀取／WinForms 邊界是替身。
+
+標章對比測試只量文字節點；按鈕的 ripple 等裝飾不算文字範圍，不能因為取樣超出按鈕而更改產品配色（`windows/tools/ui-sweep/badge-test.js`，12-12 Codex 複查）。
 
 依序做：
 

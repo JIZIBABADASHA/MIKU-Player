@@ -313,7 +313,7 @@ toggle-load-W      | windows/Player.cs                 | if \(Engine\.IsLoaded \
 pause-in-load-W    | windows/Audio/Engine.cs           | if \(!_wantPlay\)\s*\{\s*// Pause pressed while it loaded
 dop-marker-W       | windows/Audio/Chain.cs            | if \(Dop\) StampDop\(work, frames\);
 clock-ticks-W      | windows/Audio/Engine.cs           | \+\+_clockStillTicks < ClockStallTicks
-cd-chosen-W        | windows/Player.cs                 | Prepare\(t\); \}\s*catch[^\n]*\n\s*if \(Current != t\) return;
+cd-chosen-W        | windows/Player.cs                 | Prepare\(t\); \}\s*catch[^\n]*\n\s*if \(!Active\(\)\) return;
 max-dsd-W          | windows/Audio/Engine.cs           | sp\.Dsd\.Multiple > limit
 repeat-one-W       | windows/Audio/Engine.cs           | bool again = ReferenceEquals\(aud\.Track, Track\);
 bar-intent-W       | windows/Host/MainForm.cs          | bool playing = _engine\.PlayIntended \|\| sw\?\.Playing == true;
@@ -400,3 +400,16 @@ art-stamp-clear-M | mac/app/main/artwork.js           | this\.stamps\.clear\(\);
 load-superseded-W | windows/Audio/Engine.cs           | catch \(Exception ex\) when \(Superseded\)
 ext-start-quit-M  | mac/app/main/main.js              | if \(quitting\) \{ started = true; markStarted\(\); return; \}
 favs-timeout-ui   | windows/wwwroot/core.js           | this\._favTimer = setTimeout\(
+# Integrity fixes (synthetic behavioral assertions run even in QUICK).
+rename-no-replace-M | mac/app/main/file-moves.js | fs\.linkSync\(from, to\)
+rename-no-replace-W | windows/Library/FileMoves.cs | File\.Move\(from, to\)
+rename-import-snapshot-M | mac/app/main/library.js | const old = original\.get\(lc\(oldPath\)\)
+rename-import-snapshot-W | windows/Library/Library.cs | original\.TryGetValue\(oldPath, out var old\)
+cd-complete-receipt-M | mac/app/main/cd.js | readFileSync\(file \+ '\.complete'
+cd-complete-receipt-W | windows/Library/Cd.cs | File\.ReadAllText\(path \+ "\.complete"
+player-request-M | mac/app/main/player.js | const version = \+\+this\.loadVersion
+player-request-W | windows/Player.cs | long version = Interlocked\.Increment\(ref _loadVersion\)
+badge-text-only | windows/tools/ui-sweep/badge-test.js | createTreeWalker\(s, NodeFilter\.SHOW_TEXT\)
+rename-worker-M | mac/app/main/main.js | await moveFilesAsync\(files\)
+rename-copy-exclusive-M | mac/app/main/file-moves.js | fs\.openSync\(to, 'wx'
+stage-drain-W | De-Asspy/src/ProDsp/Stage.cs | while \(Volatile\.Read\(ref _readers\) != 0\)

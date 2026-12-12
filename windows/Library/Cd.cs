@@ -600,7 +600,7 @@ public sealed class CdService : IDisposable
 
     // ───────────── playing: extract to a WAV in the cache ─────────────
 
-    sealed class Extract { public long Frames, Total; public bool Done; public string Error; public Task Task; }
+    sealed class Extract { public long Frames, Total; public volatile bool Done; public volatile string Error; public Task Task; public CdDisc Disc; }
     readonly Dictionary<string, Extract> _extracts = new();
 
     static byte[] WavHeader(long dataBytes)
@@ -624,9 +624,9 @@ public sealed class CdService : IDisposable
     /// <summary>The whole track is in the cache (playable without waiting, also for gapless).</summary>
     public bool IsReady(Track t)
     {
-        lock (_extracts) if (_extracts.TryGetValue(t.Path, out var e)) return e.Done;
+        lock (_extracts) if (_extracts.TryGetValue(t.Path, out var e) && !e.Done) return false;
         var d = Disc; var toc = d?.Toc.Audio.FirstOrDefault(x => x.No == t.TrackNo);
-        return toc != null && File.Exists(t.Path) && new FileInfo(t.Path).Length == 44 + (long)(d.Toc.EndOf(toc) - toc.Lba) * CdDrive.SectorBytes;
+        return toc != null && IsComplete(t.Path, (long)(d.Toc.EndOf(toc) - toc.Lba) * CdDrive.SamplesPerSector);
     }
 
     /// <summary>
@@ -655,17 +655,19 @@ public sealed class CdService : IDisposable
     {
         lock (_extracts)
         {
-            if (_extracts.TryGetValue(t.Path, out var have) && have.Error == null) return have;
+            if (_extracts.TryGetValue(t.Path, out var have) && have.Error == null && have.Disc == d && (!have.Done || IsComplete(t.Path, have.Total))) return have;
             var toc = d.Toc.Audio.First(x => x.No == t.TrackNo);
             int start = toc.Lba, end = d.Toc.EndOf(toc);
-            var e = new Extract { Total = (long)(end - start) * CdDrive.SamplesPerSector };
+            var e = new Extract { Total = (long)(end - start) * CdDrive.SamplesPerSector, Disc = d };
             _extracts[t.Path] = e;
             if (IsComplete(t.Path, e.Total)) { e.Frames = e.Total; e.Done = true; return e; }
             e.Task = Task.Run(async () =>
             {
                 try
                 {
+                    if (have?.Task != null) await have.Task; // an old disc's writer must close before this path is reused
                     Directory.CreateDirectory(d.CacheDir);
+                    File.Delete(t.Path + ".complete");
                     long bytes = e.Total * 4;
                     using var fs = new FileStream(t.Path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete, 1 << 16);
                     fs.Write(WavHeader(bytes));
@@ -688,15 +690,23 @@ public sealed class CdService : IDisposable
                         fs.Flush();
                         Interlocked.Add(ref e.Frames, n * CdDrive.SamplesPerSector);
                     }
+                    fs.Flush(true);
+                    File.WriteAllText(t.Path + ".complete", e.Total.ToString(System.Globalization.CultureInfo.InvariantCulture));
                     e.Done = true;
                 }
-                catch (Exception ex) { e.Error = ex.Message; Log.Error("CD extract " + t.Path, ex); lock (_extracts) _extracts.Remove(t.Path); }
+                catch (Exception ex) { e.Error = ex.Message; Log.Error("CD extract " + t.Path, ex); }
             });
             return e;
         }
     }
 
-    static bool IsComplete(string path, long frames) => File.Exists(path) && new FileInfo(path).Length == 44 + frames * 4;
+    static bool IsComplete(string path, long frames)
+    {
+        try { return File.ReadAllText(path + ".complete") == frames.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            && new FileInfo(path).Length == 44 + frames * 4; }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
 
     // ───────────── ripping ─────────────
 

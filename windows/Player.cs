@@ -20,6 +20,8 @@ public sealed class Player
     List<string> _unshuffled;
     int _index = -1;
     int _failures;
+    long _loadVersion;
+    long _queueVersion, _savedQueueVersion = -1;
 
     public event Action QueueChanged;
     public event Action NowChanged;
@@ -48,7 +50,7 @@ public sealed class Player
 
     Track _playing;                 // the track playing now, reported (Played) once it is left
     JsonElement? _playingSource;
-    int _asking;                    // a module is being asked what comes next
+    long _asking = -1;              // version of the queue whose continuation is being asked
     int _advanceWhenAdded;          // the last track could not be opened: play what the module adds next (1)
     int _emptyAsks;                 // the module had nothing to add, in a row (asked again a little later, a few times)
 
@@ -73,6 +75,7 @@ public sealed class Player
     /// <summary>Switch to another playback core (Settings.AudioCore). The old engine must be stopped by the caller.</summary>
     public void ReplaceEngine(IAudioEngine engine)
     {
+        Interlocked.Increment(ref _loadVersion);
         var old = Engine;
         if (old != null)
         {
@@ -90,9 +93,17 @@ public sealed class Player
     public int Index { get { lock (_lock) return _index; } }
     public Track Current { get { lock (_lock) return _index >= 0 && _index < _queue.Count ? _lib.GetTrack(_queue[_index]) : null; } }
 
-    void Persist()
+    void Persist(bool queueChanged = false)
     {
-        lock (_lock) { _s.Queue = _queue.ToList(); _s.QueueIndex = _index; _s.QueueContinuedFrom = _continuedFrom; }
+        lock (_lock)
+        {
+            if (queueChanged) _queueVersion++;
+            lock (_s) // SaveSettings serializes under the same lock: queue and position form one snapshot
+            {
+                if (_savedQueueVersion != _queueVersion) { _s.Queue = _queue.ToList(); _savedQueueVersion = _queueVersion; }
+                _s.QueueIndex = _index; _s.QueueContinuedFrom = _continuedFrom;
+            }
+        }
     }
 
     Track PeekNext()
@@ -167,6 +178,9 @@ public sealed class Player
     async Task Load(Track t, double pos, bool play, bool back = false)
     {
         if (t == null) return;
+        long version = Interlocked.Increment(ref _loadVersion);
+        var engine = Engine;
+        bool Active() => Volatile.Read(ref _loadVersion) == version && ReferenceEquals(Engine, engine) && Current?.Id == t.Id;
         // another track replaces the one playing: the listener moved on (the same one again: a reload, not a leave)
         if (_playing != null && _playing.Id != t.Id) Left(Engine.Position, !back, false, back);
         NowChanged?.Invoke();
@@ -174,8 +188,8 @@ public sealed class Player
         {
             // an audio CD: the track is read into the cache first (playback starts once enough of it is there)
             try { await CdService.Instance.Prepare(t); }
-            catch (Exception ex) { if (Current != t) return; Error?.Invoke(ex.Message); NowChanged?.Invoke(); return; }
-            if (Current != t) return;   // another track was chosen while this one was read from the disc
+            catch (Exception ex) { if (!Active()) return; Error?.Invoke(ex.Message); NowChanged?.Invoke(); return; }
+            if (!Active()) return;
         }
         if (RemoteLibrary.Instance?.IsRemote(t) == true)
         {
@@ -183,10 +197,13 @@ public sealed class Player
             var next = new List<Track>();
             lock (_lock) for (int k = 1; k <= 2; k++) if (_index + k < _queue.Count) next.Add(_lib.GetTrack(_queue[_index + k]));
             try { await RemoteLibrary.Instance.Prepare(t, next); }
-            catch (Exception ex) { if (Current != t) return; Error?.Invoke($"無法播放「{t.Title}」：{ex.Message}"); NowChanged?.Invoke(); return; }
-            if (Current != t) return;   // something else was chosen meanwhile
+            catch (Exception ex) { if (!Active()) return; Error?.Invoke($"無法播放「{t.Title}」：{ex.Message}"); NowChanged?.Invoke(); return; }
+            if (!Active()) return;
         }
-        await Engine.LoadAsync(t, pos, play);
+        Task loading;
+        lock (_lock) { if (!Active()) return; loading = engine.LoadAsync(t, pos, play); }
+        await loading;
+        if (!Active()) return;
         bool failed = Engine.LastLoadFailed;
         if (!failed) _failures = 0;
         // it plays, or a load still running for it will (Play pressed while a paused load ran, or the engine reopening it
@@ -255,9 +272,9 @@ public sealed class Player
                 _queue = list;
                 _index = start;
             }
+            Persist(true);
         }
         Engine.InvalidateNext();
-        Persist();
         QueueChanged?.Invoke();
         return Load(Current, Math.Max(0, at), true);
     }
@@ -282,8 +299,8 @@ public sealed class Player
         {
             _queue = _queue.Select(id => map.TryGetValue(id, out var n) ? n : id).ToList();
             if (_unshuffled != null) _unshuffled = _unshuffled.Select(id => map.TryGetValue(id, out var n) ? n : id).ToList();
+            Persist(true);
         }
-        Persist();
     }
 
     /// <summary>Loads the current track again at <paramref name="pos"/> (after its file was rewritten, e.g. new tags).</summary>
@@ -371,9 +388,9 @@ public sealed class Player
             else _queue.AddRange(valid);
             if (_index < 0 && _queue.Count > 0) _index = 0;
             _unshuffled?.AddRange(valid);
+            Persist(true);
         }
         Engine.InvalidateNext();
-        Persist();
         QueueChanged?.Invoke();
     }
 
@@ -385,15 +402,20 @@ public sealed class Player
             if (i < 0 || i >= _queue.Count) return;
             wasCurrent = i == _index;
             string id = _queue[i];
+            if (_unshuffled != null)
+            {
+                int occurrence = _queue.Take(i + 1).Count(x => x == id);
+                int at = _unshuffled.FindIndex(x => x == id && --occurrence == 0);
+                if (at >= 0) _unshuffled.RemoveAt(at);
+            }
             _queue.RemoveAt(i);
-            _unshuffled?.Remove(id);
             if (i < _index) _index--;
             if (i < _continuedFrom) _continuedFrom--;
             if (_continuedFrom >= _queue.Count) _continuedFrom = -1;
             if (_index >= _queue.Count) _index = _queue.Count - 1;
+            Persist(true);
         }
         Engine.InvalidateNext();
-        Persist();
         QueueChanged?.Invoke();
         if (wasCurrent)
         {
@@ -422,9 +444,9 @@ public sealed class Player
                 if (from < _continuedFrom && to >= _continuedFrom) _continuedFrom--;
                 else if (from >= _continuedFrom && to < _continuedFrom) _continuedFrom++;
             }
+            Persist(true);
         }
         Engine.InvalidateNext();
-        Persist();
         QueueChanged?.Invoke();
     }
 
@@ -436,9 +458,9 @@ public sealed class Player
             else _queue.Clear();
             _unshuffled = null;
             if (_continuedFrom > _index) _continuedFrom = -1;
+            Persist(true);
         }
         Engine.InvalidateNext();
-        Persist();
         QueueChanged?.Invoke();
     }
 
@@ -449,6 +471,7 @@ public sealed class Player
             if (on == _s.Shuffle) return;
             _s.Shuffle = on;
             string cur = _index >= 0 && _index < _queue.Count ? _queue[_index] : null;
+            int occurrence = cur == null ? 0 : _queue.Take(_index + 1).Count(id => id == cur);
             if (on)
             {
                 _unshuffled = _queue.ToList();
@@ -458,11 +481,12 @@ public sealed class Player
             {
                 _queue = _unshuffled;
                 _unshuffled = null;
-                _index = cur == null ? -1 : _queue.IndexOf(cur);
+                int seen = 0;
+                _index = cur == null ? -1 : _queue.FindIndex(id => id == cur && ++seen == occurrence);
             }
+            Persist(true);
         }
         Engine.InvalidateNext();
-        Persist();
         QueueChanged?.Invoke();
     }
 
@@ -509,25 +533,28 @@ public sealed class Player
     {
         List<string> played;
         int count;
+        long version;
+        Func<IReadOnlyList<string>, JsonElement?, bool, Task<IReadOnlyList<string>>> ask;
         lock (_lock)
         {
-            if (_queue.Count == 0 || _index < _queue.Count - 1) return;
+            if (_queue.Count == 0 || _index < _queue.Count - 1 || _asking == _queueVersion) return;
             played = _queue.Take(_index + 1).Skip(Math.Max(0, _index + 1 - 50)).ToList();
             count = _queue.Count;
+            version = _queueVersion; _asking = version; ask = Continuation;
         }
-        if (Interlocked.Exchange(ref _asking, 1) == 1) return;
-        var ask = Continuation;
         _ = Task.Run(async () =>
         {
             IReadOnlyList<string> add = null;
             try { add = await ask(played, src, chosen).WaitAsync(TimeSpan.FromSeconds(10)); }
             catch (Exception ex) { Log.Error("[ext] continue", ex); }
-            finally { Interlocked.Exchange(ref _asking, 0); }
             bool added = false, again;
             lock (_lock)
             {
+                if (_asking != version) return; // a newer radio request owns the gate
+                _asking = -1;
                 // the queue changed meanwhile (a pick taken out after a vote): asked again if it still ends at the track playing
-                bool changed = _queue.Count != count || _index != count - 1;
+                bool changed = _queueVersion != version || _queue.Count != count || _index != count - 1
+                    || Continuation != ask || _s.Repeat != "off" || (chosen && _s.AutoContinue != "similar");
                 again = changed && _queue.Count > 0 && _index == _queue.Count - 1;
                 if (changed && !again) return;
                 var valid = changed ? new List<string>() : (add ?? Array.Empty<string>()).Where(id => _lib.GetTrack(id) != null).ToList();
@@ -536,6 +563,7 @@ public sealed class Player
                     if (chosen && _continuedFrom < 0) _continuedFrom = _queue.Count;   // the module's own list (a radio) is all its own already
                     _queue.AddRange(valid);
                     _unshuffled?.AddRange(valid);
+                    Persist(true);
                     added = true;
                 }
             }
@@ -544,7 +572,6 @@ public sealed class Player
             {
                 Interlocked.Exchange(ref _emptyAsks, 0);
                 Engine.InvalidateNext();
-                Persist();
                 QueueChanged?.Invoke();
                 // the track before could not be opened: go on with what was just added
                 if (Interlocked.Exchange(ref _advanceWhenAdded, 0) == 1 && !Engine.IsLoaded)
@@ -568,12 +595,12 @@ public sealed class Player
         int n = Interlocked.Increment(ref _emptyAsks);
         Log.Info($"[ext] continue: nothing added ({n})");
         if (n > 3) { Interlocked.Exchange(ref _advanceWhenAdded, 0); return; }
-        int count;
-        lock (_lock) count = _queue.Count;
+        int count; long version;
+        lock (_lock) { count = _queue.Count; version = _queueVersion; }
         _ = Task.Delay(TimeSpan.FromSeconds(5 * n)).ContinueWith(_ =>
         {
             bool still;
-            lock (_lock) still = _queue.Count == count && _index == count - 1;
+            lock (_lock) still = _queueVersion == version && _queue.Count == count && _index == count - 1;
             if (still && (Engine.IsLoaded || Volatile.Read(ref _advanceWhenAdded) == 1)) EnsureAutoNext(false);
         });
     }
@@ -616,9 +643,9 @@ public sealed class Player
             }
             _queue.AddRange(add);
             _unshuffled?.AddRange(add);
+            Persist(true);
         }
         Engine.InvalidateNext();
-        Persist();
         QueueChanged?.Invoke();
     }
 
@@ -659,7 +686,11 @@ public sealed class Player
     }
 
     /// <summary>Playback was stopped (the stop button, a live stream taking over, MIKU closing): the track playing is reported as stopped.</summary>
-    public void Stopped() => Left(Engine.Position, false, true);
+    public void Stopped()
+    {
+        lock (_lock) { Interlocked.Increment(ref _loadVersion); _queueVersion++; }
+        Left(Engine.Position, false, true);
+    }
 
     /// <summary>Drop queue entries whose files disappeared after a rescan.</summary>
     public void Validate()
@@ -667,6 +698,8 @@ public sealed class Player
         lock (_lock)
         {
             string cur = _index >= 0 && _index < _queue.Count ? _queue[_index] : null;
+            int beforeCurrent = _queue.Take(Math.Max(0, _index)).Count(id => _lib.GetTrack(id) != null);
+            if (cur != null && _lib.GetTrack(cur) == null) Interlocked.Increment(ref _loadVersion);
             // the Smart Playlist's part starts where it did, less the entries dropped before it (a tag edit or a rescan
             // changes the library and so comes here: the boundary must not go with it)
             if (_continuedFrom >= 0)
@@ -676,9 +709,11 @@ public sealed class Player
                 _continuedFrom = any ? before : -1;
             }
             _queue = _queue.Where(id => _lib.GetTrack(id) != null).ToList();
-            _index = cur == null ? (_queue.Count > 0 ? 0 : -1) : Math.Max(_queue.IndexOf(cur), _queue.Count > 0 ? 0 : -1);
+            if (_unshuffled != null) _unshuffled = _unshuffled.Where(id => _lib.GetTrack(id) != null).ToList();
+            _index = _queue.Count > 0 ? Math.Min(beforeCurrent, _queue.Count - 1) : -1;
+            Persist(true);
         }
-        Persist();
+        Engine.InvalidateNext();
         QueueChanged?.Invoke();
     }
 

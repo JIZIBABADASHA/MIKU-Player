@@ -1,0 +1,422 @@
+using Miku;
+using Miku.Audio;
+using Miku.Library;
+using System.Text.Json;
+
+int failures = 0, passed = 0;
+void Check(bool condition, string message)
+{
+    if (!condition)
+        throw new Exception(message);
+}
+
+async Task Run(string name, Func<Task> test)
+{
+    if (Environment.GetEnvironmentVariable("MIKU_CASE_FILTER") is string filter && !name.Contains(filter))
+        return;
+    try
+    {
+        await test();
+        passed++;
+        Console.WriteLine("PASS " + name);
+    }
+    catch (Exception e)
+    {
+        failures++;
+        Console.WriteLine("FAIL " + name + ": " + e.Message);
+    }
+    finally
+    {
+        CdService.Instance = null;
+    }
+}
+
+(Player p, MusicLibrary lib, Settings s, FakeEngine e) Make()
+{
+    var s = new Settings
+    {
+        AutoContinue = "off",
+        Repeat = "off"
+    };
+    var lib = new MusicLibrary();
+    foreach (var id in "ABCDXY")
+        lib.Tracks[id.ToString()] = new Track
+        {
+            Id = id.ToString(),
+            Title = id.ToString(),
+            Codec = "FLAC",
+            Duration = 120
+        };
+    var e = new FakeEngine();
+    return (new Player(e, lib, s), lib, s, e);
+}
+
+async Task Until(Func<bool> condition)
+{
+    for (int i = 0; i < 200; i++)
+    {
+        if (condition())
+            return;
+        await Task.Delay(5);
+    }
+
+    throw new Exception("timed out");
+}
+
+await Run("scan and watcher wait for edit, reread can run inside it", async () =>
+{
+    var library = new Gates.MusicLibrary();
+    using (var edit = await library.BeginEdit())
+    {
+        library.StartScan();
+        Check(!library.CanRefresh(), "watcher entered during edit");
+        Check(edit.RereadAlbum("A", null).AlbumId == "A", "editor cannot reread");
+        await Task.Delay(50);
+        Check(!library.Scanned.Task.IsCompleted, "scan entered during edit");
+    }
+    await library.Scanned.Task.WaitAsync(TimeSpan.FromSeconds(3));
+    await Until(library.CanRefresh);
+});
+await Run("remove second duplicate while shuffled", async () =>
+{
+    var (p, _, _, _) = Make();
+    await p.PlayList(new[] { "A", "B", "A", "C" }, 3, false);
+    p.SetShuffle(true);
+    p.Remove(2);
+    p.SetShuffle(false);
+    Check(string.Join(',', p.Queue) == "A,B,C" && p.Index == 2, "wrong duplicate removed");
+});
+await Run("duplicate rescan occurrence", async () =>
+{
+    var(p, l, s, e) = Make();
+    await p.PlayList(new[] { "B", "A", "D", "A", "C" }, 3, false);
+    l.Tracks.Remove("B");
+    p.Validate();
+    Check(p.Index == 2, "index " + p.Index);
+    await p.Next();
+    Check(e.Track.Id == "C", "wrong next");
+});
+await Run("shuffle deletion cannot revive", async () =>
+{
+    var(p, l, s, e) = Make();
+    await p.PlayList(new[] { "A", "B", "C", "D" }, 0, false);
+    p.SetShuffle(true);
+    l.Tracks.Remove("B");
+    p.Validate();
+    p.SetShuffle(false);
+    Check(string.Join(',', p.Queue) == "A,C,D", "revived B");
+    await p.Next();
+    Check(e.Track.Id == "C", "wrong next");
+});
+foreach (bool fail in new[]
+{
+    false,
+    true
+}
+
+)
+    foreach (bool stop in new[]
+    {
+        false,
+        true
+    }
+
+    )
+        await Run($"old CD fail={fail} stop={stop}", async () =>
+        {
+            var(p, l, s, e) = Make();
+            l.Tracks["A"].Codec = "CD";
+            var d = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            CdService.Instance = new()
+            {
+                Handler = t => d.Task
+            };
+            int errors = 0;
+            p.Error += m => errors++;
+            var waiting = p.PlayList(new[] { "A" }, 0, false);
+            if (stop)
+            {
+                p.Stopped();
+                e.Stop();
+            }
+            else
+                await p.PlayList(new[] { "B" }, 0, false);
+            if (fail)
+                d.SetException(new IOException("old disc"));
+            else
+                d.SetResult();
+            await waiting;
+            Check(e.Track?.Id == (stop ? null : "B"), "stale engine load");
+            Check(e.IsPlaying == !stop, "play state");
+            Check(errors == 0, "stale error");
+        });
+await Run("same CD separate requests", async () =>
+{
+    var(p, l, s, e) = Make();
+    l.Tracks["A"].Codec = "CD";
+    var old = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var recent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    int n = 0, errors = 0;
+    p.Error += m => errors++;
+    CdService.Instance = new()
+    {
+        Handler = t => (++n == 1 ? old : recent).Task
+    };
+    var a = p.PlayList(new[] { "A" }, 0, false);
+    var b = p.PlayList(new[] { "A" }, 0, false);
+    recent.SetResult();
+    await b;
+    old.SetException(new IOException("old request"));
+    await a;
+    Check(e.IsPlaying && e.Track?.Id == "A" && errors == 0 && e.Loads == 1, "old same-id completion interfered");
+});
+await Run("old radio discarded; new radio works before old answers", async () =>
+{
+    var(p, _, _, _) = Make();
+    var old = new TaskCompletionSource<IReadOnlyList<string>>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var recent = new TaskCompletionSource<IReadOnlyList<string>>(TaskCreationOptions.RunContinuationsAsynchronously);
+    int n = 0;
+    p.ContinuationId = "radio";
+    p.Continuation = (a, b, c) => Interlocked.Increment(ref n) == 1 ? old.Task : recent.Task;
+    var src = JsonSerializer.SerializeToElement(new { ext = "radio" });
+    await p.PlayList(new[] { "A" }, 0, false, 0, src);
+    await Until(() => Volatile.Read(ref n) == 1);
+    await p.PlayList(new[] { "B" }, 0, false, 0, src);
+    await Until(() => Volatile.Read(ref n) == 2);
+    old.SetResult(new[] { "X" });
+    recent.SetResult(new[] { "Y" });
+    await Until(() => p.Queue.Count == 2);
+    Check(string.Join(',', p.Queue) == "B,Y", "stale radio accepted or new radio blocked");
+});
+await Run("large queue index persist allocation and snapshot", async () =>
+{
+    var(p, l, s, e) = Make();
+    await p.PlayList(Enumerable.Repeat("A", 100000).ToList(), 0, false);
+    var snapshot = s.Queue;
+    long before = GC.GetAllocatedBytesForCurrentThread();
+    for (int i = 0; i < 100; i++)
+        await p.Next();
+    long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+    Console.WriteLine($"  100 Next: {bytes / 1048576.0:F3} MiB");
+    Check(bytes < 1048576, "full snapshot allocated for every skip");
+    Check(ReferenceEquals(s.Queue, snapshot) && s.QueueIndex == 100, "index persist lost");
+    p.Add(new[] { "B" }, false);
+    Check(!ReferenceEquals(s.Queue, snapshot) && snapshot.Count == 100000 && s.Queue.Count == 100001, "snapshot mutated");
+});
+await Run("host swap audio, sidecars, caches and IDs", () =>
+{
+    var(p, l, s, e) = Make();
+    var dir = Directory.CreateTempSubdirectory("miku-csharp-rename-").FullName;
+    Directory.CreateDirectory(AppPaths.Lyrics);
+    try
+    {
+        string F(string n) => Path.Combine(dir, n);
+        foreach (var n in new[]
+        {
+            "A",
+            "B"
+        }
+
+        )
+        {
+            l.Tracks[n].Path = F(n + ".flac");
+            foreach (var ext in new[]
+            {
+                ".flac",
+                ".lrc",
+                ".txt"
+            }
+
+            )
+                File.WriteAllText(F(n + ext), n + ext);
+        }
+
+        var a = Text.Hash(F("A.flac").ToLowerInvariant());
+        var b = Text.Hash(F("B.flac").ToLowerInvariant());
+        File.WriteAllText(Path.Combine(AppPaths.Lyrics, a + ".v2.json"), "A cache");
+        File.WriteAllText(Path.Combine(AppPaths.Lyrics, b + ".v2.json"), "B cache");
+        s.Favorites.Add(a);
+        s.Playlists.Add(new Playlist { Tracks = new() { a, b, a } });
+        s.Recent = new()
+        {
+            a,
+            b
+        };
+        s.LyricOffsets = new()
+        {
+            {
+                a,
+                1
+            },
+            {
+                b,
+                2
+            }
+        };
+        var failed = new List<object>();
+        var moved = HostProbe.RenameFiles(new() { (l.Tracks["A"], "B.flac"), (l.Tracks["B"], "A.flac") }, failed);
+        new HostProbe
+        {
+            _s = s,
+            _player = p
+        }.MoveTrackIds(moved);
+        Check(failed.Count == 0, "rename failed");
+        foreach (var ext in new[]
+        {
+            ".flac",
+            ".lrc",
+            ".txt"
+        }
+
+        )
+            Check(File.ReadAllText(F("A" + ext)) == "B" + ext && File.ReadAllText(F("B" + ext)) == "A" + ext, "sidecar did not follow");
+        Check(s.Favorites.SetEquals(new[] { b }) && s.Playlists[0].Tracks.SequenceEqual(new[] { b, a, b }) && s.Recent.SequenceEqual(new[] { b, a }) && s.LyricOffsets[a] == 2 && s.LyricOffsets[b] == 1, "chained ID mapping");
+        Check(File.ReadAllText(Path.Combine(AppPaths.Lyrics, a + ".v2.json")) == "B cache", "cache swap");
+    }
+    finally
+    {
+        Directory.Delete(dir, true);
+        Directory.Delete(AppPaths.Lyrics, true);
+    }
+
+    return Task.CompletedTask;
+});
+await Run("blocked dependency and parking/commit/rollback failure preserve payloads", () =>
+{
+    foreach (string mode in new[]
+    {
+        "blocked",
+        "park",
+        "commit",
+        "rollback"
+    }
+
+    )
+    {
+        var dir = Directory.CreateTempSubdirectory("miku-csharp-failure-").FullName;
+        try
+        {
+            string F(string n) => Path.Combine(dir, n + ".flac");
+            foreach (var n in new[]
+            {
+                "A",
+                "B",
+                "C"
+            }
+
+            )
+                File.WriteAllText(F(n), n);
+            int hits = 0;
+            try
+            {
+                FileMoves.MoveBatch(new[] { (F("A"), F("B")), (F("B"), F(mode == "blocked" ? "C" : "A")) }, (from, to) =>
+                {
+                    bool temp = from.Contains(".miku-rename-");
+                    if (temp) Check(Path.GetExtension(from) == ".flac", "parked audio lost extension");
+                    if (mode == "park" && from == F("B"))
+                        throw new IOException("parking failed");
+                    if ((mode == "commit" || mode == "rollback") && temp && to == F("A") && (mode == "rollback" || hits++ == 0))
+                        throw new IOException("commit/rollback failed");
+                    File.Move(from, to);
+                });
+                throw new Exception("failure not injected");
+            }
+            catch (IOException)
+            {
+            }
+
+            var payloads = Directory.GetFiles(dir).Select(File.ReadAllText).ToList();
+            Check(new[] { "A", "B", "C" }.All(payloads.Contains), "payload lost in " + mode);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    return Task.CompletedTask;
+});
+await Run("CD preallocation requires completion receipt", () =>
+{
+    var dir = Directory.CreateTempSubdirectory("miku-csharp-cd-").FullName;
+    try
+    {
+        var file = Path.Combine(dir, "t.wav");
+        using (var f = File.Create(file))
+            f.SetLength(44 + 600 * 2352);
+        long frames = 600 * 588;
+        Check(!CdCacheProbe.IsComplete(file, frames), "incomplete accepted");
+        File.WriteAllText(file + ".complete", frames.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Check(CdCacheProbe.IsComplete(file, frames), "complete rejected");
+        using (var f = File.OpenWrite(file))
+            f.SetLength(100);
+        Check(!CdCacheProbe.IsComplete(file, frames), "truncated accepted");
+    }
+    finally
+    {
+        Directory.Delete(dir, true);
+    }
+
+    return Task.CompletedTask;
+});
+Console.WriteLine($"{passed} passed, {failures} failed");
+Environment.ExitCode = failures == 0 ? 0 : 1;
+#pragma warning disable CS0067
+class FakeEngine : IAudioEngine
+{
+    public Func<Track> PeekNext { get; set; }
+    public Func<Task> ReleaseOthers { get; set; }
+
+    public event Action<Track> TrackStarted;
+    public event Action Ended;
+    public event Action<string> Failed;
+    public event Action Changed;
+    public event Action<Track> Loading;
+    public SignalInfo Signal => null;
+    public bool LastFailureWasDevice => false;
+    public Track Track { get; private set; }
+    public bool IsPlaying { get; private set; }
+    public bool IsLoaded => Track != null;
+    public DeviceCaps Caps => null;
+    public double Position => 0;
+
+    public int Loads;
+    public Task LoadAsync(Track t, double pos, bool play)
+    {
+        Loads++;
+        Track = t;
+        IsPlaying = play;
+        return Task.CompletedTask;
+    }
+
+    public void Pause() => IsPlaying = false;
+    public void Resume() => IsPlaying = true;
+    public Task SeekAsync(double pos) => Task.CompletedTask;
+    public void Stop()
+    {
+        Track = null;
+        IsPlaying = false;
+    }
+
+    public Task ReconfigureAsync() => Task.CompletedTask;
+    public void InvalidateNext()
+    {
+    }
+
+    public void ApplyVolume()
+    {
+    }
+
+    public void ApplyDsp()
+    {
+    }
+
+    public (double l, double r, long clips, long underruns) Meter() => default;
+    public void RefreshSignal()
+    {
+    }
+
+    public void Dispose()
+    {
+    }
+}

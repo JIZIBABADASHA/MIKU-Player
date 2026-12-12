@@ -61,8 +61,15 @@ const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) +
         return e && (e.contains(s) || s.contains(e)) && !isFinite(a.effect.getComputedTiming().endTime); }).map(a => [a, a.playState, a.currentTime, steps.has(a)]);
       for (const [a] of window.__held) { steps.delete(a); a.pause(); a.currentTime = 0; }
       const cs = getComputedStyle(s), rg = document.createRange(), fill = cs.webkitTextFillColor;
-      rg.selectNodeContents(s);
-      const r = rg.getBoundingClientRect();
+      // Ripple and decoration elements can extend beyond the button. Measure only
+      // glyph-bearing text nodes, otherwise their boxes sample the page behind it.
+      const walker = document.createTreeWalker(s, NodeFilter.SHOW_TEXT), boxes = [];
+      for (let node; (node = walker.nextNode());) if (node.textContent.trim()) {
+        rg.selectNodeContents(node); boxes.push(...rg.getClientRects());
+      }
+      if (!boxes.length) throw new Error('No visible text to measure: ' + sel);
+      const x = Math.min(...boxes.map(r => r.x)), y = Math.min(...boxes.map(r => r.y));
+      const r = { x, y, width: Math.max(...boxes.map(r => r.right)) - x, height: Math.max(...boxes.map(r => r.bottom)) - y };
       s.style.webkitTextFillColor = 'transparent'; s.style.textShadow = 'none';
       return { color: fill && fill !== 'currentcolor' ? fill : cs.color, r: { x: r.x, y: r.y, width: r.width, height: r.height } };
     }, sel);

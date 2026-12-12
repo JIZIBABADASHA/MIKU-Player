@@ -1478,6 +1478,7 @@ public sealed class MainForm : Form
         }
         try
         {
+            using var edit = await _lib.BeginEdit();
             var cur = _engine.Track;
             bool touchesCurrent = cur != null && !cur.IsLive && paths.Contains(cur.Path) && _player.Current?.Id == cur.Id;
             bool wasPlaying = false; double pos = 0;
@@ -1523,7 +1524,7 @@ public sealed class MainForm : Form
                 if (moved.Count > 0) MoveTrackIds(moved);
                 // a cover for the whole album: the pictures MIKU keeps for it would hide the new one
                 if (wholeAlbumCover && failed.Count < targets.Count) { _art.DropStoredArt(albumId); _s.ArtConfirmed.Remove(albumId); SaveSoon(); }
-                var (newId, count) = await Task.Run(() => _lib.RereadAlbum(albumId, moved));
+                var (newId, count) = await Task.Run(() => edit.RereadAlbum(albumId, moved));
                 if (!wholeAlbumCover) _art.MoveStoredArt(albumId, newId);
                 return new { albumId = newId, tracks = count, written, renamed = moved.Count, failed };
             }
@@ -1640,6 +1641,7 @@ public sealed class MainForm : Form
         var cts = _convertJob = new CancellationTokenSource();
         try
         {
+            using var edit = await _lib.BeginEdit();
             var converted = new List<ConvertItem>();
             object gate = new();
             int done = 0;
@@ -1722,7 +1724,7 @@ public sealed class MainForm : Form
                     }
                 }
                 if (moved.Count > 0) MoveTrackIds(moved);
-                foreach (var id in albums) await Task.Run(() => _lib.RereadAlbum(id, moved));
+                foreach (var id in albums) await Task.Run(() => edit.RereadAlbum(id, moved));
                 albumId = converted.Select(i => _lib.GetTrack(Miku.Text.Hash(i.Final.ToLowerInvariant()))?.AlbumId).FirstOrDefault(x => x != null);
                 if (touches && cue == null) { try { await _player.Reload(pos, wasPlaying); } catch (Exception ex) { Log.Error("Resume after convert", ex); } }
             }
@@ -1746,45 +1748,26 @@ public sealed class MainForm : Form
     static Dictionary<string, string> RenameFiles(List<(Track T, string Name)> list, List<object> failed)
     {
         var moved = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var leaving = new HashSet<string>(list.Select(x => x.T.Path), StringComparer.OrdinalIgnoreCase);
-        var plan = new List<(Track T, string From, string To, string Tmp)>();
-        var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (t, name) in list)
+        var plan = list.Select(p => (From: p.T.Path, To: Path.Combine(Path.GetDirectoryName(p.T.Path) ?? "", p.Name))).ToList();
+        var files = plan.ToList();
+        var sides = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try
         {
-            string to = Path.Combine(Path.GetDirectoryName(t.Path) ?? "", name);
-            bool sameFile = string.Equals(to, t.Path, StringComparison.OrdinalIgnoreCase);   // only the case changes
-            if (!taken.Add(to)) { failed.Add(new { file = Path.GetFileName(t.Path), error = "和另一首的新檔名相同" }); continue; }
-            if (!sameFile && File.Exists(to) && !leaving.Contains(to)) { failed.Add(new { file = Path.GetFileName(t.Path), error = "已經有同名的檔案：" + name }); continue; }
-            plan.Add((t, t.Path, to, t.Path + ".miku-rename-" + Guid.NewGuid().ToString("N")[..8]));
-        }
-        var parked = new List<(Track T, string From, string To, string Tmp)>();
-        foreach (var p in plan)
-        {
-            try { WhenFree(() => File.Move(p.From, p.Tmp)); parked.Add(p); }
-            catch (Exception ex)
+            foreach (var p in plan)
             {
-                failed.Add(new { file = Path.GetFileName(p.From), error = ex is IOException ? "檔案正在被其他程式使用，沒有改名" : "沒有改名：" + ex.Message });
-                Log.Error("Rename " + p.From, ex);
-            }
-        }
-        foreach (var p in parked)
-        {
-            try
-            {
-                File.Move(p.Tmp, p.To);
-                moved[p.From] = p.To;
                 foreach (var ext in new[] { ".lrc", ".LRC", ".txt" })
                 {
                     string side = Path.ChangeExtension(p.From, ext), sideTo = Path.ChangeExtension(p.To, ext);
-                    try { if (File.Exists(side) && !File.Exists(sideTo)) File.Move(side, sideTo); } catch (Exception ex) { Log.Error("Rename lyrics " + side, ex); }
+                    if (File.Exists(side) && sides.Add(side)) files.Add((side, sideTo));
                 }
             }
-            catch (Exception ex)
-            {
-                try { File.Move(p.Tmp, p.From); } catch (Exception ex2) { Log.Error("Rename back " + p.Tmp, ex2); }
-                failed.Add(new { file = Path.GetFileName(p.From), error = "沒有改名：" + ex.Message });
-                Log.Error("Rename " + p.From + " → " + p.To, ex);
-            }
+            FileMoves.MoveBatch(files, (from, to) => WhenFree(() => File.Move(from, to)));
+            foreach (var p in plan) if (p.From != p.To) moved[p.From] = p.To;
+        }
+        catch (Exception ex)
+        {
+            foreach (var p in plan) failed.Add(new { file = Path.GetFileName(p.From), error = "沒有改名：" + ex.Message });
+            Log.Error("Rename batch", ex);
         }
         Log.Info($"Renamed {moved.Count}/{list.Count} files");
         return moved;
@@ -1794,20 +1777,24 @@ public sealed class MainForm : Form
     void MoveTrackIds(Dictionary<string, string> moved)
     {
         var map = moved.ToDictionary(kv => Miku.Text.Hash(kv.Key.ToLowerInvariant()), kv => Miku.Text.Hash(kv.Value.ToLowerInvariant()));
-        foreach (var (from, to) in map)
+        string Remap(string id) => map.TryGetValue(id, out var to) ? to : id;
+        _s.Favorites = _s.Favorites.Select(Remap).ToHashSet();
+        foreach (var pl in _s.Playlists) pl.Tracks = pl.Tracks.Select(Remap).ToList();
+        _s.Recent = _s.Recent.Select(Remap).ToList();
+        var offsets = _s.LyricOffsets.ToArray();
+        _s.LyricOffsets = offsets.Where(p => !map.ContainsKey(p.Key)).ToDictionary(p => p.Key, p => p.Value);
+        foreach (var (id, off) in offsets) if (map.ContainsKey(id)) _s.LyricOffsets[Remap(id)] = off;
+        try
         {
-            if (from == to) continue;
-            if (_s.Favorites.Remove(from)) _s.Favorites.Add(to);
-            foreach (var pl in _s.Playlists) for (int i = 0; i < pl.Tracks.Count; i++) if (pl.Tracks[i] == from) pl.Tracks[i] = to;
-            for (int i = 0; i < _s.Recent.Count; i++) if (_s.Recent[i] == from) _s.Recent[i] = to;
-            if (_s.LyricOffsets.Remove(from, out var off)) _s.LyricOffsets[to] = off;
-            try
-            {
-                string c = Path.Combine(AppPaths.Lyrics, from + ".v2.json"), c2 = Path.Combine(AppPaths.Lyrics, to + ".v2.json");
-                if (File.Exists(c) && !File.Exists(c2)) File.Move(c, c2);
-            }
-            catch { }
+            var files = map.Where(p => p.Key != p.Value).Select(p =>
+                (From: Path.Combine(AppPaths.Lyrics, p.Key + ".v2.json"), To: Path.Combine(AppPaths.Lyrics, p.Value + ".v2.json")))
+                .Where(p => File.Exists(p.From)).ToList();
+            var leaving = new HashSet<string>(files.Select(p => p.From), StringComparer.OrdinalIgnoreCase);
+            foreach (var p in files.ToArray()) if (File.Exists(p.To) && !leaving.Contains(p.To))
+                files.Add((p.To, p.To + ".miku-previous-" + Guid.NewGuid().ToString("N")));
+            FileMoves.MoveBatch(files);
         }
+        catch (Exception ex) { Log.Error("Rename lyrics cache", ex); }
         _player.RenameIds(map);
         SaveSoon();
         Post("favs", _s.Favorites);

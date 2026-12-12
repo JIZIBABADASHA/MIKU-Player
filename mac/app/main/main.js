@@ -25,6 +25,7 @@ const { LyricsService } = require('./lyrics');
 const { AudioEngine } = require('./audio');
 const { OutputTarget } = require('./output-target');
 const { Player } = require('./player');
+const { moveFiles, moveFilesAsync } = require('./file-moves');
 const { RemoteServer } = require('./remote');
 const { RemoteLibrary } = require('./remote-library');
 const ff = require('./ffmpeg');
@@ -760,9 +761,12 @@ async function saveTags(a) {
   if (!targets.length) return { albumId, tracks: album.tracks.length, written: 0, failed: [] };
 
   const paths = new Set(targets.map(t => t.path.toLowerCase()));
+  // Cover downloads may have yielded to a scan since the first check above.
+  if (lib.progress.scanning) throw new Error('媒體庫正在掃描，請等掃描完成後再儲存');
   if ([...paths].some(p => tagsBusy.has(p))) throw new Error('這張專輯正在寫入，請等它完成');
   for (const p of paths) tagsBusy.add(p);
   try {
+    lib.beginEdit();
     const cur = engine.track;
     const touchesCurrent = !!(cur && paths.has(cur.path.toLowerCase()) && player.current && player.current.id === cur.id);
     let wasPlaying = false, pos = 0;
@@ -789,7 +793,7 @@ async function saveTags(a) {
         }
       }));
       Log.info(`Tags written: ${album.title} — ${written}/${targets.length} files` + (coverChanged ? (removeCover ? ', cover removed' : ', cover embedded') : ''));
-      const moved = renames.size ? renameFiles(album.tracks.filter(t => renames.has(t.id)).map(t => [t, renames.get(t.id)]), failed) : {};
+      const moved = renames.size ? await renameFiles(album.tracks.filter(t => renames.has(t.id)).map(t => [t, renames.get(t.id)]), failed) : {};
       if (Object.keys(moved).length) moveTrackIds(moved);
       if (wholeAlbumCover && failed.length < targets.length) { art.dropStoredArt(albumId); S.artConfirmed = S.artConfirmed.filter(x => x !== albumId); saveSoon(); }
       const r = await lib.rereadAlbum(albumId, moved);
@@ -802,36 +806,26 @@ async function saveTags(a) {
 }
 
 /** Renames files in their folders, through temporary names (so names can be swapped); lyrics files go along. */
-function renameFiles(list, failed) {
+async function renameFiles(list, failed) {
   const moved = {};
-  const leaving = new Set(list.map(([t]) => t.path.toLowerCase()));
-  const taken = new Set(), plan = [];
-  for (const [t, name] of list) {
-    const to = path.join(path.dirname(t.path), name);
-    const same = to.toLowerCase() === t.path.toLowerCase();
-    if (taken.has(to.toLowerCase())) { failed.push({ file: path.basename(t.path), error: '和另一首的新檔名相同' }); continue; }
-    taken.add(to.toLowerCase());
-    if (!same && fs.existsSync(to) && !leaving.has(to.toLowerCase())) { failed.push({ file: path.basename(t.path), error: '已經有同名的檔案：' + name }); continue; }
-    plan.push({ from: t.path, to, tmp: t.path + '.miku-rename-' + Math.random().toString(16).slice(2, 10) });
-  }
-  const parked = [];
-  for (const p of plan) {
-    try { fs.renameSync(p.from, p.tmp); parked.push(p); }
-    catch (e) { failed.push({ file: path.basename(p.from), error: '沒有改名：' + e.message }); Log.error('Rename ' + p.from, e); }
-  }
-  for (const p of parked) {
-    try {
-      fs.renameSync(p.tmp, p.to);
-      moved[p.from] = p.to;
-      const base = s => s.slice(0, s.length - path.extname(s).length);
+  const plan = list.map(([t, name]) => ({ from: t.path, to: path.join(path.dirname(t.path), name) }));
+  const files = plan.slice(), sides = new Set();
+  try {
+    const base = s => s.slice(0, s.length - path.extname(s).length);
+    for (const p of plan) {
       for (const ext of ['.lrc', '.LRC', '.txt']) {
         const side = base(p.from) + ext, sideTo = base(p.to) + ext;
-        try { if (fs.existsSync(side) && !fs.existsSync(sideTo)) fs.renameSync(side, sideTo); } catch (e) { Log.error('Rename lyrics ' + side, e); }
+        if (!fs.existsSync(side)) continue;
+        const stat = fs.lstatSync(side), id = stat.dev + ':' + stat.ino;
+        if (sides.has(id)) continue; // .lrc and .LRC name the same file on a case-insensitive volume
+        sides.add(id); files.push({ from: side, to: sideTo });
       }
-    } catch (e) {
-      try { fs.renameSync(p.tmp, p.from); } catch (e2) { Log.error('Rename back ' + p.tmp, e2); }
-      failed.push({ file: path.basename(p.from), error: '沒有改名：' + e.message });
     }
+    await moveFilesAsync(files);
+    for (const p of plan) if (p.from !== p.to) moved[p.from] = p.to;
+  } catch (e) {
+    for (const p of plan) failed.push({ file: path.basename(p.from), error: '沒有改名：' + e.message });
+    Log.error('Rename batch', e);
   }
   Log.info(`Renamed ${Object.keys(moved).length}/${list.length} files`);
   return moved;
@@ -840,6 +834,7 @@ function renameFiles(list, failed) {
 /** Track ids come from paths: favourites, recent plays, lyric offsets, the lyrics cache and the queue follow renamed files. */
 // ───────────── 轉換格式 / CUE 分軌 (converter.js; the same as Windows' MainForm.ConvertJob) ─────────────
 let convertJob = null;
+lib.editing = () => tagsBusy.size > 0 || !!convertJob;
 const isUnder = (p, folder) => { const f = path.resolve(folder) + path.sep; return path.resolve(p).toLowerCase().startsWith(f.toLowerCase()) || path.resolve(p).toLowerCase() === path.resolve(folder).toLowerCase(); };
 
 async function convertJobRun(a, cue) {
@@ -902,6 +897,7 @@ async function convertJobRun(a, cue) {
 
   const ac = convertJob = new AbortController();
   try {
+    lib.beginEdit();
     const converted = [];
     let done = 0;
     const workers = Math.max(1, Math.min(4, Math.floor(require('os').cpus().length / 2)));
@@ -975,13 +971,21 @@ async function convertJobRun(a, cue) {
 
 function moveTrackIds(moved) {
   const map = new Map(Object.entries(moved).map(([a, b]) => [hash(a.toLowerCase()), hash(b.toLowerCase())]));
-  for (const [from, to] of map) {
-    if (from === to) continue;
-    if (S.favorites.includes(from)) S.favorites = S.favorites.map(x => x === from ? to : x);
-    for (const pl of S.playlists || []) pl.tracks = pl.tracks.map(x => x === from ? to : x);
-    S.recent = S.recent.map(x => x === from ? to : x);
-    if (from in S.lyricOffsets) { S.lyricOffsets[to] = S.lyricOffsets[from]; delete S.lyricOffsets[from]; }
-    try { const c = LyricsService.cacheFile(from), c2 = LyricsService.cacheFile(to); if (fs.existsSync(c) && !fs.existsSync(c2)) fs.renameSync(c, c2); } catch { }
+  const remap = id => map.get(id) || id;
+  S.favorites = S.favorites.map(remap);
+  for (const pl of S.playlists || []) pl.tracks = pl.tracks.map(remap);
+  S.recent = S.recent.map(remap);
+  const offsets = Object.entries(S.lyricOffsets);
+  S.lyricOffsets = Object.fromEntries(offsets.filter(([id]) => !map.has(id)));
+  for (const [id, off] of offsets) if (map.has(id)) S.lyricOffsets[remap(id)] = off;
+  try {
+    const files = [...map].filter(([a, b]) => a !== b).map(([a, b]) => ({ from: LyricsService.cacheFile(a), to: LyricsService.cacheFile(b) })).filter(p => fs.existsSync(p.from));
+    const leaving = new Set(files.map(p => p.from));
+    for (const p of files.slice()) if (fs.existsSync(p.to) && !leaving.has(p.to))
+      files.push({ from: p.to, to: p.to + '.miku-previous-' + require('crypto').randomUUID() });
+    moveFiles(files);
+  } catch (e) {
+    Log.error('Rename lyrics cache', e);
   }
   player.renameIds(map);
   saveSoon();
