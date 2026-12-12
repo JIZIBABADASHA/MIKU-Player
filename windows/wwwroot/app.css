@@ -2344,8 +2344,11 @@ a.link:hover { text-decoration: underline; }
 .scroll-bubble { position: fixed; z-index: 60; min-width: 48px; height: 48px; padding: 0 14px; border-radius: 24px; display: grid; place-items: center; background: var(--teal); color: var(--on-accent); font: 700 18px var(--font-display); box-shadow: 0 10px 30px rgba(var(--shadow-rgb), calc(.45 * var(--sh))); pointer-events: none; opacity: 0; transform: scale(.8); transition: opacity .15s, transform .2s var(--spring); white-space: nowrap; }
 .scroll-bubble.on { opacity: 1; transform: none; }
 .yt-view { padding-bottom: 0 !important; height: 100%; display: flex; flex-direction: column; }
-.yt-bar { display: flex; align-items: center; gap: 8px; padding: 10px 24px 10px; flex: none; }
-.yt-bar .yt-title { font: 650 18px var(--font-display); margin: 0 8px 0 6px; }
+/* a narrow window: the bar goes onto two rows (the output choice moves under it) instead of squeezing the chips and the
+   title until their words wrap inside them and are cut (首頁 / 喜歡的音樂 / 音樂庫 at 800 px, 12-12) */
+.yt-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 24px 10px; flex: none; }
+.yt-bar .yt-title { font: 650 18px var(--font-display); margin: 0 8px 0 6px; white-space: nowrap; }
+.yt-bar > .chip { flex: none; white-space: nowrap; }
 .yt-bar .chip svg.i { width: 15px; height: 15px; }
 .yt-bar .yt-out { margin-left: auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .yt-bar .yt-out-label { font-size: 12.5px; color: var(--text-3); white-space: nowrap; }
