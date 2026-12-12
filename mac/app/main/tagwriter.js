@@ -542,6 +542,8 @@ function writeRiffLike(file, ch, cover, removeCover, shown) {
 }
 
 // ───────────────────────────── MP4 ─────────────────────────────
+// atoms an MP4 file can start with
+const Mp4Top = new Set(['ftyp', 'free', 'wide', 'skip', 'mdat', 'moov', 'pdin', 'uuid', 'junk', 'styp']);
 const Containers = new Set(['moov', 'trak', 'mdia', 'minf', 'stbl', 'udta', 'edts', 'dinf', 'ilst']);
 function atoms(b, start = 0, end = b.length) {
   const list = [];
@@ -892,11 +894,17 @@ async function write(file, set, cover, removeCover, shown) {
     case '.dff': return writeDff(file, ch, cover, removeCover);
     case '.wav': case '.aif': case '.aiff': case '.aifc': return writeRiffLike(file, ch, cover, removeCover, shown);
     case '.m4a': case '.mp4': case '.aac': case '.alac': {
-      const h = readRange(file, 0, 8);
-      // raw AAC (ADTS) has no atoms: an ID3v2 tag at the start, as MP3 (what TagLib writes on Windows; FFmpeg reads it)
-      if (h.toString('latin1', 4, 8) !== 'ftyp' && ext(file) === '.aac') return writeMp3(file, ch, cover, removeCover, shown);
-      if (h.toString('latin1', 4, 8) !== 'ftyp') throw new Error('不支援寫入這種 AAC 檔案（不是 MP4 容器）');
-      return writeMp4(file, ch, cover, removeCover);
+      const h = readRange(file, 0, 10);
+      const id3 = h.toString('latin1', 0, 3) === 'ID3' ? 10 + synchsafe(h, 6) + (h[5] & 0x10 ? 10 : 0) : 0;
+      const s = readRange(file, id3, 8);
+      // raw AAC (ADTS: frames, each starting with a sync word; no atoms): an ID3v2 tag at the start, as MP3 (what
+      // TagLib writes on Windows; FFmpeg reads it). Only then: a tag put before an MP4 would move its audio away
+      // from the offsets its index points at, and the file could not be played any more.
+      if (ext(file) === '.aac' && s[0] === 0xFF && (s[1] & 0xF6) === 0xF0) return writeMp3(file, ch, cover, removeCover, shown);
+      // MP4: top-level atoms; not always ftyp first (free / wide / skip / mdat / moov)
+      const size = s.readUInt32BE(0);
+      if (!id3 && Mp4Top.has(s.toString('latin1', 4, 8)) && (size === 0 || size === 1 || size >= 8)) return writeMp4(file, ch, cover, removeCover);
+      throw new Error('不支援寫入這種 AAC 檔案（不是 MP4 容器，也不是 ADTS）');
     }
     case '.ogg': case '.oga': case '.opus': return writeOgg(file, ch, cover, removeCover);
     case '.ape': case '.wv': return writeApe(file, ch, cover, removeCover);

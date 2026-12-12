@@ -21,6 +21,11 @@ const fileNames = new Intl.Collator(undefined, { sensitivity: 'base' });
 const isDsd = t => t.codec === 'DSF' || t.codec === 'DFF';
 const isLossy = t => ['MP3', 'AAC', 'OGG', 'OPUS', 'WMA', 'YouTube'].includes(t.codec);
 const lc = s => (s || '').toLowerCase();
+// a path as a key that doesn't depend on how it is spelled: case, and Unicode normalization (macOS' file events can
+// name a folder in NFD while the folder listing has it in NFC; the file system takes either)
+const pkey = s => (s || '').normalize('NFC').toLowerCase();
+/** `p` is `dir` or inside it, however either is spelled. */
+const under = (p, dir) => { p = pkey(p); dir = pkey(dir); return p === dir || p.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep); };
 
 function codecFromExt(ext) {
   return ({
@@ -349,8 +354,9 @@ class MusicLibrary extends EventEmitter {
     // hidden files and folders (and anything inside one) are never in the library
     if (parts.some(x => x.startsWith('.'))) return;
     const media = Extensions.has(ext) || ImageExt.has(ext) || ext === '.cue';
-    // a folder (made, renamed, deleted) or a music file / picture; not other files' writes
-    if (!media && (ev !== 'rename' || /^\.[a-z0-9]{1,5}$/i.test(ext))) return;
+    // anything else may be a folder: made, renamed or deleted ("rename"), or one whose contents FSEvents lost track
+    // of ("change" on the folder): all below it is read again. Folder names can look like file names ("Vol.2",
+    // "feat.Miku"), so that is left to refresh(), which drops the ones that are other files.
     const full = path.join(root, ...parts), d = this.dirty();
     if (media) d.shallow.add(path.dirname(full)); else d.deep.add(full);
     this.touched();
@@ -364,18 +370,44 @@ class MusicLibrary extends EventEmitter {
     clearTimeout(this.settleT);
     this.settleT = setTimeout(() => this.settle(), now - this.dirtySince > 20000 ? 0 : 3000);
   }
-  settle() {
+  async settle() {
     // after the scan or the refresh that is running
     if (this.progress.scanning || this.refreshing) { this.settleT = setTimeout(() => this.settle(), this.refreshing ? 1000 : 5000); return; }
     this.dirtySince = 0;
     const c = this.changes; this.changes = null;
     if (!c) return;
-    // a library folder with changes that is not there any more (a drive taken out): the scan keeps its songs (offline)
-    const dirs = [...c.shallow, ...c.deep].map(lc), sub = r => { r = lc(r); return r.endsWith(path.sep) ? r : r + path.sep; };
-    const gone = (this.s.folders || []).filter(r => r && !fs.existsSync(r)).some(r => dirs.some(d => d === lc(r) || d.startsWith(sub(r))));
-    if (c.all || gone) { this.startScan(false); return; }
+    if (c.all) { this.startScan(false); return; }
     this.refreshing = true;
-    this.refresh([...c.shallow], [...c.deep]).catch(e => Log.error('Refresh folders', e)).finally(() => { this.refreshing = false; });
+    try {
+      // a library folder with changes that is not there any more (a drive taken out): the scan keeps its songs
+      // (offline). Looked at off the main thread: a network share that went away can take long to answer.
+      const dirs = [...c.shallow, ...c.deep];
+      const roots = (this.s.folders || []).filter(r => r && dirs.some(d => under(d, r)));
+      const gone = (await Promise.all(roots.map(r => fs.promises.access(r).then(() => false, () => true)))).some(Boolean);
+      if (gone) { this.startScan(false); return; }
+      await this.refresh([...c.shallow], [...c.deep]);
+    } catch (e) { Log.error('Refresh folders', e); }
+    finally { this.refreshing = false; }
+  }
+
+  /**
+   * A changed folder as the folder listing spells it (and so as a scan would: the same paths, the same track ids),
+   * found from the library folder down, whatever the file event's case and Unicode form. Parts that are not there
+   * (deleted) are kept as given. `ls`: listings already read in this refresh. { path, exists, dir }.
+   */
+  async onDisk(p, root, ls) {
+    const parts = p.split(path.sep).filter(Boolean).slice(root.split(path.sep).filter(Boolean).length);
+    let cur = root;
+    for (let i = 0; i < parts.length; i++) {
+      if (!ls.has(cur)) ls.set(cur, fs.promises.readdir(cur).catch(() => null));
+      const names = await ls.get(cur), k = pkey(parts[i]);
+      const name = names && (names.includes(parts[i]) ? parts[i] : names.find(n => pkey(n) === k));
+      if (!name) return { path: path.join(cur, ...parts.slice(i)), exists: false, dir: false };
+      cur = path.join(cur, name);
+    }
+    let st = null;
+    try { st = await fs.promises.stat(cur); } catch { }
+    return { path: cur, exists: !!st, dir: !!st && st.isDirectory() };
   }
 
   /**
@@ -385,35 +417,51 @@ class MusicLibrary extends EventEmitter {
    * the result is what a scan would make. False when nothing changed.
    */
   async refresh(shallow, deep) {
-    const token = this.scanToken;
+    const token = this.scanToken, cancelled = () => token !== this.scanToken;
     const roots = (this.s.folders || []).filter(Boolean).map(r => path.resolve(r));
-    const trim = d => path.resolve(d);
-    const under = (p, dir) => { p = lc(p); dir = lc(dir); return p === dir || p.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep); };
-    const inLibrary = d => roots.some(r => under(d, r));
-    let deepL = [...new Map(deep.map(trim).filter(inLibrary).map(d => [lc(d), d])).values()];
-    deepL = deepL.filter(d => !deepL.some(o => lc(o) !== lc(d) && under(d, o)));
-    const shallowL = [...new Map(shallow.map(trim).filter(inLibrary).filter(d => !deepL.some(o => under(d, o))).map(d => [lc(d), d])).values()];
+    // each changed folder as the folder listing spells it; a "folder" that is a file (not music) is no change
+    const ls = new Map();
+    const place = async list => {
+      const out = new Map();
+      for (const d0 of list) {
+        const d = path.resolve(d0), root = roots.find(r => under(d, r));
+        if (!root) continue;
+        // (a file written over and over, a log or a database, costs one look)
+        const st = await fs.promises.stat(d).catch(() => null);
+        if (st && !st.isDirectory()) continue;
+        const o = await this.onDisk(d, root, ls);
+        if (o.exists && !o.dir) continue;
+        out.set(pkey(o.path), o);
+      }
+      return [...out.values()];
+    };
+    let deepL = await place(deep);
+    deepL = deepL.filter(d => !deepL.some(o => o !== d && under(d.path, o.path)));
+    const shallowL = (await place(shallow)).filter(d => !deepL.some(o => under(d.path, o.path)));
     if (!deepL.length && !shallowL.length) return false;
+    if (cancelled()) return false;
 
-    const files = [], art = {}, cancelled = () => token !== this.scanToken;
+    const files = [], art = {};
     // (not walk(): that reports scan progress, and this runs without a progress bar, as on Windows)
     const walk = async dir => { if (cancelled()) return; for (const sub of (await this.scanFolder(dir, files, art)) || []) await walk(sub); };
-    for (const d of deepL) if (fs.existsSync(d)) await walk(d);
-    for (const d of shallowL) if (fs.existsSync(d)) await this.scanFolder(d, files, art);
+    for (const d of deepL) if (d.exists) await walk(d.path);
+    for (const d of shallowL) if (d.exists) await this.scanFolder(d.path, files, art);
     if (cancelled()) return false;   // a scan started meanwhile: it reads all of this anyway
 
-    const shallowSet = new Set(shallowL.map(lc));
-    const covered = file => { const dir = path.dirname(file); return shallowSet.has(lc(dir)) || deepL.some(d => under(dir, d)); };
-    const existing = new Map([...this.byId.values()].map(t => [lc(t.path), t]));
+    const shallowSet = new Set(shallowL.map(d => pkey(d.path)));
+    const covered = file => { const dir = path.dirname(file); return shallowSet.has(pkey(dir)) || deepL.some(d => under(dir, d.path)); };
+    const existing = new Map([...this.byId.values()].map(t => [pkey(t.path), t]));
     const addedAt = msToTicks(Date.now()), seen = new Set(), fresh = [], reread = [];
-    const todo = files.filter(f => !seen.has(lc(f.path)) && seen.add(lc(f.path)));
+    const todo = files.filter(f => !seen.has(pkey(f.path)) && seen.add(pkey(f.path)));
     let unchanged = 0, idx = 0;
     const worker = async lane => {
       while (idx < todo.length && !cancelled()) {
         // as the scan: tag probes don't compete with playback
         if (lane >= 1 && this.playbackActive()) { await new Promise(r => setTimeout(r, 250)); continue; }
-        const f = todo[idx++], old = existing.get(lc(f.path));
-        if (old && old.size === f.size && old.mtime === f.mtime && !needsReread(old)) { fresh.push(old); unchanged++; continue; }
+        const f = todo[idx++], old = existing.get(pkey(f.path));
+        // (kept as it is only when the scan would keep it: the same path but for case; one stored in another
+        // Unicode form is read again under the listing's spelling, as the scan does)
+        if (old && lc(old.path) === lc(f.path) && old.size === f.size && old.mtime === f.mtime && !needsReread(old)) { fresh.push(old); unchanged++; continue; }
         const t = await readTrack(f);
         if (!t) continue;
         t.added = old?.added || addedAt;
@@ -427,7 +475,7 @@ class MusicLibrary extends EventEmitter {
     // the library as it is now (a tag edit may have been saved meanwhile), less the folders read here, plus what they hold
     const keep = [...this.byId.values()].filter(t => !covered(t.path));
     const before = this.byId.size - keep.length;
-    const folderArt = Object.fromEntries(Object.entries(this.folderArt).filter(([d]) => !shallowSet.has(lc(d)) && !deepL.some(o => under(d, o))));
+    const folderArt = Object.fromEntries(Object.entries(this.folderArt).filter(([d]) => !shallowSet.has(pkey(d)) && !deepL.some(o => under(d, o.path))));
     Object.assign(folderArt, art);
     const sameArt = JSON.stringify(Object.entries(folderArt).sort()) === JSON.stringify(Object.entries(this.folderArt).sort());
     if (fresh.length === unchanged && before === unchanged && sameArt) return false;

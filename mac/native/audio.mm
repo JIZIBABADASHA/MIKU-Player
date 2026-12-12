@@ -956,8 +956,9 @@ class Engine {
             if (got == want) continue;
             if (!d->eof.load(std::memory_order_acquire)) { missed = true; break; }   // decoder behind: the rest stays silent
             if (d->ring.size()) continue;
-            // Gapless: the preloaded deck takes over within this same buffer.
-            Deck *n = queued.load(std::memory_order_acquire); bool took = false;
+            // Gapless: the preloaded deck takes over within this same buffer. Not once this deck has drained (a
+            // preload with no audio yet when it did): tick() ends the song by it, and must not find another deck there.
+            Deck *n = drained.load(std::memory_order_relaxed) ? nullptr : queued.load(std::memory_order_acquire); bool took = false;
             while (n && n->ring.size()) if ((took = queued.compare_exchange_weak(n, nullptr))) break;   // a failed exchange reloads n
             if (took) { current.store(n, std::memory_order_release); d = n; continue; }
             // the last track: the stage still holds its delay's worth of it; zeros push that out before the end
@@ -1854,8 +1855,10 @@ public:
         if (d != announced) { announced = d; emit(@{@"e":@"started", @"id":ns(d->id), @"hardware":hardware()}); }
         if (drained.load() && !ended) {
             ended = true; endedAt = Clock::now(); queued.store(nullptr); collect();
-            if (d->exitCode.load() != 0) { emit(@{@"e":@"error", @"fatal":@YES, @"msg":@"PCM 解碼器中斷；已停止輸出"}); stop(); }
-            else emit(@{@"e":@"ended"});
+            // the decoder stopped partway (a read error, a damaged file): said, and the player goes on to the next
+            // song, as on Windows (a song that can't be opened at all fails its load instead)
+            if (d->exitCode.load() != 0) emit(@{@"e":@"error", @"msg":@"PCM 解碼器中斷，這首歌沒有播完"});
+            emit(@{@"e":@"ended"});
             return;
         }
         // The device keeps running briefly after the last song so the next one starts without a relock.

@@ -320,7 +320,7 @@ player-wanted-M2   | mac/app/main/audio.js             | get wantedPlay\(\)
 player-toggle-M    | mac/app/main/player.js            | if \(same && e\.isLoading\) return this\.load\(t, e\.wantedPos, !e\.wantedPlay\);
 gapless-started-M  | mac/app/main/web-audio.js         | this\.preloadsSent\.get\(id\)
 preload-nowait-M   | mac/native/audio.mm               | for \(int i = 0; i < 30 && !quitting && fresh->ring\.size\(\) < want && !fresh->eof\.load\(\); \+\+i\) sleepMs\(10\);
-tag-aac-M1         | mac/app/main/tagwriter.js         | ext\(file\) === '\.aac'\) return writeMp3\(
+tag-aac-M1         | mac/app/main/tagwriter.js         | ext\(file\) === '\.aac' && s\[0\] === 0xFF && \(s\[1\] & 0xF6\) === 0xF0\) return writeMp3\(
 tag-aac-M2         | mac/app/main/tagwriter.js         | crypto\.randomBytes\(4\)\.toString\('hex'\) \+ path\.extname\(file\)
 watch-toggle-M     | mac/app/main/main.js              | if \(k === 'watchFolders'\) lib\.watch\(\);
 watch-refresh-M    | mac/app/main/library.js           | this\.refresh\(\[\.\.\.c\.shallow\], \[\.\.\.c\.deep\]\)
@@ -375,3 +375,16 @@ probe-timeout-W     | windows/Audio/Engine.cs          | if \(!p\.WaitForExit\(3
 art-stamp-clear-W   | windows/Library/Artwork.cs       | Interlocked\.Increment\(ref _stampGen\);\s*(//[^\n]*\n\s*)*_stamps\.Clear\(\);
 ext-start-closing-W | windows/Host/MainForm.cs         | await _libLoad;\s*(//[^\n]*\n\s*)*if \(_closing \|\| IsDisposed\) return;\s*try \{ StartExtensions
 signal-unlocked-W   | windows/Audio/Engine.cs          | if \(signal\) FollowSignal\(started\);
+# 12-12 mac2: tag-edit audio check, watcher folder names / Unicode forms, play state while a track opens, late preload, start-up
+tag-verify-M       | mac/app/main/main.js              | \(ha && ha !== hb\)
+tag-digest-M       | mac/app/main/ffmpeg.js            | '-map', '0:a:0', '-c', 'copy', '-t', String\(seconds\), '-f', 'md5', '-'
+watch-folder-ev-M  | mac/app/main/library.js           | if \(media\) d\.shallow\.add\(path\.dirname\(full\)\); else d\.deep\.add\(full\);
+watch-nfc-M        | mac/app/main/library.js           | const pkey = s => \(s \|\| ''\)\.normalize\('NFC'\)\.toLowerCase\(\);
+watch-ondisk-M     | mac/app/main/library.js           | const o = await this\.onDisk\(d, root, ls\);
+np-intent-M        | mac/app/main/main.js              | const shownPlaying = \(\) => engine\.isPlaying \|\| \(engine\.isLoading && engine\.wantedPlay\);
+np-play-never-pause-M | mac/app/main/main.js           | if \(\(m\.action === 'play'\) !== engine\.wantedPlay\) player\.toggle\(\);
+media-key-toggle-M | mac/app/main/main.js              | \['MediaPlayPause', 'toggle'\]
+web-load-epoch-M   | mac/app/main/web-audio.js         | const stale = \(\) => epoch !== this\.webLoadEpoch \|\| this\.track !== t;
+late-preload-M     | mac/native/audio.mm               | Deck \*n = drained\.load\(std::memory_order_relaxed\) \? nullptr : queued\.load
+decode-stop-next-M | mac/native/audio.mm               | if \(d->exitCode\.load\(\) != 0\) emit\(@\{@"e":@"error", @"msg":
+engine-start-M     | mac/app/main/main.js              | finally \{ started = true; markStarted\(\); \}
