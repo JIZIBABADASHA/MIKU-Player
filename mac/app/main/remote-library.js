@@ -326,7 +326,7 @@ class RemoteLibrary extends EventEmitter {
     if (!res.ok) throw new Error(`「${this.label(r)}」回應錯誤（${res.status}）`);
     const j = await res.json();
     if (typeof j.e === 'string') throw new Error(/^遙控不支援/.test(j.e) ? `「${this.label(r)}」的 MIKU 版本太舊，請先更新那台的 MIKU` : j.e);
-    if (['art.setUrl', 'art.setData', 'art.clear', 'art.reject', 'art.retry', 'art.frame'].includes(m)) {
+    if (['art.setUrl', 'art.setData', 'art.clear', 'art.reject', 'art.frame'].includes(m)) {
       this.artVer = this.artVer || new Map();
       this.artVer.set(keyOf(r.url), (this.artVer.get(keyOf(r.url)) || 0) + 1);   // its covers are asked for again
       // and this album's kept copies go, so a restart (which forgets artVer) doesn't bring the old picture back

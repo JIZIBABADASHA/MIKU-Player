@@ -325,7 +325,9 @@ public sealed partial class RemoteServer : IDisposable
         bool shared = rel is "icon.png" or "search-ja.js" or "search-dict.js" or "search-rank.js";
         if (shared) file = Path.Combine(AppPaths.AppDir, "wwwroot", rel);
         else file = Path.GetFullPath(Path.Combine(_root, rel.Replace('/', Path.DirectorySeparatorChar)));
-        if (!file.StartsWith(Path.GetFullPath(_root), StringComparison.OrdinalIgnoreCase) && !shared) { await Send(s, req, 403, "text/plain", Utf8("forbidden"), keep); return; }
+        // inside the phone page's folder only: with the separator, "/..%5Cremote-lib.js" (wwwroot\remote-lib.js) is not "inside wwwroot\remote"
+        string inside = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_root)) + Path.DirectorySeparatorChar;
+        if (!shared && !file.StartsWith(inside, StringComparison.OrdinalIgnoreCase)) { await Send(s, req, 403, "text/plain", Utf8("forbidden"), keep); return; }
         if (!File.Exists(file)) { await Send(s, req, 404, "text/plain", Utf8("not found"), keep); return; }
         string type = Path.GetExtension(file).ToLowerInvariant() switch
         {

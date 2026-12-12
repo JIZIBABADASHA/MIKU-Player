@@ -466,7 +466,7 @@ public sealed class RemoteLibrary : IDisposable
         var root = doc.RootElement;
         if (root.TryGetProperty("e", out var e) && e.ValueKind == JsonValueKind.String)
             throw new InvalidOperationException(e.GetString().StartsWith("遙控不支援") ? $"「{Label(r)}」的 MIKU 版本太舊，請先更新那台的 MIKU" : e.GetString());
-        if (m is "art.setUrl" or "art.setData" or "art.clear" or "art.reject" or "art.retry" or "art.frame")
+        if (m is "art.setUrl" or "art.setData" or "art.clear" or "art.reject" or "art.frame")
         {
             lock (_lock) _artVer[KeyOf(r.Url)] = (_artVer.TryGetValue(KeyOf(r.Url), out var v) ? v : 0) + 1;
             // and this album's kept copies go, so a restart (which forgets _artVer) doesn't bring the old picture back

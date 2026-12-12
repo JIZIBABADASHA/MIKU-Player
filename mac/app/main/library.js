@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { EventEmitter } = require('events');
-const { AppPaths, Log, Json, hash, norm, msToTicks } = require('./common');
+const { AppPaths, Log, hash, norm, msToTicks } = require('./common');
 const ff = require('./ffmpeg');
 const tagreader = require('./tagreader');
 
@@ -198,8 +198,12 @@ class MusicLibrary extends EventEmitter {
   get count() { return this.byId.size; }
   albumList() { return [...this.albums.values()]; }
 
-  load() {
-    const cache = Json.load(AppPaths.Library, { tracks: [], folderArt: {} });
+  /** library.json, read off the main thread (the window opens meanwhile: main.js startup), then grouped. */
+  async load() {
+    let cache = null;
+    try { cache = JSON.parse(await fs.promises.readFile(AppPaths.Library, 'utf8')); }
+    catch (e) { if (e.code !== 'ENOENT') Log.error('Load ' + AppPaths.Library, e); }
+    cache = cache || { tracks: [], folderArt: {} };
     const tracks = cache.tracks || [], migrationTime = msToTicks(Date.now());
     // Old caches only have modification times: freeze that historical order once.
     let migrated = false;

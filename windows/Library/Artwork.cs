@@ -221,8 +221,7 @@ public sealed class ArtworkService
         size = Math.Clamp(size <= 0 ? 600 : size, 32, 2400);
         // snap to a few sizes so the cache stays small
         size = Array.Find(ThumbSizes, s => s >= size);
-        // stat the source files off the caller's thread: a library on a network drive must not hold up the window
-        string tag = files != null ? await Task.Run(() => Stamp(files())) : null;
+        string tag = files != null ? await StampOf(key, files()) : null;
         string thumb = Path.Combine(AppPaths.Thumbs, tag != null ? $"{key}_{tag}_{size}.jpg" : $"{key}_{size}.jpg");
         if (File.Exists(thumb)) { try { return await File.ReadAllBytesAsync(thumb); } catch { } }
         return await RunOnce(_inflight, thumb, async () =>
@@ -252,8 +251,33 @@ public sealed class ArtworkService
         finally { ((ICollection<KeyValuePair<string, Lazy<Task<T>>>>)pending).Remove(new(key, entry)); }
     }
 
+    // The stamp of a picture's source files, kept 30 s: a page of covers asks for each one at several sizes, and every
+    // request looked up the same five or six files again. A picture changed by MIKU itself (ForgetThumbs) or a source
+    // list that changed (a rescan) is looked at again at once; one changed behind MIKU's back, within 30 s.
+    readonly ConcurrentDictionary<string, (string Files, string Stamp, long At)> _stamps = new();
+    int _stampGen;
+
+    async Task<string> StampOf(string key, IEnumerable<string> files)
+    {
+        var list = files.ToList();
+        string joined = string.Join("\n", list.Select(f => f ?? "-"));
+        long now = Environment.TickCount64;
+        if (_stamps.TryGetValue(key, out var c) && c.Files == joined && now - c.At < 30_000) return c.Stamp;
+        int gen = Volatile.Read(ref _stampGen);
+        // stat the source files off the caller's thread: a library on a network drive must not hold up the window
+        string stamp = await Task.Run(() => Stamp(list));
+        if (gen == Volatile.Read(ref _stampGen))
+        {
+            if (_stamps.Count > 4096) _stamps.Clear();
+            _stamps[key] = (joined, stamp, now);
+        }
+        return stamp;
+    }
+
     public void ForgetThumbs(string key)
     {
+        Interlocked.Increment(ref _stampGen);
+        foreach (var k in _stamps.Keys) if (k == key || k.StartsWith(key + "_", StringComparison.Ordinal)) _stamps.TryRemove(k, out _);
         try { foreach (var f in Directory.EnumerateFiles(AppPaths.Thumbs, key + "_*.jpg")) File.Delete(f); } catch { }
     }
 
@@ -510,14 +534,6 @@ public sealed class ArtworkService
             if (ok) found++;
             progress?.Report((++done, missing.Count, found));
         }
-    }
-
-    public void RetryAlbum(string albumId)
-    {
-        var a = _lib.GetAlbum(albumId);
-        if (a == null) return;
-        try { File.Delete(Path.Combine(AppPaths.OnlineArt, "a_" + a.Id + ".jpg" + MissExt)); } catch { }
-        _ = FetchAlbumOnline(a);
     }
 
     // ───────────────────────────── manual choice ─────────────────────────────

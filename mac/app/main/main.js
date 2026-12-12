@@ -73,6 +73,11 @@ function saveSettings() { try { Json.saveAtomic(AppPaths.Settings, dspTrial.forS
 let saveTimer = null;
 const saveSoon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(saveSettings, 1500); };
 
+// the library is loaded and the modules and the playback core started (app.whenReady): until then the page's, the
+// menus' and the phone's requests wait, and media keys do nothing
+let started = false, markStarted;
+const startup = new Promise(r => { markStarted = r; });
+
 // ───────────── services ─────────────
 const lib = new MusicLibrary(S);
 const art = new ArtworkService(lib, S);
@@ -112,7 +117,7 @@ engine.beforeCoreLoad = async t => { if (t.remote && t.streaming && !remoteLib.s
   lib.getAlbum = id => getAlbum(id) || (id && id.startsWith('cd-') ? cd.getAlbum(id) : remoteLib.getAlbum(id));
 }
 remoteLib.on('save', () => saveSoon());
-remoteLib.on('library', () => { player.validate(); post('library', { revision: 'remote-' + Date.now() }); });
+remoteLib.on('library', () => { if (started) player.validate(); post('library', { revision: 'remote-' + Date.now() }); });
 {
   let timer = null;
   const send = () => { timer = null; post('remoteLib', remoteDto()); };
@@ -329,6 +334,7 @@ function bindMediaKeys() {
 }
 engine.on('media', m => onMediaKey(m));
 function onMediaKey(m) {
+  if (!started) return;
   if (liveActive()) {
     if (m.action === 'nexttrack') ytClick('.next-button'); else if (m.action === 'previoustrack') ytClick('.previous-button');
     else if (m.action === 'seekto') return;
@@ -977,6 +983,7 @@ function openExternal(u) { if (u && /^https?:\/\//.test(u)) shell.openExternal(u
 
 /** own: this Mac's own library and covers whatever the page shows (what the phone remote and other MIKUs are sent). */
 async function mediaAsync(p, query, own = false) {
+  if (!started) await startup;
   const size = clamp(parseInt(query && query.get('s'), 10) || 600, 16, 2000);
   let data = null, type = 'image/jpeg', cache = 'max-age=86400';
   const raw = !!query && query.get('raw') === '1';   // the cover view: the picture whole, without the framing picked for it
@@ -1065,9 +1072,10 @@ async function localRemoteArtInfo(id, a) {
 }
 
 async function handleRpc(m, a) {
+  if (!started) await startup;
   if (m.startsWith('ext.')) return m === 'ext.list' ? exts.list() : exts.rpc(m, a);
   // a remote album's cover: shown and changed on the computer it is on
-  if (['art.info', 'art.setUrl', 'art.setData', 'art.clear', 'art.confirm', 'art.reject', 'art.retry', 'art.frame'].includes(m) && a && a.id && remoteLib.getAlbum(a.id) && !lib.albums.has(a.id)) {
+  if (['art.info', 'art.setUrl', 'art.setData', 'art.clear', 'art.confirm', 'art.reject', 'art.frame'].includes(m) && a && a.id && remoteLib.getAlbum(a.id) && !lib.albums.has(a.id)) {
     // 設定 → 遠端音樂庫 → 封面與裁切 off: a cover picked or cut here stays on this computer (handled below)
     if (!syncArt() && ['art.setUrl', 'art.setData', 'art.clear', 'art.frame'].includes(m)) { }
     else if (!syncArt() && m === 'art.info') return localRemoteArtInfo(a.id, a);
@@ -1088,8 +1096,6 @@ async function handleRpc(m, a) {
       nativeVisible = null; syncWindowVisibility();
       if (!scanStarted && S.folders.length) { scanStarted = true; lib.startScan(); }
       return init();
-    case 'init': return init();
-    case 'playlists.get': return S.playlists || [];
     case 'library.files': {
       // 匯入 / 匯出播放清單 (playlistio.js): this computer's tracks with their files (ids: only those)
       const want = Array.isArray(a.ids) ? new Set(a.ids) : null;
@@ -1345,7 +1351,6 @@ async function handleRpc(m, a) {
     }
     case 'search.remove': S.searchHistory = S.searchHistory.filter(x => x.toLowerCase() !== String(a.q || '').toLowerCase()); saveSoon(); return null;
     case 'search.clear': S.searchHistory = []; saveSoon(); return null;
-    case 'art.retry': art.retryAlbum(a.id); return null;
     case 'art.info': return { source: art.sourceOf(a.id), confirmed: S.artConfirmed.includes(a.id), dims: a.dims === true ? await art.sourceDims(a.id) : null, frame: art.frame(a.id) };
     case 'art.frame': art.setFrame(a.id, a.frame || null); saveSoon(); return null;
     case 'art.candidates': return a.search != null ? searchArt(a, false) : art.candidates(a.id, a.q, a.part || null);
@@ -1454,10 +1459,10 @@ async function handleRpc(m, a) {
 // ───────────── phone remote ─────────────
 const RemoteAllowed = new Set(['state', 'queue', 'play', 'toggle', 'next', 'prev', 'seek', 'volume', 'shuffle', 'repeat',
   'queue.add', 'queue.remove', 'queue.move', 'queue.jump', 'queue.clear', 'track', 'lyrics', 'lyricsLive',
-  // the phone's 播放清單 and 最近聆聽 are the desktop's own
-  'playlists.put', 'recent.add', 'search.add', 'search.remove', 'search.clear',
+  // the phone's 最愛, 播放清單 and 最近聆聽 are the desktop's own
+  'fav', 'playlists.put', 'recent.add', 'search.add', 'search.remove', 'search.clear',
   // another MIKU showing this Mac's library (遠端音樂庫): an album's cover is changed here
-  'art.info', 'art.setUrl', 'art.setData', 'art.clear', 'art.confirm', 'art.reject', 'art.retry', 'art.frame']);
+  'art.info', 'art.setUrl', 'art.setData', 'art.clear', 'art.confirm', 'art.reject', 'art.frame']);
 function remoteInfo() {
   return {
     enabled: S.remoteEnabled, port: S.remotePort, running: !!(remote && remote.running), error: remote ? remote.lastError : null,
@@ -1468,7 +1473,6 @@ async function remoteRpc(m, a) {
   switch (m) {
     case 'hello':
       return { app: 'MIKU', version: app.getVersion(), state: state(), queue: queueDto(), favorites: S.favorites, playlists: S.playlists || [], recent: S.recent || [], searchHistory: S.searchHistory || [], revision: lib.revision, yt: !!yt, device: engine.deviceName() };
-    case 'fav': setFav(a.id, a.on === true); saveSoon(); post('favs', S.favorites); return null;
     case 'yt.toggle': case 'yt.next': case 'yt.prev':
       if (!yt) throw new Error('YouTube Music 還沒開啟，請先在 Mac 上的 MIKU 打開一次 YouTube Music。');
       await ytClick(m === 'yt.toggle' ? '.play-pause-button' : m === 'yt.next' ? '.next-button' : '.previous-button');
@@ -1501,7 +1505,7 @@ async function serveFile(file, req, type) {
   if (m) {
     if (m[1] === '' && m[2] !== '') { start = Math.max(0, size - parseInt(m[2], 10)); }
     else { start = parseInt(m[1] || '0', 10); if (m[2]) end = Math.min(size - 1, parseInt(m[2], 10)); }
-    if (start >= size) return new Response(null, { status: 416, headers: { ...headers, 'Content-Range': `bytes */${size}` } });
+    if (start >= size || end < start || !(start >= 0)) return new Response(null, { status: 416, headers: { ...headers, 'Content-Range': `bytes */${size}` } });
     status = 206;
     headers['Content-Range'] = `bytes ${start}-${end}/${size}`;
   }
@@ -1854,12 +1858,16 @@ app.whenReady().then(async () => {
   // granted in 系統設定 > 輔助使用 while MIKU runs: pick the keys up when the window comes back to the front
   app.on('browser-window-focus', bindMediaKeys);
   buildMenu();
-  lib.load();
+  // library.json (tens of MB in a large library) is read while the window opens; the modules read the library as they
+  // start, so they and the playback core (a module's) come after it; the page's requests wait for that (startup)
+  const loading = lib.load().catch(e => Log.error('Load library', e));
   // what 設定 → 其他 → 更新與擴充套件 staged for this start (updater.js)
   try { Updater.applyPending(app.getVersion()); } catch (e) { Log.error('[ext] pending', e); }
-  loadExtensions();
   createWindow();
+  await loading;
+  try { loadExtensions(); } catch (e) { Log.error('[ext] load', e); }
   engine.start();
+  started = true; markStarted();
   checkOutputTarget().catch(e => Log.error('Output target', e));
   startRemote().catch(e => Log.error('Remote', e));
   if (remoteLib.paired) remoteLib.refresh().then(() => { if (remoteLib.cfg.active) remoteLib.startEvents(); }).catch(() => { });

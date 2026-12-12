@@ -26,6 +26,8 @@ public static class FileServer
     static TcpListener _listener;
     static int _port;
     static readonly Regex RangeRx = new(@"^bytes=(\d*)-(\d*)$", RegexOptions.Compiled);
+    /// <summary>A Range number; one too large for a long (only digits get here) counts as "past the end".</summary>
+    static long RangeNum(string digits) => long.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out long v) ? v : long.MaxValue;
 
     /// <summary>The URL FFmpeg reads <paramref name="path"/> from; the path itself when the server can't start.</summary>
     public static string Url(string path)
@@ -113,10 +115,15 @@ public static class FileServer
                         if (m != null && m.Success)
                         {
                             partial = true;
-                            if (m.Groups[1].Value != "") start = long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
-                            else if (m.Groups[2].Value != "") start = Math.Max(0, size - long.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture));   // suffix range
-                            if (m.Groups[1].Value != "" && m.Groups[2].Value != "") end = Math.Min(end, long.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture));
-                            if (start >= size) { await Reply(net, "416 Range Not Satisfiable", 0, $"Content-Range: bytes */{size}\r\n", close); if (close) return; continue; }
+                            string a = m.Groups[1].Value, b = m.Groups[2].Value;
+                            bool ok = a != "" || b != "";
+                            if (a != "")
+                            {
+                                start = RangeNum(a);
+                                if (b != "") { long e = RangeNum(b); ok = e >= start; end = Math.Min(end, e); }
+                            }
+                            else if (b != "") { long n = RangeNum(b); ok = n > 0; start = Math.Max(0, size - n); }   // suffix range
+                            if (!ok || start >= size) { await Reply(net, "416 Range Not Satisfiable", 0, $"Content-Range: bytes */{size}\r\n", close); if (close) return; continue; }
                         }
                         long len = end - start + 1;
                         await Reply(net, partial ? "206 Partial Content" : "200 OK", len, partial ? $"Content-Range: bytes {start}-{end}/{size}\r\n" : null, close);
