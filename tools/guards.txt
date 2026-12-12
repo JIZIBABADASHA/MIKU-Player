@@ -301,3 +301,5 @@ player-wanted-M2   | mac/app/main/audio.js             | get wantedPlay\(\)
 player-toggle-M    | mac/app/main/player.js            | if \(same && e\.isLoading\) return this\.load\(t, e\.wantedPos, !e\.wantedPlay\);
 gapless-started-M  | mac/app/main/web-audio.js         | this\.preloadsSent\.get\(id\)
 preload-nowait-M   | mac/native/audio.mm               | for \(int i = 0; i < 30 && !quitting && fresh->ring\.size\(\) < want && !fresh->eof\.load\(\); \+\+i\) sleepMs\(10\);
+tag-aac-M1         | mac/app/main/tagwriter.js         | ext\(file\) === '\.aac'\) return writeMp3\(
+tag-aac-M2         | mac/app/main/tagwriter.js         | crypto\.randomBytes\(4\)\.toString\('hex'\) \+ path\.extname\(file\)

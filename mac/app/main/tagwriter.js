@@ -12,6 +12,7 @@
 //   M4A / MP4     iTunes ilst atoms; chunk offsets are moved when moov grows
 //   OGG / Opus    Vorbis comment header, pages rebuilt
 //   APE / WavPack APEv2 tag at the end
+//   AAC (ADTS)    ID3v2 at the start, as MP3 (an .aac in an MP4 container: as M4A)
 //   DFF           an "ID3 " chunk in the FRM8 form (as foobar2000 / JRiver / TagLib write it)
 // TAK, TTA, MKA, MP2, CAF and WMA can't be written.
 //
@@ -844,7 +845,9 @@ const setVerifier = f => { verifier = f; };
 
 /** Writes `pieces` (Buffers and { file, start, end } ranges of the original) to a temp file, checks it, replaces the original. */
 async function rewrite(file, pieces) {
-  const tmp = path.join(path.dirname(file), '.' + path.basename(file) + '.miku-' + crypto.randomBytes(4).toString('hex'));
+  // the file's own extension last: FFprobe (the verifier) goes by it, and an .aac starting with a large ID3 tag is
+  // taken for MP3 without it (hidden: the library and its watcher skip dot files)
+  const tmp = path.join(path.dirname(file), '.' + path.basename(file) + '.miku-' + crypto.randomBytes(4).toString('hex') + path.extname(file));
   const out = fs.openSync(tmp, 'w');
   try {
     for (const p of pieces) {
@@ -890,7 +893,9 @@ async function write(file, set, cover, removeCover, shown) {
     case '.wav': case '.aif': case '.aiff': case '.aifc': return writeRiffLike(file, ch, cover, removeCover, shown);
     case '.m4a': case '.mp4': case '.aac': case '.alac': {
       const h = readRange(file, 0, 8);
-      if (h.toString('latin1', 4, 8) !== 'ftyp') throw new Error('不支援寫入這種 AAC 檔案（ADTS）');
+      // raw AAC (ADTS) has no atoms: an ID3v2 tag at the start, as MP3 (what TagLib writes on Windows; FFmpeg reads it)
+      if (h.toString('latin1', 4, 8) !== 'ftyp' && ext(file) === '.aac') return writeMp3(file, ch, cover, removeCover, shown);
+      if (h.toString('latin1', 4, 8) !== 'ftyp') throw new Error('不支援寫入這種 AAC 檔案（不是 MP4 容器）');
       return writeMp4(file, ch, cover, removeCover);
     }
     case '.ogg': case '.oga': case '.opus': return writeOgg(file, ch, cover, removeCover);
