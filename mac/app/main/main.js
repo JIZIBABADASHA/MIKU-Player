@@ -51,7 +51,7 @@ process.on('unhandledRejection', e => Log.error('Task', e));
 // ───────────── settings ─────────────
 const defaults = () => ({
   folders: [], watchFolders: true, audioCore: 'miku', ytThroughCore: false, dsdMode: 'pcm', maxDsd: 0, ext: {}, outputMode: 'coreaudio', deviceId: null, asioDriver: null, bufferMs: 100, upsampling: 'off', fixedRate: 192000, dop: false,
-  dsdPcmRate: 176400, autoSampleRate: true, gapless: true, replayGain: 'off', replayGainPreamp: 0, volumeMode: 'digital', volumeDb: -20, muted: false,
+  dsdPcmRate: 176400, autoSampleRate: true, gapless: true, replayGain: 'off', replayGainPreamp: 0, replayGainNoInfoPreamp: 0, volumeMode: 'digital', volumeDb: -20, muted: false,
   dsp: { enabled: false, eqOn: true, preampDb: 0, autoPreamp: true, bands: [], presetName: '', crossfeed: { on: false, fc: 700, feed: 6 }, balance: 0, invert: false, mono: false, width: 100, swap: false, loudnessOn: false, loudness: 50, limiter: false, delayL: 0, delayR: 0 },
   presets: [], onlineArt: true, onlineLyrics: true, artistImages: true, lyricsTranslation: true,
   repeat: 'off', autoContinue: 'off', shuffle: false, queue: [], queueIndex: -1, resumePosition: 0, favorites: [], playlists: [], recent: [], searchHistory: [], artConfirmed: [], artFrame: {},
@@ -1101,7 +1101,7 @@ async function applySettings(patch) {
     if (k === 'dsp') { S.dsp = Object.assign(defaults().dsp, v || {}); dspTrial.clear(); dsp = true; }
     if (k === 'deviceId') device = true;
     if (k === 'volumeMode' || k === 'muted' || k === 'volumeDb') volume = true;
-    if (k === 'replayGain' || k === 'replayGainPreamp') rg = true;
+    if (k === 'replayGain' || k === 'replayGainPreamp' || k === 'replayGainNoInfoPreamp') rg = true;
     if (k === 'remoteEnabled' || k === 'remotePort') rem = true;
     if (k === 'autoContinue' && engine.isPlaying) player.ensureAutoNext();
     if (k === 'gapless' && !v) engine.invalidateNext();

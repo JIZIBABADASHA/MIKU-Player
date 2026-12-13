@@ -217,9 +217,16 @@ const Settings = {
       const lm = App.loudness;
       const rgOpts = [['off', T('關閉', 'off')], ['track', T('依曲目')], ['album', T('依專輯')]];
       if (lm) rgOpts.push(['source', T`在播放 ${lm} 時開啟`]);
-      vol.append(field('ReplayGain', T('讓每首歌一樣大聲。'), [
-        select(rgOpts, s.replayGain === 'source' && !lm ? 'off' : s.replayGain, v => this.set({ replayGain: v })),
-      ]));
+      const rgSel = select(rgOpts, s.replayGain === 'source' && !lm ? 'off' : s.replayGain, v => { this.set({ replayGain: v }); noInfoSel.disabled = v === 'off'; });
+      vol.append(field('ReplayGain', T('讓每首歌一樣大聲。'), [rgSel]));
+      // foobar2000's "without RG info" preamp: tracks with no ReplayGain tag (and no measurement) are lowered by this, so
+      // they are not louder than the levelled ones. 0 dB (the default) leaves them as they are; it only lowers
+      const noInfo = Math.max(-15, Math.min(0, Math.round(Number(s.replayGainNoInfoPreamp) || 0)));
+      const noInfoOpts = [];
+      for (let d = 0; d >= -15; d--) noInfoOpts.push([d, d === 0 ? T('0 dB（不調整）') : `${d} dB`]);
+      const noInfoSel = select(noInfoOpts, noInfo, v => this.set({ replayGainNoInfoPreamp: Number(v) }));
+      noInfoSel.disabled = rgSel.value === 'off';
+      vol.append(field(T('沒有 ReplayGain 資訊的歌曲'), T('沒有 ReplayGain 標籤的歌曲要降低多少，才不會比其他歌大聲。'), noInfoSel));
       /* 播放 */
       const play = section(T('播放'));
       play.append(field(T('無縫播放'), T('曲子之間不留空白。'), sw(s.gapless, v => this.set({ gapless: v }))));

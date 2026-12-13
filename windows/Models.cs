@@ -163,7 +163,13 @@ public sealed class Settings
     public string ReplayGain { get; set; } = "off"; // off | track | album | source（只在播放量測響度的模組的頻道時，依曲目）
     public double ReplayGainPreamp { get; set; }
     /// <summary>
-    /// ReplayGain for a track (dB, preamp included), or null when off or the track has no gain tag. A track is raised
+    /// The level (dB, 0 or below) for a track with no ReplayGain tag and no measurement while ReplayGain is on, so it
+    /// is not louder than the levelled ones (foobar2000's "without RG info" preamp). 0 (the default): left as it is.
+    /// </summary>
+    public double ReplayGainNoInfoPreamp { get; set; }
+    /// <summary>
+    /// ReplayGain for a track (dB, preamp included), or null when off or the track has no gain tag (then the
+    /// no-info preamp, when one is set). A track is raised
     /// only as far as its peak tag allows (the peak reaches full scale at most: foobar2000's "prevent clipping
     /// according to peak"); without a peak tag the gain only lowers the level. Every core uses this rule.
     /// </summary>
@@ -181,11 +187,13 @@ public sealed class Settings
         }
         bool album = ReplayGain == "album";
         double? g = album ? (t.RgAlbum ?? t.RgTrack) : (t.RgTrack ?? t.RgAlbum);
-        if (!g.HasValue) return null;
+        if (!g.HasValue) return NoInfoDb();
         double? peak = album ? (t.RgAlbum.HasValue ? t.RgAlbumPeak : t.RgTrackPeak) : (t.RgTrack.HasValue ? t.RgTrackPeak : t.RgAlbumPeak);
         double max = peak is > 0 ? -20 * Math.Log10(peak.Value) : 0;
         return Math.Clamp(Math.Min(g.Value + ReplayGainPreamp, max), -24, 24);
     }
+    /// <summary>The no-info preamp in effect (only lowers: without a peak there is nothing to raise by), or null at 0.</summary>
+    double? NoInfoDb() => ReplayGainNoInfoPreamp < -1e-9 ? Math.Max(ReplayGainNoInfoPreamp, -24) : null;
     /// <summary>
     /// The loudness module's measurement of a track (LUFS, true peak linear), or null when not measured; LUFS is
     /// -∞ for a track measured as silent (nothing to level). Set at start-up.
@@ -231,6 +239,7 @@ public sealed class Settings
         if (ReplayGain == "album") return MeasuredAlbum?.Invoke(t) is var (al, _) && double.IsFinite(al) ? "measured-album" : "album";
         if (ReplayGain is "track" or "source" && Measured?.Invoke(t) is var (l, _) && double.IsFinite(l) && (ReplayGain == "track" || PlayingLoudnessSource()))
             return "measured";
+        if (!(ReplayGain == "album" ? t.RgAlbum ?? t.RgTrack : t.RgTrack ?? t.RgAlbum).HasValue) return "no-info";
         return "track";
     }
 

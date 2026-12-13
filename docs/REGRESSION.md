@@ -260,6 +260,7 @@
 | AU-52i | 一次加 25 萬首到佇列末尾或插入下一首，不超過 JavaScript 引數上限。關閉隨機仍保留所有加入的歌曲 | M | auto:`tools/integrity/player.cjs` | 12-13 Codex 複查 |
 | AU-52j | 曲庫重讀時，佇列完整則保留電台請求與佇列快照。僅在下一首資料改變時清除無縫預載，開啟的佇列只更新變動的文字及封面，無關的重掃不重建畫面 | W+M | auto:`tools/integrity/player.cjs`、`tools/integrity/csharp.cjs` | 12-13 Codex 複查 |
 | AU-52k | 內建 EQ 保留前級與模式，舊自訂預設未記錄模式時，非零前級直接按手動值套用，0 dB 或無值保留目前模式與增益。明確儲存的自動或手動模式優先，包含手動 0 dB。25%、50%、100% 從原始曲線重算，切回 100% 不漂移 | W+M | auto:`windows/tools/ui-sweep/eq-test.js` | 12-13 Codex 複查 |
+| AU-53 | **ReplayGain 有「沒有 ReplayGain 資訊的歌曲」的音量**（測試者 12-13：「replaygain應該有個No ReplayGain info preamp」，像 foobar2000 的 Without RG info preamp）：設定 › 音量 › ReplayGain 下面一個選單，0 dB（預設，不調整）到 −15 dB。ReplayGain 開著時，沒有 ReplayGain 標籤、也沒有模組量測值的歌降低這麼多，才不會比有標籤（被調整過）的歌大聲；只降不升（沒有峰值不能提高）。ReplayGain 關閉時選單變灰、不作用。0 dB 時跟以前完全一樣（ReplayGainDb 回傳 null，處理鏈 bypass 不變）。Windows `Settings.ReplayGainNoInfoPreamp`，Mac `replayGainNoInfoPreamp`（`web-audio.js` rgDb，native core 也用） | W+M | manual（兩個平台：ReplayGain 依曲目、選 −6 dB，播一首沒有 RG 標籤的歌，訊號路徑出現 ReplayGain −6.0 dB；改回 0 dB 消失；ReplayGain 關閉時選單是灰的） | 12-13 |
 
 ## 9. 流程規則（每次改動都要）
 

@@ -1479,6 +1479,7 @@ public sealed class AudioEngine : IAudioEngine
                 {
                     "measured" => "依量測的響度（-18 LUFS）；只在真峰值允許的範圍內提高",
                     "measured-album" => "依量測的專輯響度（-18 LUFS，由各曲目推算）；只在專輯的真峰值允許的範圍內提高",
+                    "no-info" => "這首沒有 ReplayGain 資訊，套用「無 ReplayGain 資訊時」的音量",
                     _ => $"{(_s.ReplayGain == "album" ? "依專輯" : "依曲目")}；只在峰值允許的範圍內提高，沒有峰值標籤時只降不升",
                 });
             bool eq = d.Enabled && d.EqOn && d.Bands.Any(b => b.On && !Biquad.IsIdentity(b));

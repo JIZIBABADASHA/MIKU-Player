@@ -109,7 +109,8 @@ class WebAudioEngine extends EventEmitter {
   needsTranscode(t) { return isDsd(t) || !NativeExt.has(ext(t.path)) || this.nativeFailed.has(t.id); }
   url(t, transcode) { return `miku-media://media/play/${encodeURIComponent(t.id)}${transcode ? '?tx=1' : ''}`; }
   /**
-   * ReplayGain for a track (dB, preamp included), or null when off or the track has no gain tag. A track is raised only
+   * ReplayGain for a track (dB, preamp included), or null when off or the track has no gain tag (then the no-info
+   * preamp, 0 dB or below, when one is set: foobar2000's "without RG info"). A track is raised only
    * as far as its peak tag allows (the peak reaches full scale at most); without a peak tag the gain only lowers the
    * level. The same rule as Windows (Settings.ReplayGainDb).
    */
@@ -130,7 +131,7 @@ class WebAudioEngine extends EventEmitter {
     }
     const album = this.s.replayGain === 'album';
     const g = album ? (t.rgAlbum ?? t.rgTrack) : (t.rgTrack ?? t.rgAlbum);
-    if (g == null) return null;
+    if (g == null) { const n = Number(this.s.replayGainNoInfoPreamp) || 0; return n < -1e-9 ? Math.max(n, -24) : null; }
     const peak = album ? (t.rgAlbum != null ? t.rgAlbumPeak : t.rgTrackPeak) : (t.rgTrack != null ? t.rgTrackPeak : t.rgAlbumPeak);
     const max = peak > 0 ? -20 * Math.log10(peak) : 0;
     return Math.max(-24, Math.min(24, Math.min(g + (this.s.replayGainPreamp || 0), max)));

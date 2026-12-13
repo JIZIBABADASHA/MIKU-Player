@@ -1711,3 +1711,7 @@ Object.assign(I18N_DICT["ja"], {
   "轉換檔案已變動，保留原檔": "変換後のファイルが変更されたため、元のファイルを残しました。",
   "請確認轉換檔案": "変換後のファイルを確認してください", "無法撤回": "元に戻せません"
 });
+/* ReplayGain's preamp for tracks without ReplayGain info (12-13). */
+Object.assign(I18N_DICT["zh-Hans"], {"沒有 ReplayGain 資訊的歌曲": "没有 ReplayGain 信息的歌曲", "沒有 ReplayGain 標籤的歌曲要降低多少，才不會比其他歌大聲。": "没有 ReplayGain 标签的歌曲要降低多少，才不会比其他歌大声。", "0 dB（不調整）": "0 dB（不调整）", "這首沒有 ReplayGain 資訊，套用「無 ReplayGain 資訊時」的音量": "这首没有 ReplayGain 信息，应用「无 ReplayGain 信息时」的音量"});
+Object.assign(I18N_DICT["en"], {"沒有 ReplayGain 資訊的歌曲": "Songs without ReplayGain info", "沒有 ReplayGain 標籤的歌曲要降低多少，才不會比其他歌大聲。": "How much to lower songs that have no ReplayGain tags, so they aren’t louder than the rest.", "0 dB（不調整）": "0 dB (unchanged)", "這首沒有 ReplayGain 資訊，套用「無 ReplayGain 資訊時」的音量": "This song has no ReplayGain info; the level for songs without ReplayGain info is used"});
+Object.assign(I18N_DICT["ja"], {"沒有 ReplayGain 資訊的歌曲": "ReplayGain 情報のない曲", "沒有 ReplayGain 標籤的歌曲要降低多少，才不會比其他歌大聲。": "ReplayGain タグのない曲をどれだけ下げるか。ほかの曲より大きく聞こえないようにします。", "0 dB（不調整）": "0 dB（調整しない）", "這首沒有 ReplayGain 資訊，套用「無 ReplayGain 資訊時」的音量": "この曲には ReplayGain 情報がないため、「ReplayGain 情報のない曲」の音量を適用しています"});
