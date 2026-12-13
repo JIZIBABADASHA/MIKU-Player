@@ -226,10 +226,24 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
     const l1 = await lg(), m1 = await lgMenu();
     await lgPick();
     const l2 = await lg();
-    check(await page.evaluate(() => Dsp.cfg.autoPreamp === true), 'legacy EQ save restores automatic headroom in ' + view);
-    await page.evaluate(() => { App.settings.presets[0].autoPreamp = false; Dsp.cfg.preampDb = -5; Dsp.render(); });
+    check(await page.evaluate(() => Dsp.cfg.autoPreamp === false && Dsp.cfg.preampDb === -5), 'legacy zero keeps manual gain in ' + view);
+    await page.evaluate(() => { Dsp.cfg.autoPreamp = true; Dsp.cfg.preampDb = -3; Dsp.render(); });
     await lgMenu(); await lgPick();
-    check(await page.evaluate(() => Dsp.cfg.autoPreamp === false && Dsp.cfg.preampDb === 0), 'saved manual zero still restores in ' + view);
+    check(await page.evaluate(() => Dsp.cfg.autoPreamp === true && Dsp.cfg.preampDb === -3), 'legacy zero keeps automatic mode in ' + view);
+    for (const [preset, auto, label] of [
+      [{ preampDb: -4.8 }, false, 'legacy negative gain'],
+      [{ preampDb: 3.2, autoPreamp: null }, false, 'legacy positive gain with null mode'],
+      [{ preampDb: -4.8, autoPreamp: true }, true, 'explicit automatic mode'],
+      [{ preampDb: 0, autoPreamp: false }, false, 'explicit manual zero'],
+    ]) {
+      await page.evaluate(([base, preset, auto]) => {
+        App.settings.presets[0] = { ...base, ...preset };
+        Dsp.cfg.autoPreamp = !auto; Dsp.cfg.preampDb = -5; Dsp.render();
+      }, [legacy[0], preset, auto]);
+      await lgMenu(); await lgPick();
+      check(await page.evaluate(([auto, gain]) => Dsp.cfg.autoPreamp === auto && Dsp.cfg.preampDb === gain,
+        [auto, preset.preampDb]), label + ' restores in ' + view);
+    }
     // …as after a restart (what was picked last is remembered), and the built-in again
     await page.evaluate(() => { Dsp.eqOwn = undefined; Dsp.render(); }); await page.waitForTimeout(200);
     const l3 = await lg();

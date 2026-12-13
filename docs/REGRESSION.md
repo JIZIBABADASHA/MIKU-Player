@@ -259,7 +259,7 @@
 | AU-51i | Windows De-Asspy 釋放前要等原生查詢結束。音訊端不等待、不配置記憶體。純線性相位的相同 EQ 更新不重送，實際修改仍生效 | W | `node tools/integrity/stage.cjs`（Mac 或 Linux，.NET 8 與 C++17，攔截真實原生呼叫） | 12-13 Codex 複查 |
 | AU-52i | 一次加 25 萬首到佇列末尾或插入下一首，不超過 JavaScript 引數上限。關閉隨機仍保留所有加入的歌曲 | M | auto:`tools/integrity/player.cjs` | 12-13 Codex 複查 |
 | AU-52j | 曲庫重讀時，佇列完整則保留電台請求與佇列快照。僅在下一首資料改變時清除無縫預載，開啟的佇列只更新變動的文字及封面，無關的重掃不重建畫面 | W+M | auto:`tools/integrity/player.cjs`、`tools/integrity/csharp.cjs` | 12-13 Codex 複查 |
-| AU-52k | 內建 EQ 保留前級與模式，舊自訂預設缺少模式時使用自動前級，明確儲存的手動 0 dB 仍可還原。25%、50%、100% 從原始曲線重算，切回 100% 不漂移 | W+M | auto:`windows/tools/ui-sweep/eq-test.js` | 12-13 Codex 複查 |
+| AU-52k | 內建 EQ 保留前級與模式，舊自訂預設未記錄模式時，非零前級直接按手動值套用，0 dB 或無值保留目前模式與增益。明確儲存的自動或手動模式優先，包含手動 0 dB。25%、50%、100% 從原始曲線重算，切回 100% 不漂移 | W+M | auto:`windows/tools/ui-sweep/eq-test.js` | 12-13 Codex 複查 |
 
 ## 9. 流程規則（每次改動都要）
 

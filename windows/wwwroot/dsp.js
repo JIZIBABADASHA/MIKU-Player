@@ -712,10 +712,17 @@ const Dsp = {
       if (!c.bands.length) c.bands = defaultBands();
       c.presetName = p.name; this.eqPicked = p.name; this.setOwn(p.builtin ? '' : p.name);
       c.presetStrength = 100;
-      // Built-ins change the curve only. Legacy saves without a mode use automatic headroom.
+      // Older saves used 0 for both automatic and manual zero. Like built-ins,
+      // those ambiguous presets leave the current preamp mode and gain alone.
       if (!p.builtin) {
-        c.autoPreamp = p.autoPreamp !== false;
-        if (Number.isFinite(p.preampDb)) c.preampDb = p.preampDb;
+        const hasGain = Number.isFinite(p.preampDb);
+        if (typeof p.autoPreamp === 'boolean') {
+          c.autoPreamp = p.autoPreamp;
+          if (hasGain) c.preampDb = p.preampDb;
+        } else if (hasGain && p.preampDb !== 0) {
+          c.autoPreamp = false;
+          c.preampDb = p.preampDb;
+        }
       }
       c.eqOn = true; this.sel = 0; this.eqUndo = null;
       // a module's bands saved with the preset (a preset without them: none; its other choices stay as they are)
