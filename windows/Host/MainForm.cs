@@ -1744,10 +1744,10 @@ public sealed class MainForm : Form
                             foreach (var src in converted.Select(i => i.Src).Distinct())
                             {
                                 recycling = src.Path;
-                                AudioConverter.Recycle(recycling);
+                                AudioConverter.Recycle(recycling, Handle);
                             }
                             recycling = cue.Path;
-                            AudioConverter.Recycle(recycling);
+                            AudioConverter.Recycle(recycling, Handle);
                         }
                         catch (Exception ex) { failed.Add(new { file = Path.GetFileName(recycling), error = ex.Message }); }
                     }
@@ -1762,7 +1762,7 @@ public sealed class MainForm : Form
                         {
                             if (published.TryGetValue(it.Final, out var expected) && !FileMoves.StillPublished(it.Final, expected))
                                 throw new IOException("轉換檔案已變動，保留原檔");
-                            AudioConverter.Recycle(it.Src.Path);
+                            AudioConverter.Recycle(it.Src.Path, Handle);
                             if (string.Equals(it.Src.Path, it.Final, StringComparison.OrdinalIgnoreCase)) File.Move(it.Target, it.Final);
                             else moved[it.Src.Path] = it.Final;
                             done++;

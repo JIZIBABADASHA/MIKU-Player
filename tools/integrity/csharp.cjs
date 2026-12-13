@@ -31,6 +31,19 @@ public class MusicLibrary {
   (string, int) RereadAlbumNow(string id, IReadOnlyDictionary<string,string> moved) => (id,1);
   ${gateMethods}
 }`);
+  const converter = fs.readFileSync(path.join(root, 'windows/Library/Converter.cs'), 'utf8');
+  fs.writeFileSync(path.join(dir, 'RecycleProbe.cs'), `public static class RecycleProbe {
+  public static int Calls;
+  public static SHFILEOPSTRUCT Last;
+  static int SHFileOperation(ref SHFILEOPSTRUCT op) {
+    Calls++;
+    Last = op;
+    op.fAnyOperationsAborted = true;
+    return 0;
+  }
+  ${extract(converter, '    public static void Recycle(')}
+  ${extract(converter, '    struct SHFILEOPSTRUCT').replace('    struct', '    public struct')}
+}`);
   const cd = fs.readFileSync(path.join(root, 'windows/Library/Cd.cs'), 'utf8');
   fs.writeFileSync(path.join(dir, 'CdCacheProbe.cs'), 'public class CdCacheProbe {\n' + extract(cd, '    static bool IsComplete(').replace('    static ', '    public static ') + '\n}');
   const sources = ['windows/Player.cs', 'windows/Models.cs', 'windows/Audio/IAudioEngine.cs', 'windows/Library/FileMoves.cs', 'windows/Library/Cue.cs',

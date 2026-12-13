@@ -244,16 +244,20 @@ public static class AudioConverter
         return s.Length == 0 ? "_" : s.Length > 120 ? s[..120].TrimEnd() : s;
     }
 
-    /// <summary>
-    /// Sends a file to the Recycle Bin (it can be restored), so 取代原本的檔案 never loses the original for good.
-    /// </summary>
-    public static void Recycle(string path)
+    /// <summary>Ask the shell to recycle one file. Keep its permanent-delete warning on volumes without a bin.</summary>
+    public static void Recycle(string path, IntPtr owner)
     {
+        // Relative paths bypass recycling. Never hand a pattern or a directory to FO_DELETE.
+        if (!Path.IsPathFullyQualified(path) || path.IndexOfAny(new[] { '*', '?', '\0' }) >= 0 || !File.Exists(path))
+            throw new IOException("無法把原本的檔案移到資源回收筒（代碼 87）");
+        const ushort AllowUndo = 0x0040, NoConfirmation = 0x0010, NoErrorUI = 0x0400, Silent = 0x0004;
+        const ushort WantNukeWarning = 0x4000; // FOF_WANTNUKEWARNING overrides NoConfirmation on permanent deletion
         var op = new SHFILEOPSTRUCT
         {
+            hwnd = owner,
             wFunc = 3,                                // FO_DELETE
             pFrom = path + "\0\0",
-            fFlags = 0x0040 | 0x0010 | 0x0400 | 0x0004, // FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT
+            fFlags = AllowUndo | NoConfirmation | NoErrorUI | Silent | WantNukeWarning,
         };
         int rc = SHFileOperation(ref op);
         if (rc != 0 || op.fAnyOperationsAborted || File.Exists(path)) throw new IOException("無法把原本的檔案移到資源回收筒（代碼 " + rc + "）");

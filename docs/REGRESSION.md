@@ -157,6 +157,7 @@
 | LIB-14j | Mac 無硬連結的磁碟透過背景執行緒獨佔建立目的檔。沒有路徑相依時只複製一次。短寫入要補寫，空間不足、同步時來源變動或目標被換掉要保留原檔。監看刷新等編輯完成，取消時保留待重讀的目錄。Windows 編輯和重讀共用掃描與監看的互斥鎖 | W+M | auto:`tools/integrity/csharp.cjs`、`tools/integrity/rename.cjs`（模擬 ENOTSUP 及寫入失敗，另測實際 worker） | 12-13 Codex 複查 |
 | LIB-14k | 批次改名中斷後，啟動先按日誌確認並還原原檔。Windows 的 NTFS 交換不依賴建立時間，無穩定索引時用大小、寫入時間及頭中尾取樣指紋（最多 192 KiB），也可還原舊版完整雜湊日誌。無法辨認或遇外部同名檔時保留現場。Mac 另測硬連結、複製未完成及副本被修改 | W+M | auto:`tools/integrity/rename.cjs`、`tools/integrity/csharp.cjs`，另需實機驗證各檔案系統 | 12-13 Codex 複查 |
 | LIB-14l | 轉檔匯出不鎖媒體庫，取代只在發佈時鎖定。等掃描時可以取消，保留原檔和外部同名檔。CUE 標記不完整時禁止取代，分軌成品有變動或來源回收失敗時保留標記檔。取代單曲時若回收失敗，只在來源仍存在且成品未變時撤回成品 | W+M | auto:`tools/integrity/rename.cjs`（模擬編碼及垃圾桶）、`tools/integrity/csharp.cjs`（等待鎖時取消） | 12-13 Codex 複查 |
+| LIB-14m | Windows 轉檔取代只接受單一完整檔案路徑。無法回收時要求系統顯示永久刪除警告 | W | 自動測試模擬 Shell 檢查旗標、視窗及取消。實機用合成檔測本機回收及無回收筒磁碟，警告時取消，確認原曲和 CUE 保留 | 12-13 Codex 複查 |
 | LIB-15i | 交換／循環改名後，收藏、播放清單、最近播放、歌詞位移、歌詞快取、佇列與加入時間都從原始快照映射一次，不能連鎖覆寫 | W+M | auto:`tools/integrity/rename.cjs`、`csharp.cjs`；加入時間：Mac 合成重讀、Windows 原始快照 guard | 12-12 Codex 複查 |
 
 ## 7. 遠端音樂庫、手機

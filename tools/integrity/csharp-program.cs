@@ -63,6 +63,25 @@ async Task Until(Func<bool> condition)
     throw new Exception("timed out");
 }
 
+await Run("Windows recycle requests a permanent-delete warning and rejects ambiguous paths", () =>
+{
+    string file = Path.GetTempFileName();
+    try
+    {
+        foreach (string path in new[] { Path.GetFileName(file), file + "*", Path.GetDirectoryName(file), file })
+        {
+            try { RecycleProbe.Recycle(path, (IntPtr)42); throw new Exception("accepted invalid path or aborted operation"); }
+            catch (IOException) { }
+        }
+        var op = RecycleProbe.Last;
+        Check(RecycleProbe.Calls == 1 && op.pFrom == file + "\0\0" && op.hwnd == (IntPtr)42, "unsafe shell arguments");
+        Check((op.fFlags & 0x4040) == 0x4040 && op.wFunc == 3, "missing recycle or permanent-delete warning");
+        Check(File.Exists(file), "cancel lost the original");
+    }
+    finally { File.Delete(file); }
+    return Task.CompletedTask;
+});
+
 await Run("refresh unrelated to the queue keeps gapless preload", async () =>
 {
     var (p, l, s, e) = Make();
