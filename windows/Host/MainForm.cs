@@ -1566,6 +1566,8 @@ public sealed class MainForm : Form
         var o = ConvertOptions.From(a.ValueKind == JsonValueKind.Object && a.TryGetProperty("opts", out var oe) ? oe : default);
         string ext = AudioConverter.Ext(o.Format);
         bool replace = S(a, "mode") == "replace";
+        if (replace && cue != null && !cue.Complete)
+            throw new InvalidOperationException("CUE 有缺少或無效的曲目，請另存到資料夾，保留原檔");
         string dir = S(a, "dir");
         if (!replace && (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))) throw new InvalidOperationException("請先選擇要放檔案的資料夾");
         if (replace && _lib.Progress.Scanning) throw new InvalidOperationException("媒體庫正在掃描，請等掃描完成後再轉換");
@@ -1698,8 +1700,7 @@ public sealed class MainForm : Form
                     if (string.Equals(it.Src.Path, it.Final, StringComparison.OrdinalIgnoreCase)) continue;
                     try
                     {
-                        if (cue != null) File.Move(it.Target, it.Final);
-                        else published[it.Final] = FileMoves.Publish(it.Target, it.Final);
+                        published[it.Final] = FileMoves.Publish(it.Target, it.Final);
                     }
                     catch (Exception ex)
                     {
@@ -1720,11 +1721,35 @@ public sealed class MainForm : Form
                 if (cue != null)
                 {
                     // the big file and the sheet go only when every track came out
+                    foreach (var it in converted.ToArray())
+                    {
+                        try
+                        {
+                            if (FileMoves.StillPublished(it.Final, published[it.Final])) continue;
+                            throw new IOException("轉換檔案已變動，保留原檔");
+                        }
+                        catch (Exception ex)
+                        {
+                            converted.Remove(it);
+                            failed.Add(new { file = Path.GetFileName(it.Final), error = ex.Message });
+                            Post("convertProgress", new { id = it.Id, state = "fail", error = ex.Message });
+                        }
+                    }
                     if (converted.Count == jobs.Count)
                     {
-                        foreach (var src in converted.Select(i => i.Src).Distinct())
-                            try { AudioConverter.Recycle(src.Path); } catch (Exception ex) { failed.Add(new { file = Path.GetFileName(src.Path), error = ex.Message }); }
-                        try { AudioConverter.Recycle(cue.Path); } catch (Exception ex) { failed.Add(new { file = Path.GetFileName(cue.Path), error = ex.Message }); }
+                        // Stop at the first failed source. Its track marks must stay beside it.
+                        string recycling = cue.Path;
+                        try
+                        {
+                            foreach (var src in converted.Select(i => i.Src).Distinct())
+                            {
+                                recycling = src.Path;
+                                AudioConverter.Recycle(recycling);
+                            }
+                            recycling = cue.Path;
+                            AudioConverter.Recycle(recycling);
+                        }
+                        catch (Exception ex) { failed.Add(new { file = Path.GetFileName(recycling), error = ex.Message }); }
                     }
                     else failed.Add(new { file = Path.GetFileName(cue.Path), error = "有曲目沒有切出來，原本的檔案保留" });
                     foreach (var it in converted) { done++; Post("convertProgress", new { id = it.Id, state = "done" }); }

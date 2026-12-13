@@ -15,6 +15,8 @@ public sealed class CueSheet
     public string Date { get; set; } = "";
     public string Genre { get; set; } = "";
     public List<CueTrack> Tracks { get; } = new();
+    internal int DeclaredTracks { get; set; }
+    internal bool Complete => DeclaredTracks > 0 && DeclaredTracks == Tracks.Count;
 }
 
 public sealed class CueTrack
@@ -95,6 +97,7 @@ public static class Cue
                 }
             }
         }
+        cue.DeclaredTracks = cue.Tracks.Count;
         cue.Tracks.RemoveAll(t => t.Start < 0 || string.IsNullOrEmpty(t.FileName));
         return cue;
     }

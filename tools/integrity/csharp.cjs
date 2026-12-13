@@ -33,7 +33,7 @@ public class MusicLibrary {
 }`);
   const cd = fs.readFileSync(path.join(root, 'windows/Library/Cd.cs'), 'utf8');
   fs.writeFileSync(path.join(dir, 'CdCacheProbe.cs'), 'public class CdCacheProbe {\n' + extract(cd, '    static bool IsComplete(').replace('    static ', '    public static ') + '\n}');
-  const sources = ['windows/Player.cs', 'windows/Models.cs', 'windows/Audio/IAudioEngine.cs', 'windows/Library/FileMoves.cs',
+  const sources = ['windows/Player.cs', 'windows/Models.cs', 'windows/Audio/IAudioEngine.cs', 'windows/Library/FileMoves.cs', 'windows/Library/Cue.cs',
     'tools/integrity/csharp-program.cs', 'tools/integrity/csharp-stubs.cs'];
   const links = sources.map(f => '<Compile Include="' + escape(path.join(root, f)) + '" />').join('');
   fs.writeFileSync(path.join(dir, 'probe.csproj'), '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><Nullable>disable</Nullable></PropertyGroup><ItemGroup>' + links + '</ItemGroup></Project>');

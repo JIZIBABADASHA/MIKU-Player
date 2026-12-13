@@ -207,6 +207,7 @@ function parseCue(file) {
       }
     }
   }
+  cue.declaredTracks = cue.tracks.length;
   cue.tracks = cue.tracks.filter(t => t.start >= 0 && t.fileName);
   return cue;
 }

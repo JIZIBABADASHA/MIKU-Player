@@ -314,3 +314,43 @@ test('conversion rollback on a volume without hard links checks the copied file 
   assert.equal(fs.existsSync(to), false);
   assert.equal(fs.readFileSync(source, 'utf8'), 'song');
 });
+
+for (const scenario of ['missing source', 'busy source', 'modified output', 'complete']) test('CUE replacement: ' + scenario, async t => {
+  const { file, dir, cx } = sandbox(t);
+  const track = { id: 'disc', path: file('disc.flac'), duration: 120, albumId: 'al' };
+  const sheet = file('disc.cue');
+  fs.writeFileSync(track.path, 'original');
+  fs.writeFileSync(sheet, 'FILE disc.flac WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 01:00:00\n' +
+    (scenario === 'missing source' ? 'FILE missing.flac WAVE\nTRACK 03 AUDIO\nINDEX 01 00:00:00' : ''));
+  const code = fs.readFileSync(path.join(checkout, 'mac/app/main/converter.js'), 'utf8');
+  const cue = vm.runInNewContext(code.slice(code.indexOf('const arg = '), code.indexOf('module.exports =')) +
+    '\ncueForAlbum({ tracks: [track] })', { track, fs, path, decodeUnknown: b => b.toString(), Log: cx.Log });
+  assert.equal(cue.tracks.length, 2);
+  const { moveFilesAsync, stillPublished, undoPublish } = require(path.join(checkout, 'mac/app/main/file-moves.js'));
+  const recycled = [];
+  Object.assign(cx, { lib: { progress: {}, beginEdit() {}, async rereadAlbum() {}, getTrack() {} },
+    stillPublished, undoPublish, tagsBusy: new Set(), AbortController, setTimeout, ff: { Ffmpeg: { path: 'stub' } },
+    engine: {}, player: { peekNext: () => null },
+    async moveFilesAsync(files) {
+      const result = await moveFilesAsync(files);
+      if (scenario === 'modified output') fs.writeFileSync(files[0].to, 'edited by another program');
+      return result;
+    },
+    shell: { async trashItem(src) {
+      recycled.push(src);
+      if (scenario === 'busy source' && src === track.path) throw new Error('in use');
+    } },
+    Converter: { options: () => ({}), ext: () => '.wav', safeName: x => x,
+      async convert(src, target) { fs.writeFileSync(target, 'converted'); } } });
+  vm.runInContext(source.slice(source.indexOf('let convertJob = null;'), source.indexOf('function moveTrackIds(')), cx);
+  const run = cx.convertJobRun({ mode: 'replace' }, cue);
+  if (scenario === 'missing source') {
+    await assert.rejects(run, /CUE/);
+    assert.deepEqual(fs.readdirSync(dir).sort(), ['disc.cue', 'disc.flac']);
+    return;
+  }
+  const result = await run;
+  assert.equal(result.done, scenario === 'modified output' ? 1 : 2);
+  assert.equal(result.failed.length > 0, scenario !== 'complete');
+  assert.deepEqual(recycled, scenario === 'complete' ? [track.path, sheet] : scenario === 'busy source' ? [track.path] : []);
+});

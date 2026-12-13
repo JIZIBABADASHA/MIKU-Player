@@ -21,6 +21,7 @@ namespace Miku
 
     public static class Text
     {
+        public static string DecodeUnknown(byte[] bytes) => System.Text.Encoding.UTF8.GetString(bytes);
         public static string Hash(string s) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(s)));
     }
 }

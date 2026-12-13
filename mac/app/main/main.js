@@ -846,6 +846,8 @@ async function convertJobRun(a, cue) {
   const o = Converter.options(a.opts);
   const ext = Converter.ext(o.format);
   const replace = a.mode === 'replace';
+  if (replace && cue && cue.declaredTracks !== cue.tracks.length)
+    throw new Error('CUE 有缺少或無效的曲目，請另存到資料夾，保留原檔');
   const dir = typeof a.dir === 'string' ? a.dir : '';
   if (!replace && (!dir || !fs.existsSync(dir))) throw new Error('請先選擇要放檔案的資料夾');
   if (replace && lib.progress.scanning) throw new Error('媒體庫正在掃描，請等掃描完成後再轉換');
@@ -944,7 +946,7 @@ async function convertJobRun(a, cue) {
       lib.beginEdit();
       const publish = converted.filter(it => it.src.path.toLowerCase() !== it.final.toLowerCase());
       try {
-        const receipts = await moveFilesAsync(publish.map(it => ({ from: it.target, to: it.final, receipt: !cue })));
+        const receipts = await moveFilesAsync(publish.map(it => ({ from: it.target, to: it.final, receipt: true })));
         if (receipts) publish.forEach((it, i) => { it.published = receipts[i]; });
       }
       catch (e) {
@@ -962,9 +964,26 @@ async function convertJobRun(a, cue) {
       const moved = {};
       const albums = [...new Set(converted.map(i => i.src.albumId))];
       if (cue) {
+        for (let i = converted.length - 1; i >= 0; --i) {
+          const it = converted[i];
+          try {
+            if (stillPublished(it.final, it.published)) continue;
+            throw new Error('轉換檔案已變動，保留原檔');
+          } catch (e) {
+            converted.splice(i, 1);
+            failed.push({ file: path.basename(it.final), error: e.message });
+            post('convertProgress', { id: it.id, state: 'fail', error: e.message });
+          }
+        }
         if (converted.length === jobs.length) {
-          for (const src of new Set(converted.map(i => i.src))) { try { await shell.trashItem(src.path); } catch (e) { failed.push({ file: path.basename(src.path), error: e.message }); } }
-          try { await shell.trashItem(cue.path); } catch (e) { failed.push({ file: path.basename(cue.path), error: e.message }); }
+          // Stop at the first failed source. Its track marks must stay beside it.
+          let recycling;
+          try {
+            for (const file of new Set([...converted.map(i => i.src.path), cue.path])) {
+              recycling = file;
+              await shell.trashItem(file);
+            }
+          } catch (e) { failed.push({ file: path.basename(recycling), error: e.message }); }
         } else failed.push({ file: path.basename(cue.path), error: '有曲目沒有切出來，原本的檔案保留' });
         for (const it of converted) { done++; post('convertProgress', { id: it.id, state: 'done' }); }
       } else {

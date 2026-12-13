@@ -106,6 +106,58 @@ await Run("waiting conversion can cancel while the library is busy", async () =>
     catch (OperationCanceledException) { }
     Check(!library.CanRefresh(), "cancel released another edit's lock");
 });
+await Run("CUE with an unresolved file or invalid index cannot replace the album", () =>
+{
+    var dir = Directory.CreateTempSubdirectory("miku-cue-").FullName;
+    try
+    {
+        var album = new Album();
+        album.Tracks.Add(new Track { Path = Path.Combine(dir, "disc.flac"), Duration = 120 });
+        var sheet = Path.Combine(dir, "disc.cue");
+        const string valid = "FILE disc.flac WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 01:00:00\n";
+        File.WriteAllText(sheet, valid);
+        Check(Cue.ForAlbum(album).Complete, "valid sheet rejected");
+        foreach (string more in new[] { "FILE missing.flac WAVE\nTRACK 03 AUDIO\nINDEX 01 00:00:00", "TRACK 03 AUDIO", "TRACK 03 AUDIO\nINDEX 01 04:00:00" })
+        {
+            File.WriteAllText(sheet, valid + more);
+            Check(!Cue.ForAlbum(album).Complete, "incomplete sheet accepted");
+        }
+    }
+    finally { Directory.Delete(dir, true); }
+    return Task.CompletedTask;
+});
+await Run("bounded rename fingerprint reads at most 192 KiB and checks the middle and tail", () =>
+{
+    const int size = 8 * 1024 * 1024;
+    var data = new byte[size];
+    using var file = new CountingStream(data);
+    var id = FileMoves.RenameFingerprint(file, 77);
+    Check(file.BytesRead == 3 * 65536, "unexpected I/O: " + file.BytesRead);
+    Console.WriteLine($"rename fingerprint: {file.BytesRead} bytes read of {size}");
+    data[size / 2]++;
+    Check(FileMoves.RenameFingerprint(file, 77) != id, "middle not checked");
+    data[size / 2]--; data[^1]++;
+    Check(FileMoves.RenameFingerprint(file, 77) != id, "tail not checked");
+    data[^1]--;
+    Check(FileMoves.RenameFingerprint(file, 78) != id, "modification time dropped");
+    return Task.CompletedTask;
+});
+await Run("legacy full-hash journals still restore", () =>
+{
+    var dir = Directory.CreateTempSubdirectory("miku-old-journal-").FullName;
+    try
+    {
+        string from = Path.Combine(dir, "a.flac"), to = Path.Combine(dir, "b.flac");
+        var temp = Path.Combine(dir, "MIKU.miku-rename-old.flac");
+        File.WriteAllText(temp, "legacy track");
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(temp)));
+        File.WriteAllText(Path.Combine(dir, "rename-legacy.json"), JsonSerializer.Serialize(new[] { new { From = from, To = to, Temp = temp, Id = hash } }));
+        FileMoves.Recover(dir);
+        Check(File.ReadAllText(from) == "legacy track" && Directory.GetFiles(dir).Length == 1, "legacy identity changed");
+    }
+    finally { Directory.Delete(dir, true); }
+    return Task.CompletedTask;
+});
 await Run("NTFS swap identity ignores only the two creation time fields", () =>
 {
     var id = FileMoves.NormalizeIdentity("7/1/2/3/4/5/6/1024");
@@ -517,5 +569,16 @@ class FakeEngine : IAudioEngine
 
     public void Dispose()
     {
+    }
+}
+
+sealed class CountingStream(byte[] data) : MemoryStream(data)
+{
+    public int BytesRead;
+    public override int Read(Span<byte> buffer)
+    {
+        int n = base.Read(buffer);
+        BytesRead += n;
+        return n;
     }
 }

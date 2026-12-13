@@ -702,12 +702,22 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
     const t = Mock.library().tracks[0];
     App.queue = { ids: [t[0]], index: 0 };
     Drawer.toggle('queue');
-    const saved = Mock.call;
-    Mock.call = (m, a, send) => { Mock.call = saved; t[1] = 'Updated queued title'; send({ ev: 'library', d: {} }); return Promise.resolve(); };
-    Host.call('simulateLibraryEdit');
+    window.queueBeforeRefresh = document.querySelector('#queue-body .qrow');
+    window.coverBeforeRefresh = window.queueBeforeRefresh.firstElementChild;
+    t[1] = 'Updated queued title';
+    Host.emit({ ev: 'library', d: {} });
   });
   const refreshed = await page.waitForFunction(() => document.querySelector('#queue-body .qrow .t')?.textContent === 'Updated queued title', null, { timeout: 3000 }).catch(() => null);
   check(!!refreshed, 'visible queue updates when only the library metadata changes');
+  const stableRows = await page.evaluate(() => {
+    for (let i = 0; i < 10; i++) Queue.refreshMetadata();
+    const row = document.querySelector('#queue-body .qrow');
+    const same = row === window.queueBeforeRefresh && row.firstElementChild === window.coverBeforeRefresh;
+    const t = Lib.trackById.get(row.dataset.id);
+    t.album.hasArt = !t.album.hasArt; Queue.refreshMetadata();
+    return same && row.firstElementChild !== window.coverBeforeRefresh;
+  });
+  check(stableRows, 'queue holds the same row and cover during scans and replaces changed artwork');
   if (errs.length) { bad++; console.log('FAIL page errors:\n  ' + [...new Set(errs)].join('\n  ')); }
   await b.close();
   console.log(bad ? `FAIL ${bad}` : 'PASS');

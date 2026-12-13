@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Security.Cryptography;
 using Microsoft.Win32.SafeHandles;
 
 namespace Miku.Library;
@@ -47,21 +48,52 @@ internal static class FileMoves
         return fields.Length == 8 ? string.Join("/", fields[0], fields[1], fields[2], fields[5], fields[6], fields[7]) : id;
     }
 
+    // No stable file number on FAT. A rename must not stream an entire DSD album over USB.
+    // This fingerprint only locates rename candidates. It is never used to authorize deletion.
+    internal static string RenameFingerprint(Stream file, long writeTime)
+    {
+        const int block = 64 * 1024;
+        long length = file.Length;
+        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(block);
+        try
+        {
+            void Sample(long at, int size)
+            {
+                file.Position = at;
+                file.ReadExactly(buffer, 0, size);
+                sha.AppendData(buffer, 0, size);
+            }
+            if (length <= 3 * block)
+            {
+                for (long p = 0; p < length; p += block) Sample(p, (int)Math.Min(block, length - p));
+            }
+            else
+            {
+                Sample(0, block);
+                Sample((length - block) / 2, block);
+                Sample(length - block, block);
+            }
+            return $"sample1/{length}/{writeTime}/{Convert.ToHexString(sha.GetHashAndReset())}";
+        }
+        finally { System.Buffers.ArrayPool<byte>.Shared.Return(buffer); }
+    }
+
     static string Identity(FileStream file, bool journal)
     {
         if (OperatingSystem.IsWindows() && (!journal || StableIndex(file.SafeFileHandle)) &&
             GetFileInformationByHandle(file.SafeFileHandle, out var i) && (i.IndexHigh != 0 || i.IndexLow != 0))
             return $"{i.Volume}/{i.IndexHigh}/{i.IndexLow}/{i.WriteHigh}/{i.WriteLow}/{file.Length}";
-        // FAT and exFAT indices can change across a rename. Hash only when a durable index is unavailable.
+        if (journal) return RenameFingerprint(file, File.GetLastWriteTimeUtc(file.SafeFileHandle).Ticks);
         file.Position = 0;
-        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(file));
+        return Convert.ToHexString(SHA256.HashData(file));
     }
 
-    static string Identity(string path, bool journal = true)
+    static string Identity(string path, bool journal = true, bool legacyHash = false)
     {
         if (!File.Exists(path)) return null;
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        return Identity(file, journal);
+        return legacyHash ? Convert.ToHexString(SHA256.HashData(file)) : Identity(file, journal);
     }
 
     // Capture the file through its open handle across the move. Never assume a path still belongs to us.
@@ -111,8 +143,9 @@ internal static class FileMoves
                         || !Path.GetFileName(r.Temp).StartsWith("MIKU.miku-rename-", StringComparison.Ordinal))
                         throw new InvalidDataException(journal);
                     var expected = NormalizeIdentity(r.Id);
+                    bool legacyHash = expected.Length == 64 && !expected.Contains('/');
                     var at = new[] { r.From, r.Temp, r.To }.Distinct(StringComparer.OrdinalIgnoreCase)
-                        .SingleOrDefault(f => Identity(f) == expected);
+                        .SingleOrDefault(f => Identity(f, legacyHash: legacyHash) == expected);
                     if (at == null || !claimed.Add(at)) throw new IOException("Missing or ambiguous file: " + r.From);
                     plan.Add(new Entry { From = r.From, To = r.To, Temp = r.Temp, At = at });
                 }

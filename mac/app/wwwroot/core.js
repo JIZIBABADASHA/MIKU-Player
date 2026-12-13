@@ -853,8 +853,7 @@ const App = {
       const oldIds = had > 0 ? new Set(Lib.allTracks.map(t => t.id)) : null;
       await Lib.load();
       // The queue event carries IDs only. Refresh visible rows after the new metadata is available.
-      Queue._meta?.clear();
-      Queue.render();
+      Queue.refreshMetadata();
       this.redrawTrack(); // the track objects were rebuilt: redraw the now-playing bar with the new ones
       // music copied into a library folder while MIKU is open (the host's folder watcher): say so; a scan shows its own progress
       // switching between 本地 and 遠端 swaps the whole library: that isn't new music (most of the old songs are gone)
@@ -2375,6 +2374,30 @@ $$('[data-close]').forEach(b => b.onclick = () => Drawer.close());
 
 /* ═════════════════════════════ queue ═════════════════════════════ */
 const Queue = {
+  refreshMetadata() {
+    if (Drawer.open !== 'queue') { this._meta?.clear(); return; }
+    // Scans send many library events without changing a single queued song.
+    // Keep the actual rows, scroll position, artwork and focus intact.
+    for (const row of document.querySelectorAll('#queue-body .qrow')) {
+      const id = row.dataset.id, t = Lib.trackById.get(id) || Lib.away.get(id);
+      if (!t) {
+        if (!row._stub) return this.render();
+        continue;
+      }
+      this._meta?.delete(id);
+      const title = row.querySelector('.t'), artist = row.querySelector('.a');
+      if (title.textContent !== t.title) title.textContent = t.title;
+      if (artist.textContent !== t.artist) artist.textContent = t.artist;
+      const box = row.firstElementChild, [kind, key] = trackArt(t);
+      if (box.dataset.art !== kind + ':' + key || box.dataset.label !== (t.album?.title || '') ||
+          row._hasArt !== t.album?.hasArt) {
+        ArtSharp.release(box);
+        box.replaceWith(artBox('thumb', kind, key, 48, t.album?.title));
+        row._hasArt = t.album?.hasArt;
+      }
+      row._stub = false;
+    }
+  },
   render(scroll) {
     if (Drawer.open !== 'queue') return;
     const body = $('#queue-body');
@@ -2413,7 +2436,12 @@ const Queue = {
           h('button', { class: 'icon-btn x', title: T('移除'), html: icon('x'), onclick: e => { e.stopPropagation(); Host.call('queue.remove', { i }); } }));
       // one click plays the row (a button in it, × or a module's, does its own thing); the track playing: on if paused
       r.onclick = e => { if (e.target.closest('button')) return; if (i !== index) Host.call('queue.jump', { i }); else if (!App.state.playing) Host.call('toggle'); };
-      r.oncontextmenu = e => { e.preventDefault(); if (!t.stub) trackMenu(t, { x: e.clientX, y: e.clientY }); };
+      r._stub = !!t.stub; r._hasArt = t.album?.hasArt;
+      r.oncontextmenu = e => {
+        e.preventDefault();
+        const current = Lib.trackById.get(id) || Lib.away.get(id);
+        if (current) trackMenu(current, { x: e.clientX, y: e.clientY });
+      };
       r.ondragstart = e => { e.dataTransfer.setData('text/plain', i); r.classList.add('dragging'); };
       r.ondragend = () => r.classList.remove('dragging');
       r.ondragover = e => { e.preventDefault(); r.classList.add('drop-above'); };
