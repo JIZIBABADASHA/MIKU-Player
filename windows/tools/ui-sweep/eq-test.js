@@ -717,6 +717,30 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
     return same && row.firstElementChild !== window.coverBeforeRefresh;
   });
   check(stableRows, 'queue holds the same row and cover during scans and replaces changed artwork');
+  const recovered = await page.evaluate(async () => {
+    const call = Host.call, queue = App.queue, missing = 'missing-then-available';
+    let count = 0, header = 'old';
+    try {
+      Host.call = function (m, a) {
+        if (m !== 'track' || a.id !== missing) return call.apply(this, arguments);
+        return Promise.resolve(++count === 1 ? null : { title: 'Found', artist: 'Artist' });
+      };
+      MikuExt.queueHeads.probe = el => { el.textContent = header; };
+      App.queue = { ids: [missing, missing], index: 0 };
+      Queue.render();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      const rows = [...document.querySelectorAll('#queue-body .qrow')];
+      header = 'new';
+      Queue.refreshMetadata(); Queue.refreshMetadata();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      Queue.refreshMetadata();
+      return count === 2 && rows.length === 2 && rows.every(row => row.isConnected && row.querySelector('.t').textContent === 'Found') &&
+        document.querySelector('#queue-body .qext[data-ext="probe"]')?.textContent === 'new';
+    } finally {
+      Host.call = call; delete MikuExt.queueHeads.probe; App.queue = queue; Queue.render();
+    }
+  });
+  check(recovered, 'missing tracks retry once per ID, existing rows survive header updates');
   if (errs.length) { bad++; console.log('FAIL page errors:\n  ' + [...new Set(errs)].join('\n  ')); }
   await b.close();
   console.log(bad ? `FAIL ${bad}` : 'PASS');

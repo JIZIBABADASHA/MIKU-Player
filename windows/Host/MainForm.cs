@@ -1725,7 +1725,7 @@ public sealed class MainForm : Form
                     {
                         try
                         {
-                            if (FileMoves.StillPublished(it.Final, published[it.Final])) continue;
+                            if (published.TryGetValue(it.Final, out var receipt) && FileMoves.StillPublished(it.Final, receipt)) continue;
                             throw new IOException("轉換檔案已變動，保留原檔");
                         }
                         catch (Exception ex)

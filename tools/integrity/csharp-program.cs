@@ -71,7 +71,7 @@ await Run("Windows recycle requests a permanent-delete warning and rejects ambig
         foreach (string path in new[] { Path.GetFileName(file), file + "*", Path.GetDirectoryName(file), file })
         {
             try { RecycleProbe.Recycle(path, (IntPtr)42); throw new Exception("accepted invalid path or aborted operation"); }
-            catch (IOException) { }
+            catch (IOException ex) { if (path == file) Check(ex.Message == "回收已取消，保留原檔", ex.Message); }
         }
         var op = RecycleProbe.Last;
         Check(RecycleProbe.Calls == 1 && op.pFrom == file + "\0\0" && op.hwnd == (IntPtr)42, "unsafe shell arguments");

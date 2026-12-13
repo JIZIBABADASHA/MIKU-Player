@@ -1695,16 +1695,19 @@ Object.assign(I18N_DICT["ja"], {"預設強度": "効果の強さ"});
 
 Object.assign(I18N_DICT["zh-Hans"], {
   "CUE 有缺少或無效的曲目，請另存到資料夾，保留原檔": "CUE 包含缺失或无效的曲目，请另存到文件夹并保留原文件",
+  "回收已取消，保留原檔": "已取消回收，保留原文件",
   "轉換檔案已變動，保留原檔": "转换后的文件已变动，已保留原文件",
   "請確認轉換檔案": "请检查转换后的文件", "無法撤回": "无法撤回"
 });
 Object.assign(I18N_DICT["en"], {
   "CUE 有缺少或無效的曲目，請另存到資料夾，保留原檔": "Some CUE tracks are missing or invalid. Save to a folder to keep the originals.",
+  "回收已取消，保留原檔": "Recycling was cancelled. The original was kept.",
   "轉換檔案已變動，保留原檔": "The converted file changed. The original was kept.",
   "請確認轉換檔案": "Check the converted file", "無法撤回": "Could not undo"
 });
 Object.assign(I18N_DICT["ja"], {
   "CUE 有缺少或無效的曲目，請另存到資料夾，保留原檔": "CUE に見つからない曲または無効な曲があります。元のファイルを残して別のフォルダに保存してください。",
+  "回收已取消，保留原檔": "ごみ箱への移動をキャンセルし、元のファイルを残しました。",
   "轉換檔案已變動，保留原檔": "変換後のファイルが変更されたため、元のファイルを残しました。",
   "請確認轉換檔案": "変換後のファイルを確認してください", "無法撤回": "元に戻せません"
 });

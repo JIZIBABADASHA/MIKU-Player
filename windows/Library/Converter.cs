@@ -260,6 +260,8 @@ public static class AudioConverter
             fFlags = AllowUndo | NoConfirmation | NoErrorUI | Silent | WantNukeWarning,
         };
         int rc = SHFileOperation(ref op);
+        if (rc == 0 && op.fAnyOperationsAborted && File.Exists(path))
+            throw new IOException("回收已取消，保留原檔");
         if (rc != 0 || op.fAnyOperationsAborted || File.Exists(path)) throw new IOException("無法把原本的檔案移到資源回收筒（代碼 " + rc + "）");
     }
 

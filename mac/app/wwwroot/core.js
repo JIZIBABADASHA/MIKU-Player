@@ -2374,14 +2374,48 @@ $$('[data-close]').forEach(b => b.onclick = () => Drawer.close());
 
 /* ═════════════════════════════ queue ═════════════════════════════ */
 const Queue = {
+  headers(body) {
+    // the modules' headers (MikuExt queueHead): what made the list, what comes after it
+    const old = [...body.querySelectorAll(':scope > .qext')];
+    const before = body.querySelector(':scope > :not(.qext)');
+    let index = 0;
+    for (const [id, fn] of Object.entries(MikuExt.queueHeads)) {
+      const el = h('div', { class: 'qext', 'data-ext': id });
+      try { fn(el, App.queue.source || null); } catch (e) { console.error('[ext] queue', id, e); }
+      if (!el.childNodes.length) continue;
+      const prev = old[index++];
+      if (!prev) body.insertBefore(el, before);
+      else if (!prev.isEqualNode(el)) prev.replaceWith(el);
+    }
+    for (const stale of old.slice(index)) stale.remove();
+  },
+  stub(id) {
+    // a song the page's library doesn't hold (the queue still has songs of 本地 while 遠端 is shown, or the other way
+    // round): its title and artist are asked for
+    const meta = this._meta || (this._meta = new Map());
+    let m = meta.get(id);
+    if (m && !m.missing) return m;
+    meta.set(id, m = { id, title: '…', artist: '', stub: true });
+    Host.call('track', { id }).then(r => {
+      m.missing = !r;
+      m.title = r ? (r.title || r.Title || '') : T('（找不到這首歌）');
+      m.artist = r ? (r.artist || r.Artist || '') : '';
+    }).catch(() => { m.missing = true; m.title = T('（找不到這首歌）'); }).then(() => {
+      if (meta.get(id) !== m || Lib.trackById.has(id) || Lib.away.has(id)) return;
+      for (const el of document.querySelectorAll(`.qrow[data-id="${CSS.escape(id)}"]`)) { el.querySelector('.t').textContent = m.title; el.querySelector('.a').textContent = m.artist; }
+    });
+    return m;
+  },
   refreshMetadata() {
     if (Drawer.open !== 'queue') { this._meta?.clear(); return; }
+    if (App.queue.ids.length) this.headers($('#queue-body'));
     // Scans send many library events without changing a single queued song.
     // Keep the actual rows, scroll position, artwork and focus intact.
     for (const row of document.querySelectorAll('#queue-body .qrow')) {
       const id = row.dataset.id, t = Lib.trackById.get(id) || Lib.away.get(id);
       if (!t) {
         if (!row._stub) return this.render();
+        this.stub(id);
         continue;
       }
       this._meta?.delete(id);
@@ -2405,30 +2439,9 @@ const Queue = {
     ArtSharp.release(body);
     body.textContent = '';
     if (!ids.length) { body.append(h('div', { class: 'muted', style: { padding: '40px 12px', textAlign: 'center' } }, T('佇列是空的'))); return; }
-    // the modules' headers (MikuExt queueHead): what made the list, what comes after it
-    for (const [id, fn] of Object.entries(MikuExt.queueHeads)) {
-      const el = h('div', { class: 'qext', 'data-ext': id });
-      try { fn(el, App.queue.source || null); } catch (e) { console.error('[ext] queue', id, e); }
-      if (el.childNodes.length) body.append(el);
-    }
-    // a song the page's library doesn't hold (the queue still has songs of 本地 while 遠端 is shown, or the other way
-    // round): its title and artist are asked for
-    const meta = this._meta || (this._meta = new Map());
-    const stub = id => {
-      let m = meta.get(id);
-      if (m) return m;
-      meta.set(id, m = { id, title: '…', artist: '', stub: true });
-      Host.call('track', { id }).then(r => {
-        m.title = r ? (r.title || r.Title || '') : T('（找不到這首歌）');
-        m.artist = r ? (r.artist || r.Artist || '') : '';
-      }).catch(() => { m.title = T('（找不到這首歌）'); }).then(() => {
-        if (meta.get(id) !== m || Lib.trackById.has(id) || Lib.away.has(id)) return;
-        for (const el of document.querySelectorAll(`.qrow[data-id="${CSS.escape(id)}"]`)) { el.querySelector('.t').textContent = m.title; el.querySelector('.a').textContent = m.artist; }
-      });
-      return m;
-    };
+    this.headers(body);
     const row = (id, i) => {
-      const t = Lib.trackById.get(id) || Lib.away.get(id) || stub(id);
+      const t = Lib.trackById.get(id) || Lib.away.get(id) || this.stub(id);
       const r = h('div', { class: 'qrow' + (i === index ? ' cur' : '') + (i < index ? ' past' : ''), draggable: 'true', 'data-i': i, 'data-id': id },
         artBox('thumb', ...(t.stub ? ['t', id] : trackArt(t)), 48, t.album?.title),
         h('div', { style: { minWidth: 0 } }, h('div', { class: 't' }, t.title), h('div', { class: 'a' }, t.artist)),
