@@ -274,8 +274,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   check(level.kept && level.exact, 'built-ins keep manual preamp; strength always uses the original curve', JSON.stringify(level));
   await page.waitForTimeout(300);
   // keys and a double-click
-  await page.focus('.geq-track:nth-child(1)').catch(() => {});
-  await page.evaluate(() => document.querySelectorAll('.geq-track')[12].focus());
+  await page.locator('.geq-track').nth(12).focus();
   await page.keyboard.press('ArrowUp'); await page.waitForTimeout(200);
   s = await st();
   check(s.gains[12] === 0.5, 'arrow up: +0.5 dB', String(s.gains[12]));
