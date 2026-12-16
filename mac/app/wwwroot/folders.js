@@ -255,9 +255,9 @@ const Folders = {
       h('div', { class: 'c-added num' }, this.date(t.added)),
       h('div', { class: 'c-dur num' }, fmtTime(t.dur)),
       h('div', { class: 'c-act' }, this.playBtn(play)));
-    r.onclick = () => { $$('.row.sel').forEach(x => x.classList.remove('sel')); r.classList.add('sel'); };
+    TrackSel.bind(r, t, list, at);
     r.ondblclick = play;
-    r.oncontextmenu = e => { e.preventDefault(); trackMenu(t, { x: e.clientX, y: e.clientY }, list); };
+    r.oncontextmenu = e => { e.preventDefault(); if (!TrackSel.menu(e, r)) trackMenu(t, { x: e.clientX, y: e.clientY }, list); };
     return r;
   },
 
@@ -321,9 +321,9 @@ const Folders = {
       h('span', { class: 'dur num' }, fmtTime(t.dur)),
       this.playBtn(() => App.playTracks(n.tracks, i)));
     r.style.setProperty('--d', d);
-    r.onclick = () => { $$('.row.sel').forEach(x => x.classList.remove('sel')); r.classList.add('sel'); };
+    TrackSel.bind(r, t, n.tracks, () => i);
     r.ondblclick = () => App.playTracks(n.tracks, i);
-    r.oncontextmenu = e => { e.preventDefault(); trackMenu(t, { x: e.clientX, y: e.clientY }, n.tracks); };
+    r.oncontextmenu = e => { e.preventDefault(); if (!TrackSel.menu(e, r)) trackMenu(t, { x: e.clientX, y: e.clientY }, n.tracks); };
     return r;
   },
 };

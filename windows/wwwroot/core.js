@@ -1342,8 +1342,14 @@ const App = {
       if (Keys.recording) return;
       const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
       if (e.key === 'F12') { Host.call('devtools'); return; }
-      if (e.key === 'Escape' && !typing) { if (CoverView.close()) return; if (ArtPicker.close()) return; if (Popover.close()) return; if (Drawer.open === 'dsp' && Dsp.full) return Dsp.setFull(false); if (Drawer.open) return Drawer.close(); if (NowPlaying.open) return NowPlaying.hide(); if (this.fullscreen) return Host.call('fullscreen', { on: false }); return; }
-      Keys.handle(e, typing);
+      if (e.key === 'Escape' && !typing) { if (CoverView.close()) return; if (ArtPicker.close()) return; if (Popover.close()) return; if (Drawer.open === 'dsp' && Dsp.full) return Dsp.setFull(false); if (Drawer.open === 'queue' && Queue.sel.size) return Queue.select(new Map()); if (Drawer.open) return Drawer.close(); if (NowPlaying.open) return NowPlaying.hide(); if (TrackSel.clear()) return; if (this.fullscreen) return Host.call('fullscreen', { on: false }); return; }
+      if (Keys.handle(e, typing)) return;
+      // Ctrl+A (⌘A on the Mac): every song of the list on the page (TrackSel) or the queue's songs while the mouse was
+      // last there; a text box keeps its own, and nothing under a dialog or the now-playing page is selected
+      if (e.code === 'KeyA' && (Keys.IS_MAC ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey && !typing && !document.activeElement?.isContentEditable
+        && !Popover.el && !NowPlaying.open && !document.querySelector('.modal-scrim')) {
+        if (Drawer.open === 'queue' && $('#queue').matches(':hover') ? Queue.all() : TrackSel.all()) e.preventDefault();
+      }
     });
     // mouse side buttons are handled natively by WebView2 (history back / forward)
   },
@@ -1558,6 +1564,30 @@ function trackMenu(t, anchor, list) {
     ...(isRemoteId(t.id) ? [] : ['-',
       { label: T('轉換格式…'), icon: 'refresh', run: () => Convert.open({ album: null, tracks: [t] }) },
       { label: T('在檔案總管中顯示'), icon: 'folder', run: () => Host.call('reveal', { id: t.id }) }]),
+  ], anchor);
+}
+
+/** The menu for several selected songs (TrackSel in views.js; the queue's own selection): what the one-song menu does
+ *  that makes sense for all of them at once. extra: the page's own items first (a playlist's 移除). */
+function tracksMenu(ts, anchor, extra) {
+  if (!ts.length) return extra && menu(extra.filter(x => x !== '-'), anchor);
+  const ids = ts.map(t => t.id), local = ts.filter(t => !isRemoteId(t.id));
+  const allFav = ts.every(t => App.favs.has(t.id));
+  const al = ts[0].album, oneAlbum = !!al && local.length === ts.length && ts.every(t => t.album === al);
+  menu([
+    ...(extra || []),
+    { label: T`播放選取的 ${ts.length} 首`, icon: 'play', run: () => App.playTracks(ts, 0, false) },
+    { label: T('下一首播放'), icon: 'next-up', run: () => { Host.call('queue.add', { ids, next: true }); toast(T('已排在下一首')); } },
+    { label: T('加入播放佇列'), icon: 'queue', run: () => { Host.call('queue.add', { ids }); toast(T`已加入 ${ids.length} 首`); } },
+    '-',
+    { label: allFav ? T('從最愛移除') : T('加入我的最愛'), icon: 'heart', run: () => { for (const t of ts) if (App.favs.has(t.id) === allFav) App.toggleFav(t.id); } },
+    local.length && Playlists.menuItem(local.map(t => t.id), anchor),
+    ...(local.length ? ['-',
+      oneAlbum && { label: T('編輯標籤…'), icon: 'list', run: () => TagEditor.open(al).then(() => {
+        const s = TagEditor.s, want = new Set(ids);
+        if (TagEditor.el && s && s.al === al) TagEditor.select(new Set(s.rows.map((r, k) => want.has(r.id) ? k : -1).filter(k => k >= 0)));
+      }) },
+      { label: T('轉換格式…'), icon: 'refresh', run: () => Convert.open({ album: null, tracks: local }) }] : []),
   ], anchor);
 }
 
@@ -2373,6 +2403,50 @@ $$('[data-close]').forEach(b => b.onclick = () => Drawer.close());
 
 /* ═════════════════════════════ queue ═════════════════════════════ */
 const Queue = {
+  /* several songs selected (12-16): Ctrl+click (⌘ on the Mac) adds / takes away one, Shift+click a range, Ctrl+A all
+     while the mouse is over the queue; a right-click on one of them → 從佇列移除 N 首 and the rest of tracksMenu. A plain
+     click still plays the row (and lets go). sel: queue index → its id (an entry whose index now holds another song,
+     after the queue changed, is dropped when the queue is drawn). */
+  sel: new Map(), anchor: -1,
+  select(m) {
+    this.sel = m;
+    if (!m.size) this.anchor = -1;
+    for (const r of document.querySelectorAll('#queue-body .qrow')) r.classList.toggle('sel', m.has(+r.dataset.i));
+    return true;
+  },
+  pick(e, i) {
+    const mod = Keys.IS_MAC ? e.metaKey : e.ctrlKey, ids = App.queue.ids;
+    if (e.shiftKey && this.anchor >= 0) {
+      const m = mod ? new Map(this.sel) : new Map();
+      for (let k = Math.min(this.anchor, i), b = Math.max(this.anchor, i); k <= b; k++) if (k < ids.length) m.set(k, ids[k]);
+      return this.select(m);
+    }
+    if (mod || e.shiftKey) {
+      const m = new Map(this.sel);
+      m.has(i) ? m.delete(i) : m.set(i, ids[i]);
+      this.anchor = i;
+      return this.select(m);
+    }
+    if (this.sel.size) this.select(new Map());
+    return false;
+  },
+  all() {
+    const ids = App.queue.ids;
+    if (!ids.length) return false;
+    this.anchor = Math.max(0, this.anchor);
+    return this.select(new Map(ids.map((id, i) => [i, id])));
+  },
+  /** Right-click on a selected row of several: their menu, with 從佇列移除 first. */
+  menu(e, i) {
+    if (!(this.sel.size > 1 && this.sel.has(i))) { if (this.sel.size) this.select(new Map()); return false; }
+    const at = [...this.sel.keys()].sort((a, b) => a - b);
+    const ts = at.map(k => Lib.trackById.get(this.sel.get(k)) || Lib.away.get(this.sel.get(k))).filter(Boolean);
+    tracksMenu(ts, { x: e.clientX, y: e.clientY }, [
+      { label: T`從佇列移除 ${at.length} 首`, icon: 'x', run: () => { this.select(new Map()); Host.call('queue.remove', { is: at }); } },
+      '-',
+    ]);
+    return true;
+  },
   headers(body) {
     // the modules' headers (MikuExt queueHead): what made the list, what comes after it
     const old = [...body.querySelectorAll(':scope > .qext')];
@@ -2439,6 +2513,7 @@ const Queue = {
     body.textContent = '';
     if (!ids.length) { body.append(h('div', { class: 'muted', style: { padding: '40px 12px', textAlign: 'center' } }, T('佇列是空的'))); return; }
     this.headers(body);
+    if (this.sel.size) for (const [k, sid] of this.sel) if (ids[k] !== sid) this.sel.delete(k);
     const row = (id, i) => {
       const t = Lib.trackById.get(id) || Lib.away.get(id) || this.stub(id);
       const r = h('div', { class: 'qrow' + (i === index ? ' cur' : '') + (i < index ? ' past' : ''), draggable: 'true', 'data-i': i, 'data-id': id },
@@ -2447,10 +2522,12 @@ const Queue = {
         (i > index && MikuExt.queueRow(App.queue, id, i)) ||
           h('button', { class: 'icon-btn x', title: T('移除'), html: icon('x'), onclick: e => { e.stopPropagation(); Host.call('queue.remove', { i }); } }));
       // one click plays the row (a button in it, × or a module's, does its own thing); the track playing: on if paused
-      r.onclick = e => { if (e.target.closest('button')) return; if (i !== index) Host.call('queue.jump', { i }); else if (!App.state.playing) Host.call('toggle'); };
+      if (this.sel.has(i)) r.classList.add('sel');
+      r.onclick = e => { if (e.target.closest('button') || this.pick(e, i)) return; if (i !== index) Host.call('queue.jump', { i }); else if (!App.state.playing) Host.call('toggle'); };
       r._stub = !!t.stub; r._hasArt = t.album?.hasArt;
       r.oncontextmenu = e => {
         e.preventDefault();
+        if (this.menu(e, i)) return;
         const current = Lib.trackById.get(id) || Lib.away.get(id);
         if (current) trackMenu(current, { x: e.clientX, y: e.clientY });
       };

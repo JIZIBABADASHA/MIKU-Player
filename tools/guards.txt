@@ -413,3 +413,13 @@ badge-text-only | windows/tools/ui-sweep/badge-test.js | createTreeWalker\(s, No
 rename-worker-M | mac/app/main/main.js | await moveFilesAsync\(files, renameDir\)
 rename-copy-exclusive-M | mac/app/main/file-moves.js | fs\.openSync\(to, 'wx'
 stage-drain-W | De-Asspy/src/ProDsp/Stage.cs | while \(Volatile\.Read\(ref _readers\) != 0\)
+msel-rows-ui | windows/wwwroot/views.js | const TrackSel = \{
+msel-menu-ui | windows/wwwroot/core.js | function tracksMenu\(ts, anchor, extra\)
+msel-queue-ui | windows/wwwroot/core.js | Host\.call\('queue\.remove', \{ is: at \}\)
+msel-selall-ui | windows/wwwroot/core.js | Queue\.all\(\) : TrackSel\.all\(\)
+msel-pl-ui | windows/wwwroot/playlists.js | removeMany\(pl, ids\)
+msel-queue-W | windows/Player.cs | public void Remove\(IEnumerable<int> indices\)
+msel-queue-host-W | windows/Host/MainForm.cs | TryGetProperty\("is", out var qis\)
+msel-queue-M | mac/app/main/player.js | remove\(is\) \{
+msel-queue-host-M | mac/app/main/main.js | player\.remove\(Array\.isArray\(a\.is\)
+msel-rows-M | mac/app/wwwroot/views.js | const TrackSel = \{

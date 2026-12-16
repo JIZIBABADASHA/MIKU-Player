@@ -2225,7 +2225,12 @@ public sealed class MainForm : Form
 
             // queue
             case "queue.add": _player.Add(L(a, "ids"), B(a, "next")); return null;
-            case "queue.remove": _player.Remove(I(a, "i")); return null;
+            case "queue.remove":
+                // { is: [..] }: several selected rows at once; { i }: one
+                if (a.ValueKind == JsonValueKind.Object && a.TryGetProperty("is", out var qis) && qis.ValueKind == JsonValueKind.Array)
+                    _player.Remove(qis.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.Number).Select(v => v.GetInt32()).ToList());
+                else _player.Remove(I(a, "i"));
+                return null;
             case "queue.move": _player.Move(I(a, "from"), I(a, "to")); return null;
             case "queue.jump": await _player.JumpTo(I(a, "i")); return null;
             case "queue.clear": _player.ClearUpcoming(); return null;

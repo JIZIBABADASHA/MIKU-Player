@@ -343,10 +343,76 @@ function trackRow(t, i, list, opts = {}) {
   const at = () => list[i] === t ? i : list.indexOf(t);
   r.ondblclick = () => App.playTracks(list, at());
   n.onclick = e => { e.stopPropagation(); App.playTracks(list, at()); };
-  r.onclick = () => { $$('.row.sel').forEach(x => x.classList.remove('sel')); r.classList.add('sel'); };
-  r.oncontextmenu = e => { e.preventDefault(); trackMenu(t, { x: e.clientX, y: e.clientY }, list); };
+  TrackSel.bind(r, t, list, at);
+  r.oncontextmenu = e => { e.preventDefault(); if (!TrackSel.menu(e, r)) trackMenu(t, { x: e.clientX, y: e.clientY }, list); };
   return r;
 }
+
+/* Selecting several songs in a list (12-16, Discord request): a click selects one row (as before), Ctrl+click (⌘ on the
+   Mac) adds / takes away one, Shift+click selects from the last clicked row to this one (Ctrl+Shift adds the range),
+   Ctrl+A (⌘A) every song of the list on the page; Esc lets go. A right-click on one of several selected rows opens the
+   menu for all of them (tracksMenu: play, queue, playlist, favourites…; a playlist's page adds 移除). The selection is
+   the list's track ids, so a virtual list draws its new rows selected. Costs nothing per row but its click handler. */
+const TrackSel = {
+  list: null, ids: new Set(), anchor: -1,
+  mod(e) { return Keys.IS_MAC ? e.metaKey : e.ctrlKey; },
+  /** A song row of `list`; at(): its index in the list now. */
+  bind(r, t, list, at) {
+    r._ts = { t, list, at };
+    if (list === this.list && this.ids.has(t.id)) r.classList.add('sel');
+    r.onclick = e => this.click(e, r);
+  },
+  set(list, ids, anchor) { this.list = list; this.ids = ids; this.anchor = anchor; this.paint(); },
+  click(e, r) {
+    const { t, list, at } = r._ts, i = at(), same = list === this.list;
+    if (e.shiftKey && same && this.anchor >= 0) {
+      const ids = this.mod(e) ? new Set(this.ids) : new Set();
+      for (let k = Math.min(this.anchor, i), b = Math.max(this.anchor, i); k <= b; k++) if (list[k]) ids.add(list[k].id);
+      this.set(list, ids, this.anchor);
+    } else if (this.mod(e) && same) {
+      this.ids.has(t.id) ? this.ids.delete(t.id) : this.ids.add(t.id);
+      this.set(list, this.ids, i);
+    } else this.set(list, new Set([t.id]), i);
+  },
+  /** Right-click on a row: one of several selected → the menu for all of them (true); otherwise that row alone.
+   *  extra(tracks): the page's own items for them (a playlist's 移除). */
+  menu(e, r, extra) {
+    const { t, list, at } = r._ts;
+    if (list === this.list && this.ids.size > 1 && this.ids.has(t.id)) {
+      const ts = this.tracks();
+      tracksMenu(ts, { x: e.clientX, y: e.clientY }, extra ? extra(ts) : null);
+      return true;
+    }
+    if (this.ids.size > 1) this.set(list, new Set([t.id]), at());
+    return false;
+  },
+  tracks() { return this.list ? this.list.filter(t => this.ids.has(t.id)) : []; },
+  paint() {
+    const on = r => r._ts && r._ts.list === this.list && this.ids.has(r._ts.t.id);
+    for (const r of document.querySelectorAll('.row.sel')) if (!on(r)) r.classList.remove('sel');
+    if (this.list && this.ids.size) for (const r of document.querySelectorAll('.row[data-id]')) if (on(r)) r.classList.add('sel');
+  },
+  /** Ctrl+A: every song of the list last clicked when it is on the page, else of the first list on the page. */
+  all() {
+    let list = null, first = null;
+    for (const r of document.querySelectorAll('#content .row[data-id]')) {
+      if (!r._ts) continue;
+      first = first || r._ts.list;
+      if (r._ts.list === this.list) { list = this.list; break; }
+    }
+    list = list || first;
+    if (!list || !list.length) return false;
+    this.set(list, new Set(list.map(t => t.id)), list === this.list && this.anchor >= 0 ? this.anchor : 0);
+    return true;
+  },
+  /** Esc: lets go of the selection; true when several songs were selected (the key did that and nothing else). */
+  clear() {
+    const n = this.ids.size;
+    if (!n) return false;
+    this.set(null, new Set(), -1);
+    return n > 1;
+  },
+};
 
 function thead(albumLabel = T('專輯')) {
   return h('div', { class: 'thead' }, h('div', { style: { textAlign: 'center' } }, '#'), h('div', null, T('標題')), h('div', null, albumLabel), h('div', { class: 'fmt' }, T('格式')), h('div', { style: { textAlign: 'right' } }, T('時間')), h('div'));

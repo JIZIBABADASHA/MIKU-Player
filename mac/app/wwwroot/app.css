@@ -1595,6 +1595,7 @@ body.album-dragging, body.album-dragging * { user-select: none; cursor: grabbing
 .qrow:hover .x { opacity: 1; }
 .qrow.dragging { opacity: .4; }
 .qrow.drop-above { box-shadow: 0 -2px 0 var(--teal); }
+.qrow.sel, .qrow.sel:hover { background: color-mix(in srgb, var(--teal) 16%, transparent); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--teal) 45%, transparent); }
 .qsec { color: var(--text-3); font-size: 12px; letter-spacing: .06em; padding: 14px 10px 6px; font-weight: 600; display: flex; align-items: center; }
 .qsec button { margin-left: auto; color: var(--text-3); font-size: 12px; font-weight: 500; letter-spacing: 0; }
 .qsec button:hover { color: var(--text); }

@@ -415,25 +415,32 @@ public sealed class Player
         QueueChanged?.Invoke();
     }
 
-    public void Remove(int i)
+    public void Remove(int i) => Remove(new[] { i });
+
+    /// <summary>Takes several songs out of the queue at once (the queue's selected rows), told and saved once.</summary>
+    public void Remove(IEnumerable<int> indices)
     {
-        bool wasCurrent;
+        bool wasCurrent = false;
         lock (_lock)
         {
-            if (i < 0 || i >= _queue.Count) return;
-            wasCurrent = i == _index;
-            string id = _queue[i];
-            if (_unshuffled != null)
+            var at = indices.Where(i => i >= 0 && i < _queue.Count).Distinct().OrderByDescending(i => i).ToList();
+            if (at.Count == 0) return;
+            foreach (int i in at)   // from the end, so the indices still to go stay where they were
             {
-                int occurrence = _queue.Take(i + 1).Count(x => x == id);
-                int at = _unshuffled.FindIndex(x => x == id && --occurrence == 0);
-                if (at >= 0) _unshuffled.RemoveAt(at);
+                wasCurrent |= i == _index;
+                string id = _queue[i];
+                if (_unshuffled != null)
+                {
+                    int occurrence = _queue.Take(i + 1).Count(x => x == id);
+                    int u = _unshuffled.FindIndex(x => x == id && --occurrence == 0);
+                    if (u >= 0) _unshuffled.RemoveAt(u);
+                }
+                _queue.RemoveAt(i);
+                if (i < _index) _index--;
+                if (i < _continuedFrom) _continuedFrom--;
+                if (_continuedFrom >= _queue.Count) _continuedFrom = -1;
+                if (_index >= _queue.Count) _index = _queue.Count - 1;
             }
-            _queue.RemoveAt(i);
-            if (i < _index) _index--;
-            if (i < _continuedFrom) _continuedFrom--;
-            if (_continuedFrom >= _queue.Count) _continuedFrom = -1;
-            if (_index >= _queue.Count) _index = _queue.Count - 1;
             Persist(true);
         }
         Engine.InvalidateNext();

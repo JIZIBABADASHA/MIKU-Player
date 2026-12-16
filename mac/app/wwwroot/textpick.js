@@ -137,6 +137,12 @@ const TextPick = (() => {
     if (e.detail > 1) clearTimeout(soon);
     if (e.button !== 0) return;
     const t = e.target, x = e.clientX, y = e.clientY;
+    // Ctrl / ⌘ / Shift + click on a song row selects songs (TrackSel, the queue's selection): no name is picked
+    if ((e.shiftKey || e.ctrlKey || e.metaKey) && t instanceof Element && t.closest('.row[data-id], .qrow') && !t.closest(FREE)) {
+      e.preventDefault();
+      if (picked()) getSelection().removeAllRanges();
+      return;
+    }
     const q = picked();
     const onSel = !!q && !e.shiftKey && onSelection(x, y);
     // a press anywhere else lets go of it (a press on unselectable parts would not), except in a menu (its 複製)

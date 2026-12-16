@@ -179,3 +179,20 @@ test('refresh only invalidates changed next-track metadata', async () => {
   tracks.set('B', { ...next, mtime: 17, title: 'new file' }); p.validate();
   assert.equal(n, 2); assert.equal(e.peekNext().mtime, 17);
 });
+test('removing several selected queue rows at once matches removing them one by one', async () => {
+  const one = make(), many = make();
+  for (const m of [one, many]) await m.player.playList(['A', 'B', 'C', 'D', 'X', 'Y'], 2, false);
+  for (const i of [5, 3, 1]) one.player.remove(i);
+  let told = 0; many.player.changedQueue = () => told++;
+  many.player.remove([1, 3, 5, 3, 99]);
+  assert.deepEqual(many.player.queue, one.player.queue); assert.deepEqual(many.player.queue, ['A', 'C', 'X']);
+  assert.equal(many.player.index, one.player.index); assert.equal(many.player.index, 1);
+  assert.equal(told, 1); assert.deepEqual(many.settings.queue, many.player.queue);
+});
+test('removing the playing row with others moves on to the next remaining song', async () => {
+  const { player: p, engine: e } = make();
+  await p.playList(['A', 'B', 'C', 'D'], 1, false);
+  p.remove([1, 2]);
+  assert.deepEqual(p.queue, ['A', 'D']); assert.equal(p.index, 1);
+  await turn(); assert.equal(e.track.id, 'D');
+});

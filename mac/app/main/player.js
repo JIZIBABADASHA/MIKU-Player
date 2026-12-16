@@ -213,21 +213,26 @@ class Player extends EventEmitter {
     this.insertTracks((ids || []).filter(id => this.lib.getTrack(id)), playNext);
     this.engine.invalidateNext(); this.persist(true); this.changedQueue();
   }
-  remove(i) {
-    if (i < 0 || i >= this.queue.length) return;
-    const wasCurrent = i === this.index;
-    const id = this.queue[i];
-    if (this.unshuffled) {
-      let occurrence = 0;
-      for (let j = 0; j <= i; j++) if (this.queue[j] === id) occurrence++;
-      const k = this.unshuffled.findIndex(x => x === id && --occurrence === 0);
-      if (k >= 0) this.unshuffled.splice(k, 1);
+  /** One index, or several (the queue's selected rows): taken out at once, told and saved once. */
+  remove(is) {
+    const at = [...new Set(Array.isArray(is) ? is : [is])].filter(i => Number.isInteger(i) && i >= 0 && i < this.queue.length).sort((a, b) => b - a);
+    if (!at.length) return;
+    let wasCurrent = false;
+    for (const i of at) {   // from the end, so the indices still to go stay where they were
+      if (i === this.index) wasCurrent = true;
+      const id = this.queue[i];
+      if (this.unshuffled) {
+        let occurrence = 0;
+        for (let j = 0; j <= i; j++) if (this.queue[j] === id) occurrence++;
+        const k = this.unshuffled.findIndex(x => x === id && --occurrence === 0);
+        if (k >= 0) this.unshuffled.splice(k, 1);
+      }
+      this.queue.splice(i, 1);
+      if (i < this.index) this.index--;
+      if (this.index >= this.queue.length) this.index = this.queue.length - 1;
+      if (i < this.continuedFrom) this.continuedFrom--;
+      if (this.continuedFrom >= this.queue.length) this.continuedFrom = -1;
     }
-    this.queue.splice(i, 1);
-    if (i < this.index) this.index--;
-    if (this.index >= this.queue.length) this.index = this.queue.length - 1;
-    if (i < this.continuedFrom) this.continuedFrom--;
-    if (this.continuedFrom >= this.queue.length) this.continuedFrom = -1;
     this.engine.invalidateNext(); this.persist(true); this.changedQueue();
     if (wasCurrent) { const t = this.current; if (t) this.load(t, 0, this.engine.wantedPlay); else { this.left(this.engine.position, true, false); this.engine.stop(); } }
     // the queue may now end with the track playing: a module going on with it is asked at once (a track it had

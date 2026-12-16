@@ -40,6 +40,14 @@ const Playlists = {
     if (i < 0) return;
     pl.tracks.splice(i, 1); pl.updated = Date.now(); this.save();
   },
+  /** Takes several tracks out at once (the selected rows' menu), saved once. */
+  removeMany(pl, ids) {
+    const out = new Set(ids), n = pl.tracks.length;
+    pl.tracks = pl.tracks.filter(id => !out.has(id));
+    if (pl.tracks.length === n) return;
+    pl.updated = Date.now(); this.save();
+    toast(T`已從「${pl.name}」移除 ${n - pl.tracks.length} 首`);
+  },
   /** Moves a track to where another one is (drag in the playlist's page), or by steps (the row's menu). */
   move(pl, id, toId) {
     const from = pl.tracks.indexOf(id), to = pl.tracks.indexOf(toId);
@@ -168,6 +176,11 @@ Views.playlist = function (view, id) {
     r.oncontextmenu = e => {
       e.preventDefault();
       const anchor = { x: e.clientX, y: e.clientY };
+      // several rows selected (TrackSel): the menu for all of them, with 移除 / 加入其他播放清單
+      if (TrackSel.menu(e, r, sel => [
+        { label: T`從這個播放清單移除 ${sel.length} 首`, icon: 'x', run: () => Playlists.removeMany(pl, sel.map(x => x.id)) },
+        '-',
+      ])) return;
       menu([
         { label: T('播放'), icon: 'play', run: () => App.playTracks(list, i) },
         { label: T('下一首播放'), icon: 'next-up', run: () => { Host.call('queue.add', { ids: [t.id], next: true }); toast(T('已排在下一首')); } },

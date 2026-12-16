@@ -1271,7 +1271,7 @@ async function handleRpc(m, a) {
     case 'shuffle': player.setShuffle(a.on === true); saveSoon(); return null;
     case 'repeat': player.setRepeat(a.mode); saveSoon(); return null;
     case 'queue.add': player.add(L(a, 'ids'), a.next === true); return null;
-    case 'queue.remove': player.remove(N(a, 'i')); return null;
+    case 'queue.remove': player.remove(Array.isArray(a.is) ? a.is : N(a, 'i')); return null;   // is: several selected rows
     case 'queue.move': player.move(N(a, 'from'), N(a, 'to')); return null;
     case 'queue.jump': await player.jumpTo(N(a, 'i')); return null;
     case 'queue.clear': player.clearUpcoming(); return null;
