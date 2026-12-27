@@ -452,8 +452,7 @@ lib.on('changed', () => { player.validate(); post('library', { revision: lib.rev
 // a library folder went away (an unplugged drive) or came back: its songs are shown greyed out and passed over (LIB-18);
 // the next song opened ahead of time is chosen again
 lib.on('offline', roots => { try { engine.invalidateNext(); } catch (e) { Log.error('Offline: next', e); } post('offline', { roots }); });
-lib.checkOffline();
-setInterval(() => lib.checkOffline(), 3000);
+// (the checks start once the library is loaded: startOfflineChecks)
 art.on('updated', (kind, id) => post('art', { kind, id }));
 cd.on('changed', () => { const i = cd.info(); post('cd', i); if (i.disc) post('art', { kind: 'a', id: i.disc.id }); });
 cd.on('rip', p => post('cdRip', p));
@@ -1920,6 +1919,13 @@ app.on('before-quit', e => {
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 
+/** Looks every 3 s whether each library folder is there (LIB-18). Only once library.json is read: a folder that comes back
+ * is read again, and read against a library not loaded yet that would keep only that folder's songs and save them as
+ * the whole library. */
+function startOfflineChecks() {
+  lib.checkOffline();
+  setInterval(() => lib.checkOffline(), 3000);
+}
 app.whenReady().then(async () => {
   Log.info('Start ' + app.getVersion() + ' (' + process.arch + ')');
   nativeTheme.themeSource = 'dark';
@@ -1949,6 +1955,7 @@ app.whenReady().then(async () => {
   await loading;
   // quit while library.json was read: before-quit already stopped the modules and the core, don't start them now
   if (quitting) { started = true; markStarted(); return; }
+  startOfflineChecks();
   try { loadExtensions(); } catch (e) { Log.error('[ext] load', e); }
   // the page's requests, the menu and the phone wait for this: they must not wait forever when the core can't start
   try { engine.start(); } catch (e) { Log.error('Engine start', e); }

@@ -423,3 +423,5 @@ msel-queue-host-W | windows/Host/MainForm.cs | TryGetProperty\("is", out var qis
 msel-queue-M | mac/app/main/player.js | remove\(is\) \{
 msel-queue-host-M | mac/app/main/main.js | player\.remove\(Array\.isArray\(a\.is\)
 msel-rows-M | mac/app/wwwroot/views.js | const TrackSel = \{
+offline-after-load-W | windows/Host/MainForm.cs | (?s)await _libLoad;.{0,400}StartOfflineChecks\(\);
+offline-after-load-M | mac/app/main/main.js | await loading;[^}]*\}[^}]*startOfflineChecks\(\);

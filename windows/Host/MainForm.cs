@@ -539,8 +539,7 @@ public sealed class MainForm : Form
         // a library folder went away (an unplugged drive) or came back: its songs are shown greyed out and passed over
         // (LIB-18); the next song opened ahead of time is chosen again
         _lib.OfflineChanged += () => { try { _player.Engine.InvalidateNext(); } catch (Exception ex) { Log.Error("Offline: next", ex); } Post("offline", new { roots = _lib.OfflineRoots }); };
-        _lib.CheckOffline();
-        _offlineTimer = new System.Threading.Timer(_ => _lib.CheckOffline(), null, 3000, 3000);
+        // (the checks start once the library is loaded: StartOfflineChecks)
         _art.Updated += (kind, id) => Post("art", new { kind, id });
 
         _tick = new System.Windows.Forms.Timer { Interval = 200 };
@@ -1056,7 +1055,19 @@ public sealed class MainForm : Form
         // closed while the library was read: OnFormClosing has stopped the modules already, none is started after it
         if (_closing || IsDisposed) return;
         try { StartExtensions(core); } catch (Exception ex) { Log.Error("[ext] start", ex); }
+        StartOfflineChecks();
         _started.TrySetResult();
+    }
+
+    /// <summary>
+    /// Looks every 3 s whether each library folder is there (LIB-18). Only once library.json is read: a folder that comes
+    /// back is read again (RefreshFolders), and read against a library not loaded yet that would keep only that folder's
+    /// songs and save them as the whole library.
+    /// </summary>
+    void StartOfflineChecks()
+    {
+        _lib.CheckOffline();
+        _offlineTimer = new System.Threading.Timer(_ => _lib.CheckOffline(), null, 3000, 3000);
     }
 
     void OnWebProcessFailed(object sender, CoreWebView2ProcessFailedEventArgs e)
