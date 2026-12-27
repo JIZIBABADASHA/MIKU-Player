@@ -126,14 +126,33 @@ public sealed class Player
     }
     PreloadInfo _preload;
 
+    /// <summary>
+    /// The queue position after <paramref name="i"/> in <paramref name="dir"/> (+1 / −1) whose song can be played: songs
+    /// in a library folder that is offline (an unplugged drive) are passed over (LIB-18). −1 when there is none; with
+    /// <paramref name="wrap"/> the queue goes round (and may come back to <paramref name="i"/>). Call under _lock.
+    /// </summary>
+    int Step(int i, int dir, bool wrap)
+    {
+        int n = _queue.Count;
+        for (int k = 0; k < n; k++)
+        {
+            i += dir;
+            if (i < 0 || i >= n) { if (!wrap) return -1; i = (i % n + n) % n; }
+            if (_lib.OfflineRootOf(_lib.GetTrack(_queue[i])) == null) return i;
+        }
+        return -1;
+    }
+
+    static string OfflineMessage(Track t, string root) => $"「{t.Title}」所在的資料夾（{root}）目前不在，外接裝置可能沒有接上";
+
     internal Track PeekNext()
     {
         lock (_lock)
         {
             if (_queue.Count == 0) return null;
             if (_s.Repeat == "one") return Current;
-            int n = _index + 1;
-            if (n >= _queue.Count) { if (_s.Repeat != "all") return null; n = 0; }
+            int n = Step(_index, 1, _s.Repeat == "all");   // songs on an unplugged drive are passed over (LIB-18)
+            if (n < 0) return null;
             var t = _lib.GetTrack(_queue[n]);
             // a CD track not yet all in the cache isn't opened ahead of time: it starts when it is its turn (Load waits for it)
             if (t != null && t.Codec == "CD" && CdService.Instance?.IsReady(t) != true) return null;
@@ -175,8 +194,7 @@ public sealed class Player
             if (_queue.Count > 0)
             {
                 if (_s.Repeat == "one") next = Current;
-                else if (_index + 1 < _queue.Count) { _index++; next = Current; }
-                else if (_s.Repeat == "all") { _index = 0; next = Current; }
+                else if (Step(_index, 1, _s.Repeat == "all") is int n and >= 0) { _index = n; next = Current; }
             }
         }
         Persist();
@@ -199,6 +217,7 @@ public sealed class Player
     async Task Load(Track t, double pos, bool play, bool back = false)
     {
         if (t == null) return;
+        if (_lib.OfflineRootOf(t) is string root) { Error?.Invoke(OfflineMessage(t, root)); NowChanged?.Invoke(); return; }
         long version = Interlocked.Increment(ref _loadVersion);
         var engine = Engine;
         bool Active() => Volatile.Read(ref _loadVersion) == version && ReferenceEquals(Engine, engine) && Current?.Id == t.Id;
@@ -265,6 +284,17 @@ public sealed class Player
         if (list.Count == 0) return Task.CompletedTask;
         bool startExplicit = start >= 0;
         start = Math.Clamp(start, 0, list.Count - 1);
+        // a song on an unplugged drive is not played (LIB-18): the queue stays as it was
+        if (startExplicit && _lib.GetTrack(list[start]) is Track chosen && _lib.OfflineRootOf(chosen) is string root)
+        {
+            Error?.Invoke(OfflineMessage(chosen, root));
+            return Task.CompletedTask;
+        }
+        if (list.All(id => _lib.OfflineRootOf(_lib.GetTrack(id)) != null))
+        {
+            Error?.Invoke($"這些歌所在的資料夾目前不在（{string.Join("、", _lib.OfflineRoots)}），外接裝置可能沒有接上");
+            return Task.CompletedTask;
+        }
         lock (_lock)
         {
             _s.QueueSource = source;
@@ -293,6 +323,8 @@ public sealed class Player
                 _queue = list;
                 _index = start;
             }
+            // not chosen (the list from its top, or shuffled): the first song that can be played
+            if (_lib.OfflineRootOf(Current) != null) _index = Step(_index, 1, true);
             Persist(true);
         }
         Engine.InvalidateNext();
@@ -305,6 +337,7 @@ public sealed class Player
         lock (_lock)
         {
             if (i < 0 || i >= _queue.Count) return Task.CompletedTask;
+            if (_lib.GetTrack(_queue[i]) is Track t && _lib.OfflineRootOf(t) is string root) { Error?.Invoke(OfflineMessage(t, root)); return Task.CompletedTask; }
             _index = i;
         }
         Engine.InvalidateNext();
@@ -336,9 +369,9 @@ public sealed class Player
         lock (_lock)
         {
             if (_queue.Count == 0) return Task.CompletedTask;
-            if (_index + 1 < _queue.Count) _index++;
-            else if (_s.Repeat != "off") _index = 0;
-            else return Task.CompletedTask;
+            int n = Step(_index, 1, _s.Repeat != "off");
+            if (n < 0) return Task.CompletedTask;
+            _index = n;
         }
         Engine.InvalidateNext();
         Persist();
@@ -354,9 +387,9 @@ public sealed class Player
         lock (_lock)
         {
             if (_queue.Count == 0) return Task.CompletedTask;
-            if (_index > 0) _index--;
-            else if (_s.Repeat == "all") _index = _queue.Count - 1;
-            else return Engine.SeekAsync(0);
+            int n = Step(_index, -1, _s.Repeat == "all");
+            if (n < 0) return Engine.SeekAsync(0);
+            _index = n;
         }
         Engine.InvalidateNext();
         Persist();

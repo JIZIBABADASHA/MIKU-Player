@@ -1591,6 +1591,9 @@ body.album-dragging, body.album-dragging * { user-select: none; cursor: grabbing
 .qrow.cur .t { color: var(--teal); font-weight: 600; }
 .qrow.cur { cursor: default; }
 .qrow.past { opacity: .45; }
+/* songs in a library folder that is not there now (an unplugged drive): kept, greyed out, not played (LIB-18) */
+.row.offline, .qrow.offline { opacity: .35; filter: grayscale(1); }
+.card.offline .art { opacity: .45; filter: grayscale(1); }
 .qrow .x { opacity: 0; }
 .qrow:hover .x { opacity: 1; }
 .qrow.dragging { opacity: .4; }

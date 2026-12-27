@@ -329,6 +329,37 @@ class MusicLibrary extends EventEmitter {
    * RefreshFolders on Windows). A change it can't place (no file name, a library folder itself) is an ordinary scan,
    * which reads only new and changed files.
    */
+  /** The library folders that are not there now (an unplugged drive, a share that can't be reached), as set (LIB-18). */
+  offlineRoots() { return this.offline || []; }
+  /** The library folder a track is in when that folder is offline; null when it can be played. */
+  offlineRootOf(t) {
+    const off = this.offline;
+    if (!off || !off.length || !t || !t.path || t.remote || t.codec === 'CD' || t.codec === 'YouTube') return null;
+    return off.find(r => under(t.path, r)) || null;
+  }
+  /**
+   * Look whether each library folder is there (every few seconds; off the main thread, a share that can't be reached
+   * may take a while to answer). A folder that comes back is watched again and read for what changed meanwhile.
+   * 'offline' (the list) when one went away or came back.
+   */
+  async checkOffline() {
+    if (this.checkingOffline) return;
+    this.checkingOffline = true;
+    try {
+      const roots = [...new Set((this.s.folders || []).filter(Boolean))];
+      const gone = await Promise.all(roots.map(r => fs.promises.access(r).then(() => false, () => true)));
+      const now = roots.filter((r, i) => gone[i]).sort();
+      const before = this.offline || [];
+      if (now.map(lc).join('|') === before.map(lc).join('|')) return;
+      this.offline = now;
+      const back = before.filter(r => !now.some(x => lc(x) === lc(r)));
+      Log.info(`Library folders offline: [${now.join(', ')}]` + (back.length ? `, back: [${back.join(', ')}]` : ''));
+      this.watch();
+      if (back.length && this.s.watchFolders !== false) { const d = this.dirty(); for (const r of back) d.deep.add(path.resolve(r)); this.touched(); }
+      this.emit('offline', now);
+    } catch (e) { Log.error('Offline check', e); }
+    finally { this.checkingOffline = false; }
+  }
   watch() {
     // Settings → 曲庫 → 自動偵測新歌曲 off: no watchers
     const roots = this.s.watchFolders === false ? [] : [...new Set((this.s.folders || []).filter(r => r && fs.existsSync(r)))];

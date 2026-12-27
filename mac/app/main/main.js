@@ -449,6 +449,11 @@ lib.on('progress', p => {
   }
 });
 lib.on('changed', () => { player.validate(); post('library', { revision: lib.revision }); });
+// a library folder went away (an unplugged drive) or came back: its songs are shown greyed out and passed over (LIB-18);
+// the next song opened ahead of time is chosen again
+lib.on('offline', roots => { try { engine.invalidateNext(); } catch (e) { Log.error('Offline: next', e); } post('offline', { roots }); });
+lib.checkOffline();
+setInterval(() => lib.checkOffline(), 3000);
 art.on('updated', (kind, id) => post('art', { kind, id }));
 cd.on('changed', () => { const i = cd.info(); post('cd', i); if (i.disc) post('art', { kind: 'a', id: i.disc.id }); });
 cd.on('rip', p => post('cdRip', p));
@@ -677,7 +682,7 @@ const queueDto = () => ({ ids: player.queue.slice(), index: player.index, shuffl
   // where the queue goes on with a module's Smart Playlist (「佇列播完後」 handed to it): from that index on
   continued: player.continuedFrom >= 0 && player.continuation ? { from: player.continuedFrom, ext: player.continuation.id } : null });
 const coresDto = () => [{ id: 'miku', name: 'FFmpeg', dsdPcmRate: true }, ...exts.cores().map(c => ({ ...(c.info || {}), id: c.id, name: c.name }))];
-const init = () => ({ settings: S, version: app.getVersion(), ffmpeg: ff.Ffmpeg.available, cores: coresDto(), asio: [], scan: lib.progress, state: state(), queue: queueDto(),
+const init = () => ({ settings: S, version: app.getVersion(), ffmpeg: ff.Ffmpeg.available, cores: coresDto(), asio: [], scan: lib.progress, offline: lib.offlineRoots(), state: state(), queue: queueDto(),
   platform: 'mac', sysLang: sysLang(), extensions: exts.list(),
   loudness: exts.loudness() ? exts.loudness().name : null,   // ReplayGain's "source" option names it (settings.js)
   continuation: exts.continuation() ? exts.continuation().name : null });   // 「佇列播完後」 handed to a module (settings.js)

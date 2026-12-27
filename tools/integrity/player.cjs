@@ -19,8 +19,11 @@ function make() {
   });
   Object.defineProperty(engine, 'wantedPlay', { get() { return !!this._wantPlay; } });
   const settings = { autoContinue: 'off', repeat: 'off', queue: [], queueIndex: -1 };
-  const player = new Player(engine, { getTrack: id => tracks.get(id) }, settings);
-  return { player, engine, tracks, settings };
+  // offline: songs whose library folder is not there (an unplugged drive), by id (LIB-18)
+  const offline = new Set();
+  const lib = { getTrack: id => tracks.get(id), offlineRootOf: t => t && offline.has(t.id) ? '/Volumes/X' : null, offlineRoots: () => offline.size ? ['/Volumes/X'] : [] };
+  const player = new Player(engine, lib, settings);
+  return { player, engine, tracks, settings, offline };
 }
 test('rescan retains the current occurrence of a repeated track', async () => {
   const { player: p, engine: e, tracks } = make();
@@ -188,6 +191,22 @@ test('removing several selected queue rows at once matches removing them one by 
   assert.deepEqual(many.player.queue, one.player.queue); assert.deepEqual(many.player.queue, ['A', 'C', 'X']);
   assert.equal(many.player.index, one.player.index); assert.equal(many.player.index, 1);
   assert.equal(told, 1); assert.deepEqual(many.settings.queue, many.player.queue);
+});
+test('songs on an unplugged drive are passed over and not played (LIB-18)', async () => {
+  const { player: p, engine: e, offline } = make();
+  const errors = []; e.on('failed', m => errors.push(m));
+  for (const id of 'BC') offline.add(id);
+  await p.playList(['A', 'B', 'C', 'D'], 1, false);
+  assert.equal(e.loads.length, 0); assert.equal(errors.length, 1); assert.deepEqual(p.queue, []);
+  await p.playList(['A', 'B', 'C', 'D'], 0, false);
+  assert.equal(p.peekNext().id, 'D');
+  await p.next(); assert.equal(e.track.id, 'D');
+  await p.previous(); assert.equal(e.track.id, 'A');
+  await p.jumpTo(2); assert.equal(p.index, 0); assert.equal(errors.length, 2);
+  const loads = e.loads.length;
+  await p.playList(['B', 'C'], -1, false); assert.equal(e.loads.length, loads); assert.equal(errors.length, 3);
+  offline.clear();
+  await p.playList(['A', 'B', 'C', 'D'], 1, false); assert.equal(e.track.id, 'B');
 });
 test('removing the playing row with others moves on to the next remaining song', async () => {
   const { player: p, engine: e } = make();

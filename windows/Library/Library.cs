@@ -566,6 +566,52 @@ public sealed class MusicLibrary
     Timer _settle;
     readonly SemaphoreSlim _refreshGate = new(1, 1);
 
+    // ───────────────────────────── offline folders ─────────────────────────────
+
+    string[] _offline = Array.Empty<string>();
+    int _offlineChecking;
+
+    /// <summary>The library folders that are not there now (an unplugged drive, a share that can't be reached), as set.</summary>
+    public IReadOnlyList<string> OfflineRoots => Volatile.Read(ref _offline);
+
+    /// <summary>Raised (on a pool thread) when a library folder goes away or comes back.</summary>
+    public event Action OfflineChanged;
+
+    /// <summary>The library folder a track is in when that folder is offline; null when it can be played (LIB-18).</summary>
+    public string OfflineRootOf(Track t)
+    {
+        var off = Volatile.Read(ref _offline);
+        if (off.Length == 0 || t == null || string.IsNullOrEmpty(t.Path)) return null;
+        // the other computer's songs (their paths are its own) and CD tracks are not in a library folder here
+        if (t.Codec == "CD" || RemoteLibrary.Instance?.IsRemote(t) == true) return null;
+        foreach (var r in off) if (IsUnder(t.Path, r)) return r;
+        return null;
+    }
+
+    /// <summary>
+    /// Look whether each library folder is there (every few seconds, off the UI thread: a share that can't be reached may
+    /// take a while to answer). A folder that comes back is watched again and the folders changed meanwhile are read.
+    /// </summary>
+    public void CheckOffline()
+    {
+        if (Interlocked.Exchange(ref _offlineChecking, 1) == 1) return;
+        try
+        {
+            var now = _settings.Folders.Where(r => !string.IsNullOrWhiteSpace(r)).Distinct(StringComparer.OrdinalIgnoreCase)
+                .Where(r => !Directory.Exists(r)).OrderBy(r => r, StringComparer.OrdinalIgnoreCase).ToArray();
+            var before = Volatile.Read(ref _offline);
+            if (now.SequenceEqual(before, StringComparer.OrdinalIgnoreCase)) return;
+            Volatile.Write(ref _offline, now);
+            var back = before.Where(r => !now.Contains(r, StringComparer.OrdinalIgnoreCase)).ToList();
+            Log.Info($"Library folders offline: [{string.Join(", ", now)}]" + (back.Count > 0 ? $", back: [{string.Join(", ", back)}]" : ""));
+            Watch();
+            foreach (var r in back) Touched(r, false, false);   // whatever changed on it while it was away
+            OfflineChanged?.Invoke();
+        }
+        catch (Exception ex) { Log.Error("Offline check", ex); }
+        finally { Volatile.Write(ref _offlineChecking, 0); }
+    }
+
     /// <summary>Watch the library folders (again, when they changed).</summary>
     public void Watch()
     {
@@ -665,7 +711,8 @@ public sealed class MusicLibrary
     /// </summary>
     public bool RefreshFolders(IEnumerable<string> shallow, IEnumerable<string> deep)
     {
-        var roots = _settings.Folders.ToList();
+        // a folder whose drive is unplugged is not read: its files are not "gone" (LIB-10, LIB-18)
+        var roots = _settings.Folders.Where(r => !string.IsNullOrWhiteSpace(r) && Directory.Exists(r)).ToList();
         bool inLibrary(string d) => roots.Any(r => IsUnder(d, r));
         var deepL = deep.Select(TrimDir).Where(inLibrary).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         deepL = deepL.Where(d => !deepL.Any(o => !o.Equals(d, StringComparison.OrdinalIgnoreCase) && IsUnder(d, o))).ToList();

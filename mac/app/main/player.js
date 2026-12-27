@@ -43,11 +43,27 @@ class Player extends EventEmitter {
   changedQueue() { this.emit('queue'); }
   changedNow() { this.emit('now'); }
 
+  /**
+   * The queue position after i in dir (+1 / −1) whose song can be played: songs in a library folder that is offline
+   * (an unplugged drive) are passed over (LIB-18). −1 when there is none; with wrap the queue goes round (and may come
+   * back to i).
+   */
+  step(i, dir, wrap) {
+    const n = this.queue.length;
+    for (let k = 0; k < n; k++) {
+      i += dir;
+      if (i < 0 || i >= n) { if (!wrap) return -1; i = ((i % n) + n) % n; }
+      if (!this.lib.offlineRootOf(this.lib.getTrack(this.queue[i]))) return i;
+    }
+    return -1;
+  }
+  offlineMessage(t, root) { return `「${t.title}」所在的資料夾（${root}）目前不在，外接裝置可能沒有接上`; }
+
   peekNext() {
     if (!this.queue.length) return null;
     if (this.s.repeat === 'one') return this.current;
-    let n = this.index + 1;
-    if (n >= this.queue.length) { if (this.s.repeat !== 'all') return null; n = 0; }
+    const n = this.step(this.index, 1, this.s.repeat === 'all');   // songs on an unplugged drive are passed over (LIB-18)
+    if (n < 0) return null;
     const t = this.lib.getTrack(this.queue[n]);
     // a CD track not yet copied off the disc can't be preloaded for gapless
     if (t && t.remote && this.remote && !this.remote.isReady(t)) return null;   // a song of the PC not copied here yet (being fetched now)
@@ -72,8 +88,7 @@ class Player extends EventEmitter {
     let next = null;
     if (this.queue.length) {
       if (this.s.repeat === 'one') next = this.current;
-      else if (this.index + 1 < this.queue.length) { this.index++; next = this.current; }
-      else if (this.s.repeat === 'all') { this.index = 0; next = this.current; }
+      else { const n = this.step(this.index, 1, this.s.repeat === 'all'); if (n >= 0) { this.index = n; next = this.current; } }
     }
     this.persist();
     if (next) this.load(next, 0, true);
@@ -84,6 +99,8 @@ class Player extends EventEmitter {
   /** back: the listener went back to this track (previous): the one playing is left, not skipped. */
   async load(t, pos, play, back = false) {
     if (!t) return;
+    const root = this.lib.offlineRootOf(t);
+    if (root) { this.engine.emit('failed', this.offlineMessage(t, root)); this.changedNow(); return; }
     const version = ++this.loadVersion, engine = this.engine;
     const active = () => this.loadVersion === version && this.engine === engine && this.current?.id === t.id;
     // another track replaces the one playing: the listener moved on (the same one again: a reload, not a leave)
@@ -139,6 +156,13 @@ class Player extends EventEmitter {
     this.emptyAsks = 0; this.advanceWhenAdded = false;
     const explicit = start >= 0;
     start = Math.min(Math.max(start, 0), list.length - 1);
+    // a song on an unplugged drive is not played (LIB-18): the queue stays as it was
+    const chosen = explicit && this.lib.getTrack(list[start]), root = chosen && this.lib.offlineRootOf(chosen);
+    if (root) { this.engine.emit('failed', this.offlineMessage(chosen, root)); return; }
+    if (list.every(id => this.lib.offlineRootOf(this.lib.getTrack(id)))) {
+      this.engine.emit('failed', `這些歌所在的資料夾目前不在（${this.lib.offlineRoots().join('、')}），外接裝置可能沒有接上`);
+      return;
+    }
     this.s.shuffle = shuffle;
     if (shuffle) {
       this.unshuffled = list.slice();
@@ -146,21 +170,25 @@ class Player extends EventEmitter {
       if (explicit) { order.splice(order.indexOf(list[start]), 1); order.unshift(list[start]); }
       this.queue = order; this.index = 0;
     } else { this.unshuffled = null; this.queue = list; this.index = start; }
+    // not chosen (the list from its top, or shuffled): the first song that can be played
+    if (this.lib.offlineRootOf(this.current)) this.index = this.step(this.index, 1, true);
     this.engine.invalidateNext();
     this.persist(true); this.changedQueue();
     return this.load(this.current, at > 0 ? at : 0, true);
   }
   jumpTo(i) {
     if (i < 0 || i >= this.queue.length) return;
+    const t = this.lib.getTrack(this.queue[i]), root = this.lib.offlineRootOf(t);
+    if (root) { this.engine.emit('failed', this.offlineMessage(t, root)); return; }
     this.index = i;
     this.engine.invalidateNext(); this.persist(); this.changedQueue();
     return this.load(this.current, 0, true);
   }
   next() {
     if (!this.queue.length) return;
-    if (this.index + 1 < this.queue.length) this.index++;
-    else if (this.s.repeat !== 'off') this.index = 0;
-    else return;
+    const n = this.step(this.index, 1, this.s.repeat !== 'off');
+    if (n < 0) return;
+    this.index = n;
     this.engine.invalidateNext(); this.persist(); this.changedQueue();
     // a track still opening counts as playing (wantedPlay): a quick second Next must not leave the next one paused
     return this.load(this.current, 0, this.engine.wantedPlay || !this.engine.track);
@@ -168,9 +196,9 @@ class Player extends EventEmitter {
   previous() {
     if (this.engine.position > 3 && this.engine.track) return this.engine.seek(0);
     if (!this.queue.length) return;
-    if (this.index > 0) this.index--;
-    else if (this.s.repeat === 'all') this.index = this.queue.length - 1;
-    else return this.engine.seek(0);
+    const n = this.step(this.index, -1, this.s.repeat === 'all');
+    if (n < 0) return this.engine.seek(0);
+    this.index = n;
     this.engine.invalidateNext(); this.persist(); this.changedQueue();
     return this.load(this.current, 0, this.engine.wantedPlay || !this.engine.track, true);
   }

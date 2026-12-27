@@ -393,6 +393,49 @@ function artistLinks(names, before) {
   return out;
 }
 
+/**
+ * Library folders that are not there now (an unplugged drive, a share that can't be reached; the host looks every few
+ * seconds). Their songs stay in the library (LIB-10) but are greyed out, and the host doesn't play them (LIB-18).
+ */
+const Offline = {
+  roots: [], shown: [], memo: new Map(),
+  /** The host's list; true when it differs from the one before. */
+  set(roots) {
+    const shown = Array.isArray(roots) ? roots.map(String) : [];
+    const next = shown.map(r => r.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase());
+    const changed = next.join('|') !== this.roots.join('|');
+    this.roots = next; this.shown = shown; this.memo.clear();
+    return changed;
+  },
+  /** The offline library folder a song is in (as the host wrote it); '' when it can be played. */
+  rootOf(t) {
+    if (!this.roots.length || !t || !t.dir) return '';
+    if (typeof RemoteLib !== 'undefined' && RemoteLib.info && RemoteLib.info.active) return '';   // the other computer's songs
+    let r = this.memo.get(t.dir);
+    if (r === undefined) {
+      const d = t.dir.replace(/\\/g, '/').toLowerCase();
+      const k = this.roots.findIndex(x => d === x || d.startsWith(x + '/'));
+      r = k < 0 ? '' : this.shown[k];
+      this.memo.set(t.dir, r);
+    }
+    return r;
+  },
+  /** Every song of the album is in an offline folder. */
+  album(al) { return !!(al && al.tracks.length && al.tracks.every(t => this.rootOf(t))); },
+  /** A song's row (track list, queue): greyed out, with where it is in its tooltip. */
+  mark(el, t) {
+    const r = this.rootOf(t);
+    el.classList.toggle('offline', !!r);
+    if (r) { el.title = T`所在的資料夾（${r}）目前不在，外接裝置可能沒有接上`; el.dataset.offTip = '1'; }
+    else if (el.dataset.offTip) { el.removeAttribute('title'); delete el.dataset.offTip; }
+  },
+  /** The rows and album cards on screen now, after a folder went away or came back. */
+  paint() {
+    for (const el of document.querySelectorAll('.row[data-id], .qrow[data-id]')) this.mark(el, Lib.trackById.get(el.dataset.id));
+    for (const a of document.querySelectorAll('.card .art[data-album]')) a.closest('.card').classList.toggle('offline', this.album(Lib.albumById.get(a.dataset.album)));
+  },
+};
+
 const Lib = {
   albums: [], tracks: [], albumById: new Map(), trackById: new Map(), away: new Map(), artists: [], artistMap: new Map(), loaded: false,
   async load() {
@@ -847,6 +890,14 @@ const App = {
     Host.on('favs', f => this.onFavs(f));
     Host.on('scan', p => this.scan(p));
     Host.on('fullscreen', ({ on }) => this.syncFullscreen(on));
+    // a library folder went away (an unplugged drive) or came back (LIB-18)
+    Host.on('offline', ({ roots }) => {
+      const was = Offline.shown;
+      if (!Offline.set(roots)) return;
+      for (const r of Offline.shown) if (!was.includes(r)) toast(T`「${r}」目前不在，裡面的歌暫時不能播放`);
+      for (const r of was) if (!Offline.shown.includes(r)) toast(T`「${r}」已重新連接`);
+      Offline.paint();
+    });
     Host.on('library', async () => {
       const before = Lib.albums.length + ':' + Lib.tracks.length;
       const had = Lib.loaded ? Lib.allTracks.length : -1;
@@ -865,6 +916,7 @@ const App = {
     });
     const init = await Host.call('ready');
     this.settings = init.settings;
+    Offline.set(init.offline);
     if (await I18N.sync(init)) return;   // the interface language changed: the page reloads
     PageEffects.sync();
     NavPick.apply();
@@ -2526,6 +2578,7 @@ const Queue = {
       if (this.sel.has(i)) r.classList.add('sel');
       r.onclick = e => { if (e.target.closest('button') || this.pick(e, i)) return; if (i !== index) Host.call('queue.jump', { i }); else if (!App.state.playing) Host.call('toggle'); };
       r._stub = !!t.stub; r._hasArt = t.album?.hasArt;
+      if (!t.stub) Offline.mark(r, t);
       r.oncontextmenu = e => {
         e.preventDefault();
         if (this.menu(e, i)) return;

@@ -530,6 +530,29 @@ await Run("CD preallocation requires completion receipt", () =>
 
     return Task.CompletedTask;
 });
+await Run("songs on an unplugged drive are passed over and not played (LIB-18)", async () =>
+{
+    var (p, lib, s, e) = Make();
+    lib.Offline.UnionWith(new[] { "B", "C" });
+    var errors = new List<string>();
+    p.Error += m => errors.Add(m);
+    await p.PlayList(new[] { "A", "B", "C", "D" }, 1, false);
+    Check(e.Loads == 0 && errors.Count == 1 && p.Queue.Count == 0, "an offline song chosen was played or the queue changed");
+    await p.PlayList(new[] { "A", "B", "C", "D" }, 0, false);
+    Check(e.PeekNext()?.Id == "D", "next opened ahead is not D: " + e.PeekNext()?.Id);
+    await p.Next();
+    Check(p.Current?.Id == "D", "Next did not pass over B and C: " + p.Current?.Id);
+    await p.Previous();
+    Check(p.Current?.Id == "A", "Previous did not pass over C and B: " + p.Current?.Id);
+    await p.JumpTo(2);
+    Check(p.Current?.Id == "A" && errors.Count == 2, "a click on an offline row in the queue moved the queue");
+    int loads = e.Loads;
+    await p.PlayList(new[] { "B", "C" }, -1, false);
+    Check(e.Loads == loads && errors.Count == 3, "a list all offline was played");
+    lib.Offline.Clear();
+    await p.PlayList(new[] { "A", "B", "C", "D" }, 1, false);
+    Check(p.Current?.Id == "B", "a song back online is not played");
+});
 Console.WriteLine($"{passed} passed, {failures} failed");
 Environment.ExitCode = failures == 0 ? 0 : 1;
 #pragma warning disable CS0067

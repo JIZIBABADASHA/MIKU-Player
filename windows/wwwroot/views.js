@@ -205,6 +205,7 @@ function albumCard(al, size) {
   } },
     art, h('div', { class: 't1', title: al.title }, al.title), h('div', { class: 't2', title: al.artist + (al.year ? ' · ' + al.year : '') }, al.artist + (al.year ? ' · ' + al.year : '')));
   c.oncontextmenu = e => { e.preventDefault(); albumMenu(al, { x: e.clientX, y: e.clientY }); };
+  if (Offline.album(al)) c.classList.add('offline');   // all of it on an unplugged drive (LIB-18)
   // keep play button alive across art refreshes
   const obs = new MutationObserver(() => { if (!art.contains(play)) art.append(play); });
   obs.observe(art, { childList: true });
@@ -340,6 +341,7 @@ function trackRow(t, i, list, opts = {}) {
     h('div', { class: 'fmt' }, fmtQuality(t.codec, t.rate, t.bits)),
     h('div', { class: 'd num' }, fmtTime(t.dur)),
     fav);
+  Offline.mark(r, t);   // on an unplugged drive: greyed out (LIB-18)
   const at = () => list[i] === t ? i : list.indexOf(t);
   r.ondblclick = () => App.playTracks(list, at());
   n.onclick = e => { e.stopPropagation(); App.playTracks(list, at()); };

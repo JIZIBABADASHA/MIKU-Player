@@ -42,6 +42,7 @@ public sealed class MainForm : Form
     IAudioEngine _engine;
     readonly Player _player;
     readonly System.Windows.Forms.Timer _tick;
+    System.Threading.Timer _offlineTimer;   // looks whether each library folder is there (LIB-18)
     readonly System.Windows.Forms.Timer _saveTimer;
     bool _ready;
     /// <summary>The load running now is of a library song (not the YouTube Music live track): see yt-pause.</summary>
@@ -535,6 +536,11 @@ public sealed class MainForm : Form
             }
         };
         _lib.Changed += () => { _player.Validate(); Post("library", new { revision = _lib.Revision }); RaiseExt(library: true); };
+        // a library folder went away (an unplugged drive) or came back: its songs are shown greyed out and passed over
+        // (LIB-18); the next song opened ahead of time is chosen again
+        _lib.OfflineChanged += () => { try { _player.Engine.InvalidateNext(); } catch (Exception ex) { Log.Error("Offline: next", ex); } Post("offline", new { roots = _lib.OfflineRoots }); };
+        _lib.CheckOffline();
+        _offlineTimer = new System.Threading.Timer(_ => _lib.CheckOffline(), null, 3000, 3000);
         _art.Updated += (kind, id) => Post("art", new { kind, id });
 
         _tick = new System.Windows.Forms.Timer { Interval = 200 };
@@ -956,6 +962,7 @@ public sealed class MainForm : Form
         try { _remote?.Dispose(); } catch { }
         try { _remoteLib.Dispose(); } catch { }
         _update.Stop();
+        _offlineTimer?.Dispose();
         _ext.StopAll();
         try { _engine.Dispose(); } catch { }
         base.OnFormClosing(e);
@@ -2624,6 +2631,7 @@ public sealed class MainForm : Form
         cores = CoresDto(),
         asio = Devices.AsioDrivers(),
         scan = _lib.Progress,
+        offline = _lib.OfflineRoots,                       // library folders not there now (LIB-18)
         state = State(),
         queue = QueueDto(),
         extensions = _ext.List(),

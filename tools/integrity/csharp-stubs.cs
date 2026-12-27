@@ -44,6 +44,10 @@ namespace Miku.Library
         public Dictionary<string, Track> Tracks = new();
         public Track GetTrack(string id) => Tracks.GetValueOrDefault(id);
         public List<Album> Albums = new();
+        // songs whose library folder is offline (an unplugged drive), by id (LIB-18)
+        public HashSet<string> Offline = new();
+        public IReadOnlyList<string> OfflineRoots => Offline.Count > 0 ? new[] { "X:\\" } : Array.Empty<string>();
+        public string OfflineRootOf(Track t) => t != null && Offline.Contains(t.Id) ? "X:\\" : null;
     }
 
     public class CdService
