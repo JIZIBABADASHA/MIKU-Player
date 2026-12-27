@@ -1035,6 +1035,12 @@ public sealed class MainForm : Form
         core.Settings.IsPinchZoomEnabled = false;
         core.Settings.IsSwipeNavigationEnabled = false;
         core.SetVirtualHostNameToFolderMapping(AppHost, Path.Combine(AppPaths.AppDir, "wwwroot"), CoreWebView2HostResourceAccessKind.Allow);
+        // The modules' pages (ext.miku) are mapped before the page is opened: a mapping added later does not reach a page
+        // already open, so with a large library (read after Navigate, below) every module's scripts failed to load until a
+        // reload. The page asks for them only after init, which waits for the modules (_started), so staged installs are
+        // in place by then. No ext\ folder: no module, and nothing is staged (the staging folder is inside it).
+        if (Directory.Exists(ExtensionManager.Root))
+            core.SetVirtualHostNameToFolderMapping(ExtensionManager.WebHost, ExtensionManager.Root, CoreWebView2HostResourceAccessKind.Allow);
         core.AddWebResourceRequestedFilter($"https://{MediaHost}/*", CoreWebView2WebResourceContext.All);
         core.WebResourceRequested += OnResource;
         core.WebMessageReceived += OnMessage;
@@ -1106,8 +1112,7 @@ public sealed class MainForm : Form
     {
         // what 設定 → 其他 → 更新與擴充套件 staged for this start (Host/Updater.cs)
         try { Updater.ApplyPending(Application.ProductVersion); } catch (Exception ex) { Log.Error("[ext] pending", ex); }
-        if (!Directory.Exists(ExtensionManager.Root)) return;
-        core.SetVirtualHostNameToFolderMapping(ExtensionManager.WebHost, ExtensionManager.Root, CoreWebView2HostResourceAccessKind.Allow);
+        if (!Directory.Exists(ExtensionManager.Root)) return;   // (ext.miku is mapped before the page opens: InitWebView)
         // 進階 DSP (De-Asspy) is off unless chosen; until it is switched by hand it follows De-Asspy's own switch, so someone
         // who had it on before the choice existed keeps it (its settings say "On" as the Windows module writes them)
         if (!_s.AdvancedDspChosen)
