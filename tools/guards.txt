@@ -424,3 +424,5 @@ msel-queue-M | mac/app/main/player.js | remove\(is\) \{
 msel-queue-host-M | mac/app/main/main.js | player\.remove\(Array\.isArray\(a\.is\)
 msel-rows-M | mac/app/wwwroot/views.js | const TrackSel = \{
 ext-web-before-nav | windows/Host/MainForm.cs        | (?s)SetVirtualHostNameToFolderMapping\(ExtensionManager\.WebHost.*core\.Navigate\(\$"https://\{AppHost\}/index\.html"\)
+update-after-start | windows/Host/MainForm.cs | Shown \+= async \(_, _\) => \{ await _started\.Task;[^}]*_update\.Start\(\)
+remote-stream-waits-lib | windows/Host/MainForm.cs | TrackResolver \?\?= async id =>\s*\{\s*if \(!_libLoad\.IsCompleted\) await _libLoad;

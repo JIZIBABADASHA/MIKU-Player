@@ -22,8 +22,8 @@ namespace Miku.Host;
 /// </summary>
 public sealed partial class RemoteServer
 {
-    /// <summary>Finds a library track by id for /stream/ (set by the host).</summary>
-    public Func<string, Track> TrackResolver { get; set; }
+    /// <summary>Finds a library track by id for /stream/ (set by the host; waits for the library while MIKU starts).</summary>
+    public Func<string, Task<Track>> TrackResolver { get; set; }
 
     static readonly Regex StreamRangeRx = new(@"^bytes=(\d*)-(\d*)$", RegexOptions.Compiled);
     static int _transcodes;
@@ -66,7 +66,7 @@ public sealed partial class RemoteServer
     {
         string id = Uri.UnescapeDataString(req.Path[8..]);
         Track t = null;
-        try { t = TrackResolver?.Invoke(id); } catch (Exception ex) { Log.Error("Remote stream track", ex); }
+        try { if (TrackResolver != null) t = await TrackResolver(id); } catch (Exception ex) { Log.Error("Remote stream track", ex); }
         if (t == null || t.IsLive || string.IsNullOrEmpty(t.Path) || id.StartsWith("cd-") || !File.Exists(t.Path))
         {
             await Send(s, req, 404, "text/plain", Utf8("not found"), keep, "Cache-Control: no-store\r\n");

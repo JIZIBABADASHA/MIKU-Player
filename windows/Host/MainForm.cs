@@ -565,7 +565,9 @@ public sealed class MainForm : Form
         Load += async (_, _) => { RestoreWindow(); WatchShown(); await InitWebView(); };
         Shown += (_, _) => StartRemote();
         Shown += (_, _) => { if (_remoteLib.Paired) _ = Task.Run(async () => { if (await _remoteLib.Refresh() && _s.RemoteLib.Active) _remoteLib.StartEvents(); }); };
-        Shown += (_, _) => _update.Start();
+        // the first automatic check (30 s on) may stage a module in ext\.pending: not before StartExtensions has applied what
+        // was staged for this start (it waits for library.json, which may take longer than that)
+        Shown += async (_, _) => { await _started.Task; if (!_closing && !IsDisposed) _update.Start(); };
     }
 
     /// <summary>Drops the queue's songs that are gone; not before the library is loaded (every song looks gone then).</summary>
@@ -1318,7 +1320,13 @@ public sealed class MainForm : Form
         _remote ??= new RemoteServer(RemoteRpc, (p, q) => OnUi(() => MediaAsync(p, q, own: true)),
             (name, code) => Post("remotePair", new { name, code }),
             name => { Post("remotePaired", new { name }); Post("remoteChanged", RemoteInfo()); });
-        _remote.TrackResolver ??= id => _lib.OwnsTrack(id) ? _lib.GetTrack(id) : null;   // 「在手機上聽」 and other MIKUs: this computer's own files
+        // 「在手機上聽」 and other MIKUs: this computer's own files. The server starts when the window is shown, maybe before
+        // library.json is read: a song asked for meanwhile waits for it instead of being "not found"
+        _remote.TrackResolver ??= async id =>
+        {
+            if (!_libLoad.IsCompleted) await _libLoad;
+            return _lib.OwnsTrack(id) ? _lib.GetTrack(id) : null;
+        };
         _remote.Stop();
         if (_s.RemoteEnabled) _remote.Start(Math.Clamp(_s.RemotePort, 1024, 65535));
         Post("remoteChanged", RemoteInfo());
