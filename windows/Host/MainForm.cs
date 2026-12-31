@@ -570,7 +570,9 @@ public sealed class MainForm : Form
         Load += async (_, _) => { RestoreWindow(); WatchShown(); await InitWebView(); };
         Shown += (_, _) => StartRemote();
         Shown += (_, _) => { if (_remoteLib.Paired) _ = Task.Run(async () => { if (await _remoteLib.Refresh() && _s.RemoteLib.Active) _remoteLib.StartEvents(); }); };
-        Shown += (_, _) => _update.Start();
+        // the first automatic check (30 s on) may stage a module in ext\.pending: not before StartExtensions has applied what
+        // was staged for this start (it waits for library.json, which may take longer than that)
+        Shown += async (_, _) => { await _started.Task; if (!_closing && !IsDisposed) _update.Start(); };
     }
 
     /// <summary>Drops the queue's songs that are gone; not before the library is loaded (every song looks gone then).</summary>
@@ -1041,6 +1043,12 @@ public sealed class MainForm : Form
         core.Settings.IsPinchZoomEnabled = false;
         core.Settings.IsSwipeNavigationEnabled = false;
         core.SetVirtualHostNameToFolderMapping(AppHost, Path.Combine(AppPaths.AppDir, "wwwroot"), CoreWebView2HostResourceAccessKind.Allow);
+        // The modules' pages (ext.miku) are mapped before the page is opened: a mapping added later does not reach a page
+        // already open, so with a large library (read after Navigate, below) every module's scripts failed to load until a
+        // reload. The page asks for them only after init, which waits for the modules (_started), so staged installs are
+        // in place by then. No ext\ folder: no module, and nothing is staged (the staging folder is inside it).
+        if (Directory.Exists(ExtensionManager.Root))
+            core.SetVirtualHostNameToFolderMapping(ExtensionManager.WebHost, ExtensionManager.Root, CoreWebView2HostResourceAccessKind.Allow);
         core.AddWebResourceRequestedFilter($"https://{MediaHost}/*", CoreWebView2WebResourceContext.All);
         core.WebResourceRequested += OnResource;
         core.WebMessageReceived += OnMessage;
@@ -1124,8 +1132,7 @@ public sealed class MainForm : Form
     {
         // what 設定 → 其他 → 更新與擴充套件 staged for this start (Host/Updater.cs)
         try { Updater.ApplyPending(Application.ProductVersion); } catch (Exception ex) { Log.Error("[ext] pending", ex); }
-        if (!Directory.Exists(ExtensionManager.Root)) return;
-        core.SetVirtualHostNameToFolderMapping(ExtensionManager.WebHost, ExtensionManager.Root, CoreWebView2HostResourceAccessKind.Allow);
+        if (!Directory.Exists(ExtensionManager.Root)) return;   // (ext.miku is mapped before the page opens: InitWebView)
         // 進階 DSP (De-Asspy) is off unless chosen; until it is switched by hand it follows De-Asspy's own switch, so someone
         // who had it on before the choice existed keeps it (its settings say "On" as the Windows module writes them)
         if (!_s.AdvancedDspChosen)
@@ -1331,7 +1338,13 @@ public sealed class MainForm : Form
         _remote ??= new RemoteServer(RemoteRpc, (p, q) => OnUi(() => MediaAsync(p, q, own: true)),
             (name, code) => Post("remotePair", new { name, code }),
             name => { Post("remotePaired", new { name }); Post("remoteChanged", RemoteInfo()); });
-        _remote.TrackResolver ??= id => _lib.OwnsTrack(id) ? _lib.GetTrack(id) : null;   // 「在手機上聽」 and other MIKUs: this computer's own files
+        // 「在手機上聽」 and other MIKUs: this computer's own files. The server starts when the window is shown, maybe before
+        // library.json is read: a song asked for meanwhile waits for it instead of being "not found"
+        _remote.TrackResolver ??= async id =>
+        {
+            if (!_libLoad.IsCompleted) await _libLoad;
+            return _lib.OwnsTrack(id) ? _lib.GetTrack(id) : null;
+        };
         _remote.Stop();
         if (_s.RemoteEnabled) _remote.Start(Math.Clamp(_s.RemotePort, 1024, 65535));
         Post("remoteChanged", RemoteInfo());

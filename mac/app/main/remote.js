@@ -219,7 +219,7 @@ function directFormat(t) {
     case 'MP3': return { cap: 'mp3', mime: 'audio/mpeg' };
     case 'AAC': return { cap: 'aac', mime: ext === '.aac' ? 'audio/aac' : 'audio/mp4' };
     case 'ALAC': return { cap: 'alac', mime: 'audio/mp4' };
-    case 'FLAC': return { cap: 'flac', mime: 'audio/flac' };
+    case 'FLAC': return ext === '.flac' ? { cap: 'flac', mime: 'audio/flac' } : null;   // FLAC in MP4 (.m4a) is converted
     case 'WAV': return t.bits > 0 && t.bits <= 24 ? { cap: 'wav', mime: 'audio/wav' } : null;
     case 'OGG': return { cap: 'ogg', mime: 'audio/ogg' };
     case 'OPUS': return { cap: 'opus', mime: 'audio/ogg' };
