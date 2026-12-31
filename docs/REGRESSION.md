@@ -160,6 +160,7 @@
 | LIB-14m | Windows 轉檔取代只接受單一完整檔案路徑。無法回收時要求系統顯示永久刪除警告 | W | 自動測試模擬 Shell 檢查旗標、視窗及取消。實機用合成檔測本機回收及無回收筒磁碟，警告時取消，確認原曲和 CUE 保留 | 12-13 Codex 複查 |
 | LIB-15i | 交換／循環改名後，收藏、播放清單、最近播放、歌詞位移、歌詞快取、佇列與加入時間都從原始快照映射一次，不能連鎖覆寫 | W+M | auto:`tools/integrity/rename.cjs`、`csharp.cjs`；加入時間：Mac 合成重讀、Windows 原始快照 guard | 12-12 Codex 複查 |
 | LIB-16 | **一次選取多首歌**（12-16 Discord 使用者需求：「按住 ctrl + 左鍵 = 選取多個、shift + 左鍵選兩首歌 = 範圍內全部選取、Ctrl + A = 選取全部」；使用者補充：主要是一次加入清單、一次從清單移除，包含播放佇列）：所有歌曲列表（曲目、專輯頁、搜尋、演出者、最愛、播放清單、資料夾的表格與樹狀）點一下選一首（照舊），Ctrl＋點（Mac ⌘＋點）加選／取消，Shift＋點選一段（Ctrl＋Shift 加一段），Ctrl＋A（⌘A）選整個列表（搜尋框等文字框裡照舊全選文字；對話框、正在播放頁打開時不動），Esc 取消。在選取的其中一首上按右鍵：播放選取的 N 首、下一首播放、加入佇列、加入／移除最愛、加入播放清單…、同一張專輯時編輯標籤…（只勾選那幾首）、轉換格式…；播放清單頁多一項「從這個播放清單移除 N 首」（一次存檔）。播放佇列：點一下照舊播放；Ctrl／⌘＋點、Shift＋點選取不播放；滑鼠在佇列上時 Ctrl＋A 選全部；右鍵「從佇列移除 N 首」一次移除（主程式 `queue.remove { is: [...] }`，Windows `Player.Remove(IEnumerable<int>)`、Mac `player.remove([...])`，只通知、存檔一次；手機遙控的 `{ i }` 照舊）；Esc 先取消佇列的選取再關抽屜。Ctrl／Shift＋點歌名不會選到文字。沒有選取時不多任何監聽，只在點擊時改 class | W+M | auto:guard `msel-*` + manual（兩個平台：曲目頁 Ctrl／⌘＋點、Shift＋點、Ctrl＋A，右鍵加入播放清單；播放清單頁移除 3 首；佇列選 3 首移除，正在播放的不中斷） | 12-16 |
+| LIB-17 | **.m4a 依實際編碼標示，不只看副檔名**（使用者 12-13：一張 m4a 專輯被標成 AAC，實際是 MP4 裡的 FLAC 192 kHz / 24-bit）：MP4 裡的 FLAC、Opus、MP3 照 ffprobe 標成 FLAC / OPUS / MP3，AAC、ALAC 照舊；已在曲庫裡被當成 AAC 的 .m4a / .mp4 在下次掃描重讀一次（Windows `TagReader.Version` 4、Mac `TAG_VERSION` 5）。遠端串流只有 .flac 檔直接送出，MP4 裡的 FLAC 轉檔後再送 | W+M | manual（FLAC-in-MP4、AAC、ALAC 的 .m4a 各一首，重掃後看編碼標示；手機播 FLAC-in-MP4 那首） | 12-13 |
 
 ## 7. 遠端音樂庫、手機
 

@@ -861,7 +861,7 @@ public static class TagReader
             ReadVer = Version,
         };
         string ext = f.Extension.ToLowerInvariant();
-        bool ok = false;
+        bool ok = false, probeCodec = false;
         if (ext == ".dsf" || ext == ".dff") ok = ReadDsd(f, t);
         if (!ok)
         {
@@ -883,8 +883,11 @@ public static class TagReader
                     t.Bitrate = props.AudioBitrate;
                     if (ext == ".m4a" || ext == ".mp4")
                     {
+                        // TagLib names the sample entry: "MPEG-4 Audio (alac)", "(mp4a)", "(fLaC)"…
                         string desc = string.Join(" ", props.Codecs.Where(c => c != null).Select(c => c.Description ?? ""));
-                        t.Codec = desc.Contains("ALAC", StringComparison.OrdinalIgnoreCase) || desc.Contains("Lossless", StringComparison.OrdinalIgnoreCase) || t.Bits > 0 ? "ALAC" : "AAC";
+                        if (desc.Contains("ALAC", StringComparison.OrdinalIgnoreCase) || desc.Contains("Lossless", StringComparison.OrdinalIgnoreCase) || t.Bits > 0) t.Codec = "ALAC";
+                        else if (desc.Contains("mp4a", StringComparison.OrdinalIgnoreCase)) t.Codec = "AAC";
+                        else probeCodec = true;   // another codec in MP4 (FLAC, Opus, MP3…): ffprobe names it
                     }
                 }
                 ok = true;
@@ -894,7 +897,7 @@ public static class TagReader
                 if (ext != ".dsf" && ext != ".dff") Log.Info($"TagLib failed {f.FullName}: {ex.Message}");
             }
         }
-        if (!ok || t.Duration <= 0) ProbeFallback(t);
+        if (!ok || t.Duration <= 0 || probeCodec) ProbeFallback(t);
         if (string.IsNullOrWhiteSpace(t.Title))
         {
             string stem = Path.GetFileNameWithoutExtension(f.Name);
@@ -942,7 +945,7 @@ public static class TagReader
     static TagReader() { Encoding.RegisterProvider(CodePagesEncodingProvider.Instance); }
 
     /// <summary>Version of the reading rules; raise it when a change should reach tracks already in the library.</summary>
-    public const int Version = 3;   // 2: ReplayGain peaks; 3: Opus at 48 kHz
+    public const int Version = 4;   // 2: ReplayGain peaks; 3: Opus at 48 kHz; 4: the codec in MP4 files
 
     /// <summary>
     /// Tracks read with older rules whose tags may read differently now: read them again on the next scan even though
@@ -952,10 +955,15 @@ public static class TagReader
     /// real tags hardly ever have them). Not for a missing album: most WAVs without one simply have no tags.
     /// Version 2: tracks with a ReplayGain gain read before the peaks were (their peaks).
     /// Version 3: Opus tracks (.opus, or Opus in .ogg) read with the rate the file was made from (now 48 kHz).
+    /// Version 4: MP4 files taken for AAC (the extension's guess) when TagLib didn't know the codec: FLAC, Opus or MP3
+    /// in MP4.
     /// </summary>
     public static bool NeedsReread(Track t)
     {
         if (t.ReadVer >= Version) return false;
+        // version 4 asks ffprobe which codec an MP4 file holds when TagLib can't tell
+        if (t.Codec == "AAC" && (t.Ext == ".m4a" || t.Ext == ".mp4")) return true;
+        if (t.ReadVer >= 3) return false;
         // version 3: Opus (.opus, or inside .ogg) read with the rate it was made from instead of its 48 kHz
         if (t.Codec is "OPUS" or "OGG" && t.SampleRate != 48000) return true;
         if (t.ReadVer >= 2) return false;
@@ -1094,7 +1102,7 @@ public static class TagReader
     {
         try
         {
-            using var p = Ffmpeg.Start(new[] { "-v", "error", "-show_entries", "format=duration:stream=sample_rate,channels,bits_per_raw_sample:format_tags=title,artist,album,album_artist,track,disc,date,genre",
+            using var p = Ffmpeg.Start(new[] { "-v", "error", "-show_entries", "format=duration:stream=codec_name,sample_rate,channels,bits_per_raw_sample:format_tags=title,artist,album,album_artist,track,disc,date,genre",
                 "-select_streams", "a:0", "-of", "json", t.Path }, Ffmpeg.ProbePath);
             string json = p.StandardOutput.ReadToEnd();
             p.WaitForExit(5000);
@@ -1128,10 +1136,28 @@ public static class TagReader
                 if (t.SampleRate == 0 && s.TryGetProperty("sample_rate", out var sr) && int.TryParse(sr.GetString(), out var r)) t.SampleRate = r;
                 if (s.TryGetProperty("channels", out var ch) && ch.TryGetInt32(out var c)) t.Channels = c;
                 if (t.Bits == 0 && s.TryGetProperty("bits_per_raw_sample", out var b) && int.TryParse(b.GetString(), out var bits)) t.Bits = bits;
+                // MP4 holds more than AAC and ALAC: the file's extension says nothing about the codec
+                string ext = System.IO.Path.GetExtension(t.Path).ToLowerInvariant();
+                if ((ext == ".m4a" || ext == ".mp4") && s.TryGetProperty("codec_name", out var cn) && Mp4Codec(cn.GetString()) is string codec)
+                {
+                    t.Codec = codec;
+                    if (codec is "AAC" or "MP3" or "OPUS") t.Bits = 0;
+                }
             }
         }
         catch (Exception ex) { Log.Info($"ffprobe failed {t.Path}: {ex.Message}"); }
     }
+
+    /// <summary>MIKU's name for a codec ffprobe found in an MP4 file; null: one MIKU has no name for (the extension's guess stays).</summary>
+    static string Mp4Codec(string ffprobeName) => ffprobeName switch
+    {
+        "aac" => "AAC",
+        "alac" => "ALAC",
+        "flac" => "FLAC",
+        "mp3" => "MP3",
+        "opus" => "OPUS",
+        _ => null,
+    };
 
     public static string CodecFromExt(string ext) => ext.ToLowerInvariant() switch
     {

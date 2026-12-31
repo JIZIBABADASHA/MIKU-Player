@@ -753,17 +753,20 @@ function dffTags(file) {
 /**
  * Version of the tag reading rules; raise it when a change should reach tracks already in the library. 2: ReplayGain
  * peaks. 3: most formats read directly (tagreader.js), which also reads ID3v2.3's year (TYER). 4: RIFF INFO in the
- * legacy code pages, characters lost as '?' restored.
+ * legacy code pages, characters lost as '?' restored. 5: the codec of other codecs in MP4 (FLAC in .m4a was AAC).
  */
-const TAG_VERSION = 4;
+const TAG_VERSION = 5;
 /**
  * Tracks read with older rules, read again on the next scan, once: version 2 reads the peaks of tracks that have a
  * gain, version 3 DSF tracks (ffprobe often timed out on them on a network share, leaving them without tags) and
- * tracks without a year, version 4 WAV tracks and tracks with a '?' in their text.
+ * tracks without a year, version 4 WAV tracks and tracks with a '?' in their text, version 5 MP4 tracks taken for AAC.
  */
 const needsReread = t => !((t.readVer || 0) >= TAG_VERSION) &&
   ((t.rgTrack != null && t.rgTrackPeak == null) || (t.rgAlbum != null && t.rgAlbumPeak == null) || t.codec === 'DSF' || !t.year ||
-    t.codec === 'WAV' || [t.title, t.artist, t.albumArtist, t.album, t.genre, t.composer].some(s => s && s.includes('?')));
+    t.codec === 'WAV' || (t.codec === 'AAC' && /\.(m4a|mp4)$/i.test(t.path || '')) || [t.title, t.artist, t.albumArtist, t.album, t.genre, t.composer].some(s => s && s.includes('?')));
+
+/** MIKU's names for the codecs ffprobe finds in MP4 / CAF files; others keep the extension's guess. */
+const Mp4Codecs = { aac: 'AAC', alac: 'ALAC', flac: 'FLAC', mp3: 'MP3', opus: 'OPUS' };
 
 /** Tags (lower-case names, as ffprobe reports them) into the track's fields. */
 function applyTags(t, tags) {
@@ -823,7 +826,8 @@ async function readTrack(f) {
       t.bits = parseInt(a.bits_per_raw_sample, 10) || parseInt(a.bits_per_sample, 10) || 0;
       t.bitrate = Math.round((parseInt(a.bit_rate || fmt.bit_rate, 10) || 0) / 1000);
       const cn = a.codec_name || '';
-      if (f.ext === '.m4a' || f.ext === '.mp4' || f.ext === '.caf') t.codec = cn === 'alac' ? 'ALAC' : cn === 'aac' ? 'AAC' : t.codec;
+      // MP4 holds more than AAC and ALAC (FLAC, Opus, MP3): the extension says nothing about the codec
+      if (f.ext === '.m4a' || f.ext === '.mp4' || f.ext === '.caf') t.codec = Mp4Codecs[cn] || t.codec;
       if (['mp3', 'aac', 'vorbis', 'opus', 'wmav2', 'wmav1'].includes(cn)) t.bits = 0;
       if (cn.startsWith('pcm_f')) t.bits = t.bits || 32;
     }
